@@ -75,6 +75,7 @@ for (const made of [false, true]) {
   let r = await get('西西');
   check('an author\'s page' + when, r.status === 200 && r.html.includes('<link rel="canonical" href="' + at('西西') + '"') && r.html.includes('<h1>西西 <small>作者'), r.status);
   check('has their books and those they wrote with others' + when, r.titles.slice().sort().join() === ['我城', '合著的書'].sort().join(), r.titles);
+  check('and the grid / list switch' + when, /scope-view[^]*data-view="grid"[^]*data-view="list"[^]*<div class="grid">/.test(r.html));
   check('and links to the other author' + when, /scope-near[^]*也斯<\/a>/.test(r.html));
   r = await get('也斯');
   check('whose page has the book too, and one with 等' + when, r.titles.slice().sort().join() === ['也斯的書', '合著的書'].sort().join(), r.titles);

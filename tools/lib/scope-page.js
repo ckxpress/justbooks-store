@@ -161,6 +161,11 @@ function appPage(shell, { title, name, desc, url, head }, parts) {
 /* JSON inside a script element: "<" could close it early. */
 const inScript = (json) => json.replace(/</g, '\\u003c');
 
+/* The grid / list switch, as in site/index.html. site/app.js runs both. */
+const VIEW_TOGGLE = '<div class="viewtoggle" role="group" aria-label="版面">' +
+  '<button type="button" data-view="grid" class="active" title="格狀">▦</button>' +
+  '<button type="button" data-view="list" title="列表">☰</button></div>';
+
 /* An author's books are on numbered pages, `scope.page` of `scope.pages`. The
  * rest are a filter in the app, which has none for authors. */
 function page(shell, scope, name, siblings) {
@@ -179,7 +184,7 @@ function page(shell, scope, name, siblings) {
     '<div class="browse-head"><a class="btn to-filters" href="' + all + '">篩選</a>' +
     '<a class="btn on" href="/browse/">瀏覽</a>' +
     '<p class="count"><strong>' + scope.total.toLocaleString('en-US') + '</strong> 筆書目' + which + '</p></div>\n' +
-    '<h1>' + esc(name) + ' <small>' + esc(scope.spec.label) + '</small></h1>\n' +
+    '<div class="scope-title"><h1>' + esc(name) + ' <small>' + esc(scope.spec.label) + '</small></h1>' + VIEW_TOGGLE + '</div>\n' +
     '<div class="grid">\n' + scope.rows.map(bookItem).join('\n') + '\n</div>\n' +
     (more ? '<p class="scope-more">' + more + '</p>\n' : '') +
     (siblings.length

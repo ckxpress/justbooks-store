@@ -134,6 +134,8 @@
     applyTheme();
     el.sort.value = state.sort;
     setViewButtons();
+    // The cards the page came with, until renderScope() draws its own.
+    if (thisScope && state.view === 'list') el.scope.querySelector('.grid').classList.add('list');
     wireEvents();
     readRoute();
     load();
@@ -345,7 +347,8 @@
         state.view = btn.dataset.view;
         localStorage.setItem('view', state.view);
         setViewButtons();
-        render();
+        if (el.scope.hidden) render();
+        else drawScope();
       });
     });
 
@@ -704,16 +707,19 @@
   function renderScope() {
     document.title = thisScope.title;
     setCanonical(thisScope.canonical);
+    // The reader may have switched between grid and list since it was drawn.
+    if (thisScope.view !== state.view) drawScope();
     window.scrollTo(0, thisScope.at);
     thisScope.at = 0;
-    // The page came with plain cards, for crawlers. These have the same
-    // covers and buttons as everywhere else.
-    var data = document.getElementById('scope-rows');
-    if (!data) return;
+  }
+
+  /** Its books. The page came with plain cards, for crawlers. These have the
+      same covers and buttons as everywhere else, in the view the reader chose. */
+  function drawScope() {
     var grid = document.createElement('div');
-    window.BookGrid(grid)(JSON.parse(data.textContent));
+    window.BookGrid(grid)(JSON.parse(document.getElementById('scope-rows').textContent));
     el.scope.querySelector('.grid').replaceWith(grid);
-    data.remove();
+    thisScope.view = state.view;
   }
 
   function showView(name) {
