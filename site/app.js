@@ -2612,7 +2612,7 @@
         );
       }
       if (row.showIsbn) tags.appendChild(tag('ISBN ' + row.showIsbn));
-      if (typeof row.price === 'number') tags.appendChild(tag(money(row.price, row.currency)));
+      if (row.price > 0) tags.appendChild(tag(money(row.price, row.currency)));
       else if (row.forSale === false) tags.appendChild(tag('非賣品'));
 
       var notes = document.createElement('div');
@@ -3741,9 +3741,10 @@
     row2(out, '附註', book.notes);
     row2(out, '參考編號', book.ref);
     if (book.price) {
+      // A registry's 0 means no price was given, not that the book is free.
       var price =
         typeof book.price.amount === 'number'
-          ? money(book.price.amount, book.price.currency)
+          ? (book.price.amount > 0 ? money(book.price.amount, book.price.currency) : '')
           : escapeHtml(book.price.raw || '');
       row2(out, '定價', price + (book.price.availability ? ' <span class="tag">' + escapeHtml(book.price.availability) + '</span>' : ''), true);
     }

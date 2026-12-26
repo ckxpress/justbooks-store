@@ -106,7 +106,7 @@
       FILL.forEach(function (k) {
         if ((out[k] === null || out[k] === undefined || out[k] === '') && r[k]) out[k] = r[k];
       });
-      if (typeof out.price !== 'number' && typeof r.price === 'number') {
+      if (!(out.price > 0) && r.price > 0) { // 0 is a price nobody gave
         out.price = r.price;
         out.currency = r.currency;
       }
