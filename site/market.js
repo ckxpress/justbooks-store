@@ -309,7 +309,7 @@
     askingTerms = askingTerms || loadMe(true).then(function (u) {
       if (!u.terms_due) return;
       return sheet('<h3>使用條款</h3>' +
-        '<p>義守書店是書友之間買賣和分享書的地方。繼續前，請先看<a href="/terms" target="_blank">使用條款</a>。重點：</p>' +
+        '<p>義守書店是書友之間買賣和分享書的地方。繼續前，請先看<a href="/member-terms" target="_blank">使用條款</a>。重點：</p>' +
         '<ul><li>你須年滿 16 歲。</li><li>不容許騷擾、仇恨、色情、詐騙或違法內容。違規內容會被移除，帳戶會被停用。</li>' +
         '<li>你可以舉報內容，也可以封鎖其他書友。</li>' +
         '<li>放售的書要在你手上，書況要如實說明。</li></ul>' +
@@ -570,7 +570,7 @@
       '<label><span>電郵</span><input type="email" name="email" required autocomplete="email" inputmode="email"></label>' +
       '<button class="btn primary" type="submit">寄出登入連結</button>' +
       '</form><p class="mk-status" id="mk-status"></p>' +
-      '<p class="mk-faint">登入前請先看<a href="/terms">使用條款</a>。我們怎樣處理你的個人資料：<a href="/privacy">私隱政策</a></p>' +
+      '<p class="mk-faint">登入前請先看<a href="/member-terms">使用條款</a>。我們怎樣處理你的個人資料：<a href="/privacy">私隱政策</a></p>' +
       '<p class="mk-faint"><button class="linkish mk-quiet" type="button" id="mk-reviewer" lang="en">App reviewer sign-in</button></p>';
     box.querySelector('#mk-reviewer').addEventListener('click', function () { renderReviewer(box); });
     var form = box.querySelector('#mk-signin');
@@ -810,7 +810,7 @@
             return '<li>' + userLink(b) + ' ' + blockLink(b.uid) + '</li>';
           }).join('') + '</ul>' : '') +
           '<h2 class="section-title">幫助</h2><p>有問題或意見，請寫信到 <a href="mailto:justbooks.852@gmail.com">justbooks.852@gmail.com</a>。</p>' +
-          '<p><a href="/terms">使用條款</a> · <a href="/privacy">私隱政策</a></p>' +
+          '<p><a href="/member-terms">使用條款</a> · <a href="/privacy">私隱政策</a></p>' +
           '<h2 class="section-title">刪除帳戶</h2><div id="mk-delete"></div>' +
           (u.role === 'admin' ? '<h2 class="section-title">管理：舉報（' + (u.reports || 0) + '）</h2><div id="mk-reports"><p class="mk-faint">載入中…</p></div>' : '') +
           (u.role === 'admin' && payOn ? '<h2 class="section-title">管理：待轉賬／退款</h2><div id="mk-payouts"><p class="mk-faint">載入中…</p></div>' : '') +

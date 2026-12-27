@@ -231,7 +231,7 @@ A reviewer may delete the account to test that. Then make it again.
 
 `safety.js`. Both app stores ask for these wherever strangers write to each other.
 
-- **Terms** (`/terms`): `write()` refuses with `accept the terms first` until
+- **Terms** (`/member-terms`; Cloudflare sends `/terms` to eink.justbooks.store): `write()` refuses with `accept the terms first` until
   the member has agreed to the version in `TERMS`. The site then shows a sheet,
   records the answer (`POST /api/me/terms`) and tries again. A new `TERMS` date
   asks everyone again.

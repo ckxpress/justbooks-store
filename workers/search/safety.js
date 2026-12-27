@@ -6,7 +6,7 @@
  * so nobody can take a listing down by complaining about it.
  */
 
-/** The version of site/terms.html. Change both when the terms change in a way
+/** The version of site/member-terms.html. Change both when the terms change in a way
  * members should agree to again. */
 export const TERMS = '2026-12-27';
 
