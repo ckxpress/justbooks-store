@@ -231,6 +231,9 @@ A reviewer may delete the account to test that. Then make it again.
 
 `safety.js`. Both app stores ask for these wherever strangers write to each other.
 
+- **Words** (`workers/search/words.js`): a short list of slurs and abuse, refused
+  with `offensive words` in names, usernames, profiles, notes and messages.
+  Titles are not checked. Text saved before stays until it is changed.
 - **Terms** (`/member-terms`; Cloudflare sends `/terms` to eink.justbooks.store): `write()` refuses with `accept the terms first` until
   the member has agreed to the version in `TERMS`. The site then shows a sheet,
   records the answer (`POST /api/me/terms`) and tries again. A new `TERMS` date

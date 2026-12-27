@@ -441,6 +441,7 @@
     var msg = String((err && err.message) || err);
     if (msg === 'terms declined') msg = '同意使用條款後才可以繼續。';
     else if (/cannot (order from|write to) this member/.test(msg)) msg = '你們其中一方封鎖了對方，不能買書或傳送訊息。';
+    else if (/offensive words/.test(msg)) msg = '內容含有冒犯字眼，請修改後再試。';
     else if (/terms have changed/.test(msg)) msg = '使用條款剛剛更新，請重新載入網頁。';
     else if (/phone number/.test(msg)) msg = '請先在「我的帳戶」填寫手機號碼，方便速遞聯絡。';
     else if (/no such SF pickup point/.test(msg)) msg = '找不到這個順豐自提點，請重新搜尋並選擇。';

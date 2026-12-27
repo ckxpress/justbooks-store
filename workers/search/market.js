@@ -26,6 +26,7 @@ import UserUrl from '../../site/user-url.js';
 import { recognize, PHOTO_CHARS } from './recognize.js';
 import { lookup } from './lookup.js';
 import { deleteAccount } from './delete-account.js';
+import { offensive, offensiveUsername } from './words.js';
 import {
   TERMS, termsAccepted, mustAcceptTerms, acceptTerms, blockedList, blockedBetween, setBlock,
   addReport, openReports, listReports, closeReport,
@@ -360,6 +361,8 @@ async function patchMe(ctx, input) {
     phone: phoneField(input, u.phone),
   };
   if (!next.name) throw new HttpError(400, 'a display name is required');
+  mustBeCivil(next.name, u.name);
+  mustBeCivil(next.bio, u.bio);
   const statements = [
     ctx.env.DB.prepare('UPDATE users SET name = ?, bio = ?, phone = ?, updated_at = ? WHERE uid = ?')
       .bind(next.name, next.bio, next.phone, nowIso(), u.uid),
@@ -395,6 +398,11 @@ async function patchMe(ctx, input) {
     { ...next, ...shelf, ...(payout === undefined ? {} : { payout: payout ? 'set' : 'removed' }) }, statements);
   ctx.user = { ...u, ...next };
   return getMe(ctx);
+}
+
+/** Refuses new words only, so that old text never stops a phone number from being changed. */
+function mustBeCivil(text, before) {
+  if (text !== before && offensive(text)) throw new HttpError(400, 'offensive words');
 }
 
 function field(input, key, current, max) {
@@ -546,6 +554,7 @@ async function changeUsername(ctx, input) {
   const name = UserUrl.clean(input.username);
   if (!UserUrl.valid(name)) throw new HttpError(400, 'invalid username');
   if (UserUrl.reserved(name)) throw new HttpError(409, 'username is taken');
+  if (offensiveUsername(name)) throw new HttpError(400, 'offensive words');
   if (user.renamed === 1) throw new HttpError(409, 'username was already changed');
   const taken = () => env.DB.prepare('SELECT uid FROM usernames WHERE username = ?').bind(name).first();
   if (await taken()) throw new HttpError(409, 'username is taken');
@@ -653,6 +662,7 @@ async function addBook(ctx, input) {
     if (err instanceof InputError) throw new HttpError(400, err.message);
     throw err;
   }
+  mustBeCivil(String(input.notes || ''));
 
   if (rec.isbn && !input.force) {
     const same = await env.DB.prepare(
@@ -796,6 +806,7 @@ function copyFields(input, current) {
   if (!current || 'note' in input) {
     const n = String(input.note || '').trim();
     if (n.length > 1000) throw new HttpError(400, 'note is too long');
+    mustBeCivil(n, current && current.note);
     out.note = n;
   }
   return out;
@@ -1132,6 +1143,7 @@ async function addRequest(ctx, input) {
 
   const message = String(input.message || '').trim();
   if (message.length > 2000) throw new HttpError(400, 'message is too long');
+  mustBeCivil(message);
   const id = newId();
   const at = nowIso();
   // One batch, so two buyers pressing at once cannot both get the copy:
@@ -1297,6 +1309,7 @@ async function addMessage(ctx, id, input) {
   const text = String(input.body || '').trim();
   if (!text) throw new HttpError(400, 'message is empty');
   if (text.length > 2000) throw new HttpError(400, 'message is too long');
+  mustBeCivil(text);
   // An order under way still has to be settled between them.
   if (!['accepted', 'posted'].includes(r.status) && await blockedBetween(ctx.env, r.buyer_uid, r.seller_uid)) {
     throw new HttpError(403, 'you cannot write to this member');

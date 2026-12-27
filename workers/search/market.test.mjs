@@ -1249,6 +1249,29 @@ env.OPEN_SIGNUP = '';
   env.OPEN_SIGNUP = '';
 }
 
+/* ---- offensive words */
+{
+  const { offensive, offensiveUsername } = await import('./words.js');
+  for (const bad of ['仆街', '你 個 仆 街', 'You are a FUCKING thief', 'ｆｕｃｋ', 'b1tch', 'fu\u200bck off', '操你媽']) check('refused: ' + bad, offensive(bad));
+  for (const good of ['曹操你看過嗎', '體操你喜歡嗎', '一個人死，全家都傷心', 'Scunthorpe', 'Moby-Dick 2nd ed.', '95% new, HK$45', '內頁有筆記', 'a chink in the binding', '', null]) {
+    check('allowed: ' + good, !offensive(good));
+  }
+  check('usernames have no spaces', offensiveUsername('mrfuckface') && offensiveUsername('n1gger9') && !offensiveUsername('scunthorpe') && !offensiveUsername('reader45'));
+
+  env.OPEN_SIGNUP = '1';
+  const P = await token('polite-p', 'p@example.com');
+  await call('GET', '/api/me', P);
+  await call('POST', '/api/me/terms', P, { version: (await call('GET', '/api/me', P)).json.user.terms_due });
+  let r = await call('PATCH', '/api/me', P, { bio: '你個仆街' });
+  check('a profile is refused', r.status === 400 && /offensive/.test(r.json.error), r);
+  check('and a username', (await call('POST', '/api/me/username', P, { username: 'fuckface99' })).status === 400);
+  const id = db.prepare('SELECT id FROM books LIMIT 1').get().id;
+  check('and the note on a copy', (await call('POST', '/api/copies', P, { book_id: id, price: 0, note: 'fuck you' })).status === 400);
+  db.exec("UPDATE users SET bio = '仆街' WHERE uid = 'polite-p'");
+  check('old words do not stop another change', (await call('PATCH', '/api/me', P, { name: '有禮', bio: '仆街' })).status === 200);
+  env.OPEN_SIGNUP = '';
+}
+
 const revs = db.prepare('SELECT COUNT(*) AS n FROM revisions').get().n;
 check('every write left a revision', revs >= 12, revs);
 
