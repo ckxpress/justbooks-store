@@ -126,6 +126,11 @@ function check(name, ok, detail) {
   if (!ok) failures++;
 }
 
+// Members here have agreed to the terms, except in the test about that.
+const { TERMS } = await import('./safety.js');
+const AGREE = "CREATE TRIGGER agree AFTER INSERT ON users BEGIN INSERT INTO accepted_terms VALUES (NEW.uid, '" + TERMS + "', '2026'); END";
+db.exec(AGREE);
+
 /* ------------------------------------------------ the flow */
 
 const A = await token('seller-a', 'a@example.com');
@@ -1065,6 +1070,67 @@ env.OPEN_SIGNUP = '';
   env.OPEN_SIGNUP = '';
 }
 
+/* ------------------------------------------------ terms, blocks, reports */
+{
+  env.OPEN_SIGNUP = '1';
+  db.exec('DROP TRIGGER agree');
+  const P = await token('poster-p', 'p@example.com');
+  const Q = await token('buyer-q', 'q@example.com');
+  let r = await call('GET', '/api/me', P);
+  check('a new member has terms to agree to', r.json.user.terms_due === TERMS && r.json.user.blocked.length === 0 && r.json.user.reports === undefined, r.json);
+  r = await call('PATCH', '/api/me', P, { bio: '你好' });
+  check('and writes nothing before that', r.status === 403 && r.json.error === 'accept the terms first', r);
+  check('nor by agreeing to an old version', (await call('POST', '/api/me/terms', P, { version: '2020-01-01' })).status === 409);
+  await call('POST', '/api/me/terms', P, { version: TERMS });
+  await call('POST', '/api/me/terms', P, { version: TERMS });
+  await call('POST', '/api/me/terms', Q, { version: TERMS });
+  r = await call('PATCH', '/api/me', P, { bio: '你好', phone: '94567890', sf_point: SF[0].code });
+  check('after agreeing they can', r.status === 200 && r.json.user.terms_due === '', r);
+  db.exec(AGREE);
+  await call('PATCH', '/api/me', Q, { phone: '95678901', sf_point: SF[0].code });
+
+  const list = async () => (await call('POST', '/api/copies', P, { book_id: 'hkpl-2025:1', price: 0, note: '壞話' })).json.copy.id;
+  const one = await list();
+  const two = await list();
+  const order = (await call('POST', '/api/requests', Q, { copy_id: one })).json.request.id;
+  r = await call('PUT', '/api/me/blocks/poster-p', Q);
+  check('blocking lists them', r.status === 200 && r.json.blocked.length === 1 && r.json.blocked[0].uid === 'poster-p' && r.json.blocked[0].username, r);
+  check('twice is once', (await call('PUT', '/api/me/blocks/poster-p', Q)).json.blocked.length === 1);
+  check('not yourself, nor nobody', (await call('PUT', '/api/me/blocks/buyer-q', Q)).status === 400 && (await call('PUT', '/api/me/blocks/nobody', Q)).status === 404);
+  check('the other is not told', (await call('GET', '/api/me', P)).json.user.blocked.length === 0);
+  check('no more orders from them', (await call('POST', '/api/requests', Q, { copy_id: two })).status === 403);
+  await call('POST', '/api/me/terms', P, { version: TERMS });
+  const mine = (await call('POST', '/api/copies', Q, { book_id: 'hkpl-2025:1', price: 0 })).json.copy.id;
+  check('nor by them', (await call('POST', '/api/requests', P, { copy_id: mine })).status === 403);
+  const say = (tok) => call('POST', '/api/requests/' + order + '/messages', tok, { body: '喂' });
+  check('an order under way can still be talked about', (await say(P)).status === 200);
+  await call('POST', '/api/requests/' + order + '/received', Q);
+  check('but not once it is over', (await say(P)).status === 403 && (await say(Q)).status === 403);
+
+  const tell = (tok, body) => call('POST', '/api/reports', tok, body);
+  check('reporting needs a sign-in', (await tell(null, { kind: 'copy', id: two, reason: 'abuse' })).status === 401);
+  check('a reason and a kind', (await tell(Q, { kind: 'copy', id: two, reason: 'x' })).status === 400 && (await tell(Q, { kind: 'x', id: two, reason: 'abuse' })).status === 400);
+  check('not your own', (await tell(P, { kind: 'copy', id: two, reason: 'abuse' })).status === 400);
+  check('nor something that is not there', (await tell(Q, { kind: 'copy', id: 'none', reason: 'abuse' })).status === 404);
+  check("nor someone else's order", (await tell(A, { kind: 'request', id: order, reason: 'abuse' })).status === 404);
+  r = await tell(Q, { kind: 'copy', id: two, reason: 'abuse', note: '不雅' });
+  check('a listing is reported once', r.status === 200 && !r.json.existing && (await tell(Q, { kind: 'copy', id: two, reason: 'scam' })).json.existing === true, r);
+  check('so is an order, and a person', (await tell(Q, { kind: 'request', id: order, reason: 'scam' })).status === 200 && (await tell(A, { kind: 'user', id: 'poster-p', reason: 'other' })).status === 200);
+  check('nothing is hidden by a report', db.prepare('SELECT status FROM copies WHERE id = ?').get(two).status === 'available');
+
+  check('members do not see reports', (await call('GET', '/api/admin/reports', Q)).status === 403 && (await call('POST', '/api/admin/reports/x', Q)).status === 403);
+  r = await call('GET', '/api/admin/reports', K);
+  const first = r.json.reports[0];
+  check('an admin sees what, whose and why', r.json.reports.length === 3 && first.copy_note === '壞話' && first.about_uid === 'poster-p' && first.note === '不雅' &&
+    first.title && first.reporters === 2 && r.json.reports[1].title, r.json);
+  check('and how many wait', (await call('GET', '/api/me', K)).json.user.reports === 3);
+  r = await call('POST', '/api/admin/reports/' + first.id, K);
+  check('closing one takes it off the list', r.status === 200 && (await call('GET', '/api/admin/reports', K)).json.reports.length === 2, r);
+  r = await call('DELETE', '/api/me/blocks/poster-p', Q);
+  check('unblocking lets them trade again', r.json.blocked.length === 0 && (await call('POST', '/api/requests', Q, { copy_id: two })).status === 200, r);
+  env.OPEN_SIGNUP = '';
+}
+
 /* ------------------------------------------------ deleting an account */
 {
   const sql = fs.readFileSync(path.join(root, 'tools', 'd1', 'marketplace.sql'), 'utf8');
@@ -1113,6 +1179,10 @@ env.OPEN_SIGNUP = '';
   db.exec("UPDATE payments SET status = 'paid_out' WHERE id = 'pay-v'");
   check('nothing was asked of Firebase for those', asked.length === 0);
 
+  await call('PUT', '/api/me/blocks/seller-a', V);
+  await call('PUT', '/api/me/blocks/leaver-v', A);
+  await call('POST', '/api/reports', V, { kind: 'user', id: 'seller-a', reason: 'other', note: '維拉的備註' });
+
   const unsold = await list(V);
   r = await gone(V);
   check('an old sign-in is told to sign in again, and nothing is lost', r.status === 403 && /sign in again/.test(r.json.error) &&
@@ -1142,7 +1212,7 @@ env.OPEN_SIGNUP = '';
     for (const word of ['vera@example.com', '維拉書友', '維拉的簡介', '維拉的備註', '維拉的訊息', 'VERA WONG', '93456780']) if (text.includes(word)) left.push(name + ': ' + word);
   }
   check('nothing personal is left in any table', left.length === 0, left);
-  for (const t of ['shelves', 'wants', 'payout_accounts', 'sf_points', 'avatars', 'usernames']) {
+  for (const t of ['shelves', 'wants', 'payout_accounts', 'sf_points', 'avatars', 'usernames', 'blocks', 'accepted_terms']) {
     check('no row of theirs in ' + t, !db.prepare('SELECT 1 FROM ' + t + ' WHERE uid = ?').get('leaver-v'));
   }
   check('an unused invite goes too', !db.prepare('SELECT 1 FROM invites WHERE code = ?').get(spare));

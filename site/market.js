@@ -272,7 +272,108 @@
       e.status = 401;
       return Promise.reject(e);
     }
-    return token().then(go);
+    return token().then(go).catch(function (err) {
+      if (!/accept the terms first/.test(err.message || '')) throw err;
+      return askTerms().then(function () { return token().then(go); });
+    });
+  }
+
+  /* ---------------------------------------------------------------- sheets */
+
+  /* A small window over the page. Resolves with what the form's button was,
+     and '' if it was closed. */
+  function sheet(html, ready) {
+    var dlg = document.createElement('dialog');
+    dlg.className = 'install-sheet mk-sheet';
+    dlg.innerHTML = '<form method="dialog">' + html + '</form>';
+    document.body.appendChild(dlg);
+    if (ready) ready(dlg.firstChild);
+    return new Promise(function (resolve) {
+      dlg.addEventListener('close', function () {
+        resolve(dlg.returnValue === 'cancel' ? '' : dlg.returnValue);
+        dlg.remove();
+      });
+      dlg.showModal();
+    });
+  }
+
+  /* Asked on the first visit to 我的帳戶, and by the API at the first thing
+     anyone writes. One at a time: several calls may be refused together. */
+  var askingTerms = null;
+  function askTerms() {
+    askingTerms = askingTerms || loadMe(true).then(function (u) {
+      if (!u.terms_due) return;
+      return sheet('<h3>使用條款</h3>' +
+        '<p>義守書店是書友之間買賣和分享書的地方。繼續前，請先看<a href="/terms" target="_blank">使用條款</a>。重點：</p>' +
+        '<ul><li>你須年滿 16 歲。</li><li>不容許騷擾、仇恨、色情、詐騙或違法內容。違規內容會被移除，帳戶會被停用。</li>' +
+        '<li>你可以舉報內容，也可以封鎖其他書友。</li>' +
+        '<li>放售的書要在你手上，書況要如實說明。</li></ul>' +
+        '<menu><button value="cancel" class="btn ghost" formnovalidate>暫時不要</button>' +
+        '<button value="ok" class="btn primary">同意並繼續</button></menu>').then(function (answer) {
+        if (!answer) throw new Error('terms declined');
+        return call('POST', '/api/me/terms', { version: u.terms_due }).then(function () { u.terms_due = ''; });
+      });
+    }).then(function () { askingTerms = null; }, function (err) { askingTerms = null; throw err; });
+    return askingTerms;
+  }
+
+  /* ---------------------------------------------------------------- report, block */
+
+  var REPORT = { abuse: '騷擾、仇恨或不雅內容', scam: '詐騙或不實資料', illegal: '違法、盜版或侵權', impersonation: '冒充他人', other: '其他' };
+
+  function report(kind, id, button) {
+    if (!signedIn()) { handle({ status: 401 }); return; }
+    var form;
+    sheet('<h3>舉報</h3><p>我們會查看並處理。對方不會知道是你舉報。</p>' +
+      '<label><span>原因</span><select name="reason" required><option value="">請選擇</option>' +
+      Object.keys(REPORT).map(function (k) { return '<option value="' + k + '">' + REPORT[k] + '</option>'; }).join('') + '</select></label>' +
+      '<label><span>詳情（可以不填）</span><textarea name="note" rows="3" maxlength="1000"></textarea></label>' +
+      '<menu><button value="cancel" class="btn ghost" formnovalidate>取消</button><button value="ok" class="btn primary">舉報</button></menu>',
+    function (f) { form = f; }).then(function (answer) {
+      if (!answer) return;
+      return call('POST', '/api/reports', { kind: kind, id: id, reason: form.reason.value, note: form.note.value }).then(function () {
+        button.replaceWith(document.createTextNode('已舉報，謝謝'));
+      });
+    }).catch(function (err) { handle(err); });
+  }
+
+  function reportLink(kind, id) {
+    return '<button class="linkish mk-quiet" type="button" data-report="' + kind + '" data-id="' + esc(id) + '">舉報</button>';
+  }
+
+  /* Whom a signed-in member has blocked, before drawing what others wrote. */
+  function knowMe() {
+    return signedIn() ? loadMe().catch(function () {}) : Promise.resolve();
+  }
+
+  function blocked(uid) {
+    return !!me && (me.blocked || []).some(function (b) { return b.uid === uid; });
+  }
+
+  function setBlock(uid, on) {
+    if (on && !confirm('封鎖這位書友？你不會再看到對方放售的書，雙方也不能向對方買書。對方不會收到通知。')) return Promise.resolve(false);
+    return call(on ? 'PUT' : 'DELETE', '/api/me/blocks/' + encodeURIComponent(uid)).then(function (d) {
+      me.blocked = d.blocked;
+      return true;
+    });
+  }
+
+  function blockLink(uid) {
+    return '<button class="linkish mk-quiet" type="button" data-block="' + esc(uid) + '">' + (blocked(uid) ? '解除封鎖' : '封鎖') + '</button>';
+  }
+
+  /* Makes the links above work; `again` draws the page after a block. */
+  function safetyLinks(host, again) {
+    host.querySelectorAll('[data-report]').forEach(function (b) {
+      b.addEventListener('click', function () { report(b.dataset.report, b.dataset.id, b); });
+    });
+    host.querySelectorAll('[data-block]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (!signedIn()) { handle({ status: 401 }); return; }
+        loadMe().then(function () { return setBlock(b.dataset.block, !blocked(b.dataset.block)); })
+          .then(function (done) { if (done) again(); }, function (err) { handle(err); });
+      });
+    });
   }
 
   var me = null;
@@ -333,7 +434,10 @@
       return;
     }
     var msg = String((err && err.message) || err);
-    if (/phone number/.test(msg)) msg = '請先在「我的帳戶」填寫手機號碼，方便速遞聯絡。';
+    if (msg === 'terms declined') msg = '同意使用條款後才可以繼續。';
+    else if (/cannot (order from|write to) this member/.test(msg)) msg = '你們其中一方封鎖了對方，不能買書或傳送訊息。';
+    else if (/terms have changed/.test(msg)) msg = '使用條款剛剛更新，請重新載入網頁。';
+    else if (/phone number/.test(msg)) msg = '請先在「我的帳戶」填寫手機號碼，方便速遞聯絡。';
     else if (/no such SF pickup point/.test(msg)) msg = '找不到這個順豐自提點，請重新搜尋並選擇。';
     else if (/waiting for the buyer to pay/.test(msg)) msg = '買家付款後才可以寄出。';
     else if (/pay for the book first/.test(msg)) msg = '請先付款。';
@@ -461,7 +565,7 @@
       '<label><span>電郵</span><input type="email" name="email" required autocomplete="email" inputmode="email"></label>' +
       '<button class="btn primary" type="submit">寄出登入連結</button>' +
       '</form><p class="mk-status" id="mk-status"></p>' +
-      '<p class="mk-faint">我們怎樣處理你的個人資料：<a href="/privacy">私隱政策</a></p>';
+      '<p class="mk-faint">登入前請先看<a href="/terms">使用條款</a>。我們怎樣處理你的個人資料：<a href="/privacy">私隱政策</a></p>';
     var form = box.querySelector('#mk-signin');
     form.email.value = localStorage.getItem(PENDING) || '';
     form.addEventListener('submit', function (e) {
@@ -671,7 +775,13 @@
           '<h2 class="section-title">想要的書（' + wants.length + '）</h2>' +
           (wants.length ? '<ul class="mk-list">' + wants.map(wantRow).join('') + '</ul>'
             : '<p class="mk-faint">在書的頁面按「想要這本」，有人放售時這裏會顯示。</p>') +
+          (u.blocked.length ? '<h2 class="section-title">已封鎖的書友（' + u.blocked.length + '）</h2><ul class="mk-list">' + u.blocked.map(function (b) {
+            return '<li>' + userLink(b) + ' ' + blockLink(b.uid) + '</li>';
+          }).join('') + '</ul>' : '') +
+          '<h2 class="section-title">幫助</h2><p>有問題或意見，請寫信到 <a href="mailto:justbooks.852@gmail.com">justbooks.852@gmail.com</a>。</p>' +
+          '<p><a href="/terms">使用條款</a> · <a href="/privacy">私隱政策</a></p>' +
           '<h2 class="section-title">刪除帳戶</h2><div id="mk-delete"></div>' +
+          (u.role === 'admin' ? '<h2 class="section-title">管理：舉報（' + (u.reports || 0) + '）</h2><div id="mk-reports"><p class="mk-faint">載入中…</p></div>' : '') +
           (u.role === 'admin' && payOn ? '<h2 class="section-title">管理：待轉賬／退款</h2><div id="mk-payouts"><p class="mk-faint">載入中…</p></div>' : '') +
           (u.role === 'admin' ? '<h2 class="section-title">管理：最近新增</h2><div id="mk-admin"><p class="mk-faint">載入中…</p></div>' : '');
 
@@ -752,10 +862,13 @@
             }, function (err) { handle(err, box); });
           });
         });
+        if (u.role === 'admin') renderReports(box.querySelector('#mk-reports'));
         if (u.role === 'admin') renderAdmin(box.querySelector('#mk-admin'));
         if (u.role === 'admin' && payOn) renderPayouts(box.querySelector('#mk-payouts'));
         renderInvites(box.querySelector('#mk-invites'));
         renderDelete(box.querySelector('#mk-delete'));
+        safetyLinks(box, function () { renderMe(box); });
+        if (u.terms_due) askTerms().catch(function () { /* asked again when they write something */ });
       })
       .catch(function (err) { handle(err, box); });
   }
@@ -984,6 +1097,38 @@
       '<button class="linkish" type="button" data-unwant="' + esc(w.book_id) + '">移除</button></li>';
   }
 
+  function renderReports(host) {
+    call('GET', '/api/admin/reports').then(function (d) {
+      if (!d.reports.length) { host.innerHTML = '<p class="mk-faint">沒有待處理的舉報。</p>'; return; }
+      var kinds = { user: '書友', copy: '放售', book: '書目', request: '交易' };
+      host.innerHTML = '<ul class="mk-list">' + d.reports.map(function (r) {
+        var where = r.kind === 'request' ? '<a href="#/request/' + encodeURIComponent(r.target) + '">查看交易和訊息</a>'
+          : r.kind === 'copy' && r.book_id ? bookLink(r.book_id, r.title) : r.kind === 'book' ? bookLink(r.target, r.title) : '';
+        var words = r.kind === 'copy' ? r.copy_note : r.kind === 'user' ? r.about_bio : '';
+        return '<li data-report-id="' + esc(r.id) + '"><strong>' + esc(REPORT[r.reason] || r.reason) + '</strong> · ' + kinds[r.kind] +
+          ' <span class="mk-faint">' + esc(when(r.created_at)) + '</span>' +
+          '<div>' + userLink({ uid: r.about_uid, username: r.about_username, name: r.about_name, deleted: r.about_status === 'deleted' }) +
+          (r.about_status === 'suspended' ? '（已停用）' : '') + (r.reporters > 1 ? '，共有 ' + r.reporters + ' 人舉報過' : '') + (where ? ' · ' + where : '') + '</div>' +
+          (words ? '<div class="mk-quote">' + esc(words) + '</div>' : '') +
+          '<div class="mk-faint">' + esc(r.by_name) + ' 舉報' + (r.note ? '：' + esc(r.note) : '') + '</div>' +
+          '<div class="mk-actions">' +
+          (r.kind === 'copy' || r.kind === 'book' ? '<button class="btn" type="button" data-hide="' + r.kind + '" data-id="' + esc(r.target) + '">隱藏內容</button>' : '') +
+          (r.about_status === 'active' ? '<button class="btn" type="button" data-hide="user" data-id="' + esc(r.about_uid) + '">停用帳戶</button>' : '') +
+          '<button class="btn ghost" type="button" data-close>不用處理</button></div></li>';
+      }).join('') + '</ul>';
+      host.querySelectorAll('[data-hide], [data-close]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var row = b.closest('[data-report-id]');
+          if (b.dataset.hide && !confirm(b.dataset.hide === 'user' ? '停用這個帳戶，並隱藏對方所有放售的書？' : '隱藏這項內容？')) return;
+          b.disabled = true;
+          (b.dataset.hide ? call('POST', '/api/admin/hide', { kind: b.dataset.hide, id: b.dataset.id }) : Promise.resolve()).then(function () {
+            return call('POST', '/api/admin/reports/' + encodeURIComponent(row.dataset.reportId));
+          }).then(function () { renderReports(host); }, function (err) { b.disabled = false; handle(err, row); });
+        });
+      });
+    }, function (err) { handle(err, host); });
+  }
+
   function renderAdmin(host) {
     call('GET', '/api/admin/recent').then(function (d) {
       host.innerHTML = '<ul class="mk-list">' + d.recent.map(function (r) {
@@ -1206,7 +1351,9 @@
         }).join('') + '</ul>' +
         (['declined', 'cancelled'].indexOf(q.status) === -1
           ? '<form class="mk-form" id="mk-msg"><textarea name="body" rows="2" maxlength="2000" required placeholder="寫訊息…"></textarea>' +
-            '<button class="btn" type="submit">傳送</button></form>' : '');
+            '<button class="btn" type="submit">傳送</button></form>' : '') +
+        (other && other.uid && !other.deleted && q.role !== 'admin' ? '<p>' + reportLink('request', id) + ' · ' + blockLink(other.uid) + '</p>' : '');
+      safetyLinks(box, function () { renderRequest(box, id); });
       box.querySelectorAll('[data-act]').forEach(function (b) {
         b.addEventListener('click', function () {
           if (b.dataset.act === 'pay') { payNow(box, id, b); return; }
@@ -1292,7 +1439,7 @@
      may be an old address, so it is changed to the person's current one. */
   function renderUser(box, key) {
     var from = location.href;
-    call('GET', '/api/users/' + encodeURIComponent(key), null, false).then(function (d) {
+    knowMe().then(function () { return call('GET', '/api/users/' + encodeURIComponent(key), null, false); }).then(function (d) {
       if (location.href !== from) return; // gone elsewhere since
       var u = d.user;
       if (u.username) Nav.rename(UserUrl.href(u));
@@ -1300,14 +1447,16 @@
       box.innerHTML = '<div class="mk-profile-head">' + face(u, true) + '<div><h1>' + esc(u.name) + '</h1>' +
         (u.username ? '<div class="mk-username">@' + esc(u.username) + '</div>' : '') + '</div></div>' +
         '<p class="mk-faint">' + '自 ' + esc(when(u.since)) + ' 加入</p>' +
-        (u.bio ? '<p>' + esc(u.bio) + '</p>' : '') +
-        (d.copies.length ? '<h2 class="section-title">放售中的書（' + d.copies.length + '）</h2><ul class="mk-list">' + d.copies.map(function (c) {
+        (u.bio && !blocked(u.uid) ? '<p>' + esc(u.bio) + '</p>' : '') +
+        (me && me.uid === u.uid ? '' : '<p>' + reportLink('user', u.uid) + ' · ' + blockLink(u.uid) + '</p>') +
+        (blocked(u.uid) ? '<p class="mk-faint">你已封鎖這位書友。</p>' : d.copies.length ? '<h2 class="section-title">放售中的書（' + d.copies.length + '）</h2><ul class="mk-list">' + d.copies.map(function (c) {
           return '<li>' + bookLink(c.book_id, c.title) + '<div class="mk-faint">' + esc(price(c.price)) + ' · ' +
             esc(CONDITION[c.condition] || '狀況未填') + '</div></li>';
         }).join('') + '</ul>' : '') +
-        (d.shelf ? '<h2 class="section-title">書架（' + d.shelf + '）</h2><div id="mk-shelf"></div>' +
+        (d.shelf && !blocked(u.uid) ? '<h2 class="section-title">書架（' + d.shelf + '）</h2><div id="mk-shelf"></div>' +
           '<div class="mk-actions"><button class="btn" type="button" id="mk-shelf-more" hidden>顯示更多</button></div>' : '');
-      if (d.shelf) renderUserShelf(box, u.uid);
+      safetyLinks(box, function () { renderUser(box, key); });
+      if (box.querySelector('#mk-shelf')) renderUserShelf(box, u.uid);
     }, function (err) {
       if (err && err.status === 404) box.innerHTML = '<h1>找不到這位書友</h1><p><a href="#/">返回全部書刊</a></p>';
       else handle(err, box);
@@ -1415,8 +1564,8 @@
     head.after(host);
 
     var id = book.id;
-    call('GET', '/api/book?id=' + encodeURIComponent(id), null, false).then(function (d) {
-      var copies = d.copies || [];
+    knowMe().then(function () { return call('GET', '/api/book?id=' + encodeURIComponent(id), null, false); }).then(function (d) {
+      var copies = (d.copies || []).filter(function (c) { return !blocked(c.uid); });
       var mine = me && me.uid;
       host.innerHTML = '<h2 class="section-title">書友手上的這本書</h2>' +
         (copies.length ? '<ul class="mk-list">' + copies.map(function (c) {
@@ -1426,11 +1575,13 @@
             (c.note ? '<div class="mk-quote">' + esc(c.note) + '</div>' : '') +
             (c.status === 'available' && !own ? '<button class="btn primary" type="button" data-ask="' + esc(c.id) + '" data-price="' + esc(c.price === null || c.price === undefined ? '' : c.price) + '">' +
               (c.price === null || c.price === undefined ? '我想要' : Number(c.price) === 0 ? '免費索取' : '購買 ' + esc(price(c.price))) + '</button>' : '') +
-            (own ? '<span class="mk-faint">（你放售的）</span>' : '') + '</li>';
+            (own ? '<span class="mk-faint">（你放售的）</span>' : ' ' + reportLink('copy', c.id)) + '</li>';
         }).join('') + '</ul>' : '<p class="mk-faint">暫時沒有人放售這本書。你手上有的話，按「我有這本，放售」並填上價錢，其他書友就可以向你購買或索取。</p>') +
         (d.wanted ? '<p class="mk-faint">' + d.wanted + ' 位書友想要這本書。</p>' : '') +
         '<div class="mk-actions"><button class="btn primary" type="button" id="mk-list">我有這本，放售</button>' +
-        '<button class="btn ghost" type="button" id="mk-want">想要這本</button></div><div id="mk-form-host"></div>';
+        '<button class="btn ghost" type="button" id="mk-want">想要這本</button></div><div id="mk-form-host"></div>' +
+        (/^community:/.test(id) ? '<p class="mk-faint">這項書目由書友新增。' + reportLink('book', id) + '</p>' : '');
+      safetyLinks(host, function () {});
 
       host.querySelectorAll('[data-ask]').forEach(function (b) {
         b.addEventListener('click', function () { askFor(b.dataset.ask, b.dataset.price, host, b); });

@@ -25,6 +25,7 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 | Buy or take a copy at once, then talk and settle | book page → 購買 / 免費索取 → `#/request/<id>` |
 | Say a sold book is gone: cancels the order, unlists the copy | order page → 這本書已沒有了 |
 | Delete the account, for good | `#/me` → 刪除帳戶; explained at `/delete-account` |
+| Report a member, listing, order or added book; block a member | their page, the book page, the order |
 | Hide a book or copy, suspend an account (admins) | `#/me` → 管理 |
 
 Buying is direct: there is no seller approval. Pressing 購買 places the
@@ -210,6 +211,22 @@ is `https://justbooks.store/#/invite/<code>`: the site keeps the code, sends
 the reader to sign in, and also puts it in the sign-in email's link
 (`?invite=`) in case that is opened in another browser. Existing members are
 unaffected. Repository variable `OPEN_SIGNUP` = `1` lets anyone join again.
+
+## Terms, reports and blocks
+
+`safety.js`. Both app stores ask for these wherever strangers write to each other.
+
+- **Terms** (`/terms`): `write()` refuses with `accept the terms first` until
+  the member has agreed to the version in `TERMS`. The site then shows a sheet,
+  records the answer (`POST /api/me/terms`) and tries again. A new `TERMS` date
+  asks everyone again.
+- **Reports** (`POST /api/reports`): a member, a listing, an order (with its
+  messages), or a book a member added. They wait on `#/me` → 管理：舉報 for an
+  admin, who hides the content, suspends the account, or closes the report.
+  Nothing is hidden automatically, and nobody is emailed.
+- **Blocks** (`PUT`/`DELETE /api/me/blocks/:uid`): the site hides that member's
+  listings from the one who blocked them, neither can order from the other, and
+  messages stop except on an order still under way.
 
 ## Deleting an account
 

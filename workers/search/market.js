@@ -26,6 +26,10 @@ import UserUrl from '../../site/user-url.js';
 import { recognize, PHOTO_CHARS } from './recognize.js';
 import { lookup } from './lookup.js';
 import { deleteAccount } from './delete-account.js';
+import {
+  TERMS, termsAccepted, mustAcceptTerms, acceptTerms, blockedList, blockedBetween, setBlock,
+  addReport, openReports, listReports, closeReport,
+} from './safety.js';
 import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError, STATEMENT_NAME } from './pay.js';
 
 /* Writes one account may make in a rolling day. Generous for a person
@@ -88,7 +92,7 @@ export async function handleMarket(request, env, respond) {
     // Asked before the sign-in email is sent, so there is no token yet.
     if (method === 'POST' && path === '/api/signin-check') return respond(await signinCheck(ctx, await body(request)), 200, noStore);
 
-    const owned = ['me', 'books', 'copies', 'wants', 'requests', 'recognize', 'lookup', 'admin'];
+    const owned = ['me', 'books', 'copies', 'wants', 'requests', 'recognize', 'lookup', 'reports', 'admin'];
     if (!owned.includes(seg[0])) return null;
 
     ctx.user = await authenticate(ctx);
@@ -96,6 +100,9 @@ export async function handleMarket(request, env, respond) {
     if (path === '/api/me' && method === 'GET') out = await getMe(ctx);
     else if (path === '/api/me' && method === 'PATCH') out = await patchMe(ctx, await body(request));
     else if (path === '/api/me' && method === 'DELETE') out = await deleteAccount(ctx, expireUnpaid);
+    else if (path === '/api/me/terms' && method === 'POST') out = await acceptTerms(ctx, await body(request));
+    else if (seg[0] === 'me' && seg[1] === 'blocks' && seg[2] && ['PUT', 'DELETE'].includes(method)) out = await setBlock(ctx, write, decodeURIComponent(seg[2]), method === 'PUT');
+    else if (path === '/api/reports' && method === 'POST') out = await addReport(ctx, write, newId(), await body(request));
     else if (path === '/api/me/username' && method === 'POST') out = await changeUsername(ctx, await body(request));
     else if (path === '/api/me/avatar' && method === 'PUT') out = await putAvatar(ctx, await body(request, AVATAR_BYTES * 2));
     else if (path === '/api/me/avatar' && method === 'DELETE') out = await dropAvatar(ctx);
@@ -125,6 +132,8 @@ export async function handleMarket(request, env, respond) {
     else if (seg[0] === 'requests' && seg[1] && seg[2] && method === 'POST') out = await moveRequest(ctx, seg[1], seg[2]);
     else if (path === '/api/admin/hide' && method === 'POST') out = await adminHide(ctx, await body(request));
     else if (path === '/api/admin/recent' && method === 'GET') out = await adminRecent(ctx);
+    else if (path === '/api/admin/reports' && method === 'GET') { adminOnly(ctx); out = await listReports(ctx); }
+    else if (seg[0] === 'admin' && seg[1] === 'reports' && seg[2] && method === 'POST') { adminOnly(ctx); out = await closeReport(ctx, write, seg[2]); }
     else if (path === '/api/admin/payouts' && method === 'GET') out = await adminPayouts(ctx);
     else if (seg[0] === 'admin' && seg[1] === 'payouts' && seg[2] && seg[3] === 'auto' && method === 'POST') out = await retryPayout(ctx, seg[2]);
     else if (seg[0] === 'admin' && seg[1] === 'payouts' && seg[2] && method === 'POST') out = await settlePayment(ctx, seg[2], await body(request));
@@ -308,6 +317,10 @@ function isAdmin(user) {
   return user && user.role === 'admin';
 }
 
+function adminOnly(ctx) {
+  if (!isAdmin(ctx.user)) throw new HttpError(403, 'admins only');
+}
+
 /** What anyone may see about a person. Never email, phone or pickup point. */
 function publicUser(u) {
   if (!u) return null;
@@ -330,6 +343,10 @@ async function getMe(ctx) {
     user: {
       ...publicUser(u), email: u.email, phone: u.phone || '', role: u.role, status: u.status,
       payout: payout || null, sf_point: point, shelf_private: await shelfPrivate(ctx.env, u.uid), username_changed: u.renamed === 1,
+      blocked: await blockedList(ctx.env, u.uid),
+      // The version still to agree to, or '' when that is done.
+      terms_due: (await termsAccepted(ctx.env, u.uid)) ? '' : TERMS,
+      ...(isAdmin(u) ? { reports: await openReports(ctx.env) } : {}),
     },
     payments: paymentsEnabled(ctx.env),
   };
@@ -595,12 +612,13 @@ export async function avatarImage(env, id) {
 
 /**
  * Runs `statements` and one revisions row in a single D1 batch, so a change
- * and its record land together or not at all. Also the rate limit and the
- * suspension check, so no write path can forget them.
+ * and its record land together or not at all. Also the rate limit, the terms
+ * and the suspension check, so no write path can forget them.
  */
 async function write(ctx, action, target, before, after, statements) {
   const { env, user } = ctx;
   if (user.status !== 'active') throw new HttpError(403, 'this account is suspended');
+  await mustAcceptTerms(env, user.uid);
   if (!isAdmin(user)) {
     const since = new Date(Date.now() - 86400000).toISOString();
     const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM revisions WHERE uid = ? AND at > ?')
@@ -966,7 +984,8 @@ async function myWants(ctx) {
   for (let i = 0; i < ids.length; i += 90) {
     const chunk = ids.slice(i, i + 90);
     const got = await env.DB.prepare(
-      "SELECT book_id, price FROM copies WHERE status = 'available' AND uid <> ? AND book_id IN (" + holes(chunk) + ')'
+      "SELECT book_id, price FROM copies WHERE status = 'available' AND uid <> ?1 AND uid NOT IN" +
+      ' (SELECT blocked_uid FROM blocks WHERE uid = ?1) AND book_id IN (' + holes(chunk) + ')'
     ).bind(user.uid, ...chunk).all();
     copies.push(...(got.results || []));
   }
@@ -1092,6 +1111,7 @@ async function addRequest(ctx, input) {
   let copy = await env.DB.prepare('SELECT * FROM copies WHERE id = ?').bind(copyId).first();
   if (!copy || !['available', 'reserved'].includes(copy.status)) throw new HttpError(404, 'that copy is not available');
   if (copy.uid === user.uid) throw new HttpError(400, 'that copy is yours');
+  if (await blockedBetween(env, user.uid, copy.uid)) throw new HttpError(403, 'you cannot order from this member');
   await mustReceive(env, user);
   const open = await env.DB.prepare(
     "SELECT id FROM requests WHERE copy_id = ? AND buyer_uid = ? AND status IN ('accepted', 'posted')"
@@ -1277,6 +1297,10 @@ async function addMessage(ctx, id, input) {
   const text = String(input.body || '').trim();
   if (!text) throw new HttpError(400, 'message is empty');
   if (text.length > 2000) throw new HttpError(400, 'message is too long');
+  // An order under way still has to be settled between them.
+  if (!['accepted', 'posted'].includes(r.status) && await blockedBetween(ctx.env, r.buyer_uid, r.seller_uid)) {
+    throw new HttpError(403, 'you cannot write to this member');
+  }
   const at = nowIso();
   const mid = newId();
   await write(ctx, 'message.add', 'request:' + id, null, null, [

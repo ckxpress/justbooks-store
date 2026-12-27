@@ -5212,7 +5212,7 @@
       ' 項紀錄 · 製作於 ' +
       escapeHtml(String(manifest.generatedAt || '').slice(0, 10)) +
       ' · <a href="#/about">資料說明及來源</a>' +
-      ' · <a href="/privacy">私隱政策</a>' +
+      ' · <a href="/terms">使用條款</a> · <a href="/privacy">私隱政策</a>' +
       '<span class="build" id="build-id"></span>';
 
     renderBuildId();

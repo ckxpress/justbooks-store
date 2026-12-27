@@ -175,7 +175,7 @@ fi
 #
 # That is every page that loads the app: the home page and the ~550 that
 # build-pages.js writes from it.
-{ grep -rl --include=index.html 'src="app.js"' "$DEST"; echo "$DEST/diagnose.html"; echo "$DEST/privacy.html"; echo "$DEST/delete-account.html"; } | while IFS= read -r page; do
+{ grep -rl --include=index.html 'src="app.js"' "$DEST"; echo "$DEST/diagnose.html"; echo "$DEST/privacy.html"; echo "$DEST/delete-account.html"; echo "$DEST/terms.html"; } | while IFS= read -r page; do
   [ -f "$page" ] || continue
   TMP="$page.stamping"
   sed -E "s#(src|href)=\"([A-Za-z0-9_./-]+\.(js|css|png|svg))\"#\1=\"\2?v=$STAMP\"#g" "$page" > "$TMP"

@@ -277,6 +277,40 @@ CREATE TABLE IF NOT EXISTS avatars (
   updated_at TEXT NOT NULL
 );
 
+-- Who agreed to which version of the terms (TERMS in safety.js), and when.
+CREATE TABLE IF NOT EXISTS accepted_terms (
+  uid TEXT NOT NULL,
+  version TEXT NOT NULL,
+  at TEXT NOT NULL,
+  PRIMARY KEY (uid, version)
+);
+
+-- uid does not want to see or deal with blocked_uid. Neither can then order
+-- from the other. The blocked member is not told.
+CREATE TABLE IF NOT EXISTS blocks (
+  uid TEXT NOT NULL,
+  blocked_uid TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (uid, blocked_uid)
+);
+
+-- What members reported to the admins. target is the id of a user, a copy, a
+-- community book or a request; about_uid is the account behind it.
+CREATE TABLE IF NOT EXISTS reports (
+  id TEXT PRIMARY KEY,
+  uid TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  target TEXT NOT NULL,
+  about_uid TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open',    -- 'open' | 'closed'
+  created_at TEXT NOT NULL,
+  closed_at TEXT,
+  closed_by TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, created_at);
+
 -- A user with their current username and picture.
 CREATE VIEW IF NOT EXISTS people AS
   SELECT u.*,
