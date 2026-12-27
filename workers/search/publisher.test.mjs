@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import worker, { booksOf } from './index.js';
 import { publisherPage } from './page.js';
 import job from '../../tools/d1/publishers.js';
+import claims from '../../tools/d1/claims.js';
 import names from '../../tools/publishers/names.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -114,7 +115,7 @@ check('goes from the table', !db.prepare("SELECT 1 FROM publishers WHERE name = 
   db.exec("INSERT INTO publisher_pages (publisher, name, created_at, updated_at) VALUES ('舊寫法', '某某', '2026', '2026')");
   const row = (name, main) => [name, { name, main }];
   const held = new Map([row('舊寫法', '舊寫法'), row('新寫法', '舊寫法')]);
-  for (const sql of job.moves(['舊寫法'], held, new Map([row('新寫法', '新寫法')]))) db.exec(sql);
+  for (const sql of claims.moves('publisher', ['舊寫法'], held, new Map([row('新寫法', '新寫法')]))) db.exec(sql);
   check('a page follows its publisher when the spelling it was under is gone',
     db.prepare('SELECT publisher FROM publisher_pages').get().publisher === '新寫法');
 }

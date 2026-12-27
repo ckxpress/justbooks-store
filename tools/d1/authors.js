@@ -17,7 +17,9 @@
 const path = require('path');
 const { makeReader } = require('./remote.js');
 const { lit, batch, apply } = require('./statements.js');
+const { readChosen, readAnchors, moves } = require('./claims.js');
 const { mainNames } = require('../authors/names.js');
+const HAND = require('../authors/hand.json');
 const AuthorNames = require('../../site/author-names.js');
 const { scopeSlug } = require('../../site/scope-path.js');
 const { indexTokens } = require('../../site/tokenize.js');
@@ -62,9 +64,10 @@ function countBooks(leads, each) {
 }
 
 /** The rows the table should have, by name. */
-function wanted(books, held) {
+function wanted(books, held, chosen = []) {
+  const hand = { same: [...HAND.same, ...chosen.filter(([, name]) => books.has(name))], apart: HAND.apart };
   const main = mainNames(new Map([...books].map(([name, set]) => [name, set.size])),
-    new Map([...held].map(([name, r]) => [name, r.main])));
+    new Map([...held].map(([name, r]) => [name, r.main])), hand);
   const groups = new Map();
   for (const [name, m] of main) {
     if (!groups.has(m)) groups.set(m, []);
@@ -111,12 +114,14 @@ function main(args) {
   const books = countBooks(leads, (onRow) => readTable(reader, 'books', 'rowid', 'rowid, id, isbn, authors', onRow));
   const held = new Map();
   readTable(reader, 'authors', 'name', 'name, slug, main, total', (r) => held.set(r.name, r));
-  const want = wanted(books, held);
+  const want = wanted(books, held, readChosen(reader, 'author'));
   // An answer cut short must not take half the authors apart.
   if (want.size < held.size / 2) {
     throw new Error('found ' + want.size + ' author names where there were ' + held.size + ': not writing');
   }
   const plan = statements(held, want);
+  // First, as `held` is what says where they go.
+  plan.sql.unshift(...moves('author', readAnchors(reader, 'author'), held, want, books));
   const n = (x) => x.toLocaleString('en-US');
   const mains = [...want.values()].filter((w) => w.name === w.main);
   console.log(n(books.size) + ' names; ' + n(want.size - mains.length) + ' are another spelling, ' +

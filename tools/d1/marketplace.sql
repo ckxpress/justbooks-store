@@ -320,7 +320,7 @@ CREATE TABLE IF NOT EXISTS devices (
 );
 CREATE INDEX IF NOT EXISTS idx_devices_uid ON devices(uid);
 
--- Members who asked to run a publisher's page (workers/search/publisher-admin.js).
+-- Members who asked to run a publisher's page (workers/search/page-admin.js).
 -- An approved claim is what makes them its admin; only the shop's admins approve.
 CREATE TABLE IF NOT EXISTS publisher_claims (
   id TEXT PRIMARY KEY,
@@ -356,6 +356,42 @@ CREATE INDEX IF NOT EXISTS idx_publisher_pages_logo ON publisher_pages(logo_id) 
 CREATE TABLE IF NOT EXISTS publisher_addresses (
   slug TEXT PRIMARY KEY,                  -- /publisher/<slug>/
   publisher TEXT NOT NULL                 -- as in publisher_pages
+);
+
+-- The same three for authors, by a name as site/author-names.js reads it from
+-- books.authors. page-admin.js serves both, so the columns are named alike.
+CREATE TABLE IF NOT EXISTS author_claims (
+  id TEXT PRIMARY KEY,
+  uid TEXT NOT NULL,
+  author TEXT NOT NULL,
+  note TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',    -- 'open' | 'approved' | 'refused' | 'ended'
+  created_at TEXT NOT NULL,
+  decided_at TEXT,
+  decided_by TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_author_claims_live ON author_claims(uid, author) WHERE status IN ('open', 'approved');
+CREATE UNIQUE INDEX IF NOT EXISTS idx_author_claims_admin ON author_claims(author) WHERE status = 'approved';
+CREATE INDEX IF NOT EXISTS idx_author_claims_author ON author_claims(author, status);
+CREATE INDEX IF NOT EXISTS idx_author_claims_status ON author_claims(status, created_at);
+
+CREATE TABLE IF NOT EXISTS author_pages (
+  author TEXT PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  logo_id TEXT NOT NULL DEFAULT '',       -- their photo
+  logo_jpeg TEXT NOT NULL DEFAULT '',
+  uid TEXT NOT NULL DEFAULT '',           -- the member who set it, '' for the shop:
+                                          -- it is about a person, so it goes
+                                          -- with their account
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_author_pages_logo ON author_pages(logo_id) WHERE logo_id <> '';
+
+CREATE TABLE IF NOT EXISTS author_addresses (
+  slug TEXT PRIMARY KEY,                  -- /author/<slug>/
+  author TEXT NOT NULL
 );
 
 -- A user with their current username and picture.

@@ -424,16 +424,23 @@ a {
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
+/* An author's photo, already cut square. */
+.scope-logo.scope-photo {
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  border-radius: 50%;
+}
 @media (max-width: 560px) {
   .scope-title .scope-logo {
     max-width: 96px;
   }
 }
 /* The form to edit the page needs a row of its own. */
-#publisher-admin:has(form) {
+#page-admin:has(form) {
   flex: 1 0 100%;
 }
-.mk-publisher {
+.mk-page {
   gap: 12px;
 }
 .mk-logo {

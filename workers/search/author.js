@@ -11,13 +11,7 @@ import BookUrl from '../../site/book-url.js';
 import ScopePath from '../../site/scope-path.js';
 import Tokenize from '../../site/tokenize.js';
 import { asBooks, COLUMNS } from './book.js';
-
-const all = (env, sql, ...params) => env.DB.prepare(sql).bind(...params).all().then((r) => r.results || []);
-
-const orNone = (err) => {
-  if (/no such table/.test(String(err && err.message))) return [];
-  throw err;
-};
+import { addressOf, all, chosenNames, orNone, pageOf } from './chosen.js';
 
 const PAGE = 60;
 // The most spellings one name has is under ten.
@@ -40,22 +34,45 @@ function linesWith(env, names, columns) {
     match, ...longest);
 }
 
-/** { name, names }, the main name first, or null. */
+/**
+ * { name, main, names, total, page }, or null. `name` is the one shown and the
+ * one the address is made from: what the author chose (page-admin.js), else
+ * `main`. `names` are the recorded spellings, the main one first. `total` is
+ * null for an author who is not in the table.
+ */
 export async function findAuthor(env, key) {
-  const [hit] = await all(env, 'SELECT main FROM authors WHERE slug = ? LIMIT 1', key).catch(orNone);
-  if (hit) {
-    const names = await all(env, 'SELECT name FROM authors WHERE main = ? LIMIT ' + NAMES_MAX, hit.main);
-    return { name: hit.main, names: [hit.main, ...names.map((r) => r.name).filter((n) => n !== hit.main)] };
+  const [hit] = await all(env, 'SELECT main, total FROM authors WHERE slug = ? LIMIT 1', key).catch(orNone);
+  if (hit) return described(env, hit);
+  // A name the author chose, now or before.
+  const recorded = await addressOf(env, 'author', key);
+  return recorded ? authorNamed(env, recorded) : unlisted(env, key, key);
+}
+
+/** The same, by one of the recorded names. */
+export async function authorNamed(env, name) {
+  const [hit] = await all(env, 'SELECT main, total FROM authors WHERE name = ?', name).catch(orNone);
+  return hit ? described(env, hit) : unlisted(env, name, ScopePath.scopeSlug(name));
+}
+
+async function described(env, { main, total }) {
+  const spellings = await all(env, 'SELECT name FROM authors WHERE main = ? LIMIT ' + NAMES_MAX, main);
+  const names = [main, ...spellings.map((r) => r.name).filter((n) => n !== main)];
+  const page = await pageOf(env, 'author', names);
+  return { name: page.chosen || main, main, names, total, page };
+}
+
+/** The table leaves out authors of few books whose address has the very words
+ * of the name, for the index to find. */
+async function unlisted(env, words, slug) {
+  if (ScopePath.isPlaceholder(words)) return null;
+  const found = new Set();
+  for (const row of await linesWith(env, [words], 'b.authors')) {
+    for (const name of AuthorNames.names(row.authors)) if (ScopePath.scopeSlug(name) === slug) found.add(name);
   }
-  // The table leaves out authors of few books whose address has the very words
-  // of the name, for the index to find.
-  if (ScopePath.isPlaceholder(key)) return null;
-  const names = new Set();
-  for (const row of await linesWith(env, [key], 'b.authors')) {
-    for (const name of AuthorNames.names(row.authors)) if (ScopePath.scopeSlug(name) === key) names.add(name);
-  }
-  const [name] = [...names].sort();
-  return name ? { name, names: [...names] } : null;
+  const names = [...found].sort().slice(0, NAMES_MAX);
+  if (!names.length) return null;
+  const page = await pageOf(env, 'author', names);
+  return { name: page.chosen || names[0], main: names[0], names, total: null, page };
 }
 
 /**
@@ -81,12 +98,14 @@ export async function authorBooks(env, { names }, n) {
       if (!wanted.has(name) && !ScopePath.isPlaceholder(name)) counts.set(name, (counts.get(name) || 0) + 1);
     }
   }
+  const near = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name]) => name);
+  const chosen = await chosenNames(env, 'author', near);
   return {
     rows: await asBooks(env, slice.map(({ title_display, zh_first, ...row }) => row)),
     total: books.length,
     page: n,
     pages,
-    near: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name]) => name),
+    near: [...new Set(near.map((name) => chosen.get(name) || name))],
   };
 }
 
@@ -116,8 +135,12 @@ async function distinct(env, rows) {
   return [...out.values()];
 }
 
-/** Every author with at least `min` books, as [name, total]. */
+/** Every author with at least `min` books, as [name, total]. The name is the
+ * one the author chose, if any. */
 export async function listAuthors(env, min) {
   const rows = await all(env, 'SELECT name, total FROM authors WHERE name = main AND total >= ? ORDER BY name', min);
-  return rows.map((r) => [r.name, r.total]);
+  const chosen = new Map((await all(env,
+    "SELECT p.main, g.name FROM author_pages g JOIN authors p ON p.name = g.author WHERE g.name <> '' ORDER BY g.created_at DESC").catch(orNone))
+    .map((r) => [r.main, r.name]));
+  return rows.map((r) => [chosen.get(r.name) || r.name, r.total]);
 }

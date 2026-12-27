@@ -37,6 +37,7 @@ on:
       - 'tools/d1/editions.js'
       - 'tools/d1/editions.sql'
       - 'tools/d1/statements.js'
+      - 'tools/d1/claims.js'
       - 'tools/d1/publishers.js'
       - 'tools/d1/publishers.sql'
       - 'tools/d1/authors.js'

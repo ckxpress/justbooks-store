@@ -10,6 +10,7 @@ import { resetKeyCache, JWKS_URL } from './auth.js';
 import { fpsRouting } from './pay.js';
 import { COMMUNITY_ROWID_BASE } from './record.js';
 import UserUrl from '../../site/user-url.js';
+import Tokenize from '../../site/tokenize.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
@@ -1441,6 +1442,98 @@ env.OPEN_SIGNUP = '';
   check('then it can be claimed again', (await call('POST', '/api/publisher/claim', P, { publisher: '山火出版社', note: '再申請' })).json.claim === 'open');
   r = await call('DELETE', '/api/publisher/claim', P, { publisher: '山火出版社' });
   check('a claim can be taken back', r.json.claim === '' && (await call('GET', '/api/me/publishers', P)).json.publishers.length === 0, r);
+  env.OPEN_SIGNUP = '';
+}
+
+/* ------------------------------------------------ authors' own admins */
+{
+  env.OPEN_SIGNUP = '1';
+  db.exec(fs.readFileSync(path.join(root, 'tools', 'd1', 'authors.sql'), 'utf8'));
+  let n = 9500;
+  const book = (authors, title = '書' + n) => {
+    db.prepare("INSERT INTO books (rowid, id, dataset, title, title_display, zh_first, authors, publisher, year, isbn, language) VALUES (?, ?, 'hkpl-2025', ?, ?, 0, ?, '', 2025, '', 'zh')").run(++n, 'hkpl-2025:' + n, title, title, authors);
+    db.prepare('INSERT INTO books_fts (rowid, search) VALUES (?, ?)').run(n, Tokenize.indexTokens(title + ' ' + authors).join(' '));
+  };
+  const listed = (name, main, total) => db.prepare('INSERT INTO authors (name, slug, main, total) VALUES (?, ?, ?, ?)').run(name, name.replace(/ /g, '-'), main, total);
+  book('董啟璋, 謝曉虹', '合著');
+  book('董啓璋');
+  book('謝曉虹');
+  book('韓麗珠');
+  listed('董啟璋', '董啟璋', 6);
+  listed('董啓璋', '董啟璋', 6);
+  const X = await token('author-x', 'x@example.com');
+  const Y = await token('author-y', 'y@example.com');
+  const q = (name) => '/api/author?name=' + encodeURIComponent(name);
+  const claim = (tok, author, note = '我是作者') => call('POST', '/api/author/claim', tok, { author, note });
+  const decide = async (uid, to) => call('POST', '/api/admin/claims/' + db.prepare("SELECT id FROM author_claims WHERE uid = ? AND status IN ('open', 'approved')").get(uid).id, K, { status: to });
+  const page = async (name) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async () => new Response(fs.readFileSync(path.join(root, 'site', 'index.html'), 'utf8'));
+    try {
+      const res = await worker.fetch(new Request('https://justbooks.store/author/' + encodeURIComponent(name) + '/'), env, {});
+      return { status: res.status, to: res.headers.get('location'), cache: res.headers.get('cache-control'), html: await res.text() };
+    } finally { globalThis.fetch = real; }
+  };
+  const at = (name) => 'https://justbooks.store/author/' + encodeURIComponent(name) + '/';
+
+  let html = await page('董啟璋');
+  check('an author\'s page has a place for the link', html.html.includes('<div id="page-admin" data-author="董啟璋"></div>') && html.cache === 'public, max-age=300', html.status);
+  check('claiming an author needs a sign-in, a note and an author', (await claim(null, '董啟璋')).status === 401 &&
+    (await claim(X, '董啟璋', '')).status === 400 && (await claim(X, '沒有這人')).status === 404);
+  let r = await claim(X, '董啓璋');
+  check('a claim on an author waits, by any spelling', r.json.claim === 'open' && r.json.author === '董啟璋' && !r.json.can_edit, r);
+  await claim(Y, '董啟璋');
+  const edit = (tok, change, author = '董啟璋') => call('PATCH', '/api/author', tok, { author, ...change });
+  check('and changes nothing', (await edit(X, { name: '某' })).status === 403);
+  r = await call('GET', '/api/admin/claims', K);
+  check('an admin sees it, and what kind it is', r.json.claims.filter((c) => c.kind === 'author' && c.page.name === '董啟璋').length === 2 &&
+    (await call('GET', '/api/me', K)).json.user.claims === r.json.claims.filter((c) => c.status === 'open').length, r);
+  check('members cannot approve it', (await call('POST', '/api/admin/claims/' + r.json.claims[0].id, X, { status: 'approved' })).status === 403);
+  r = await decide('author-x', 'approved');
+  check('approving one refuses the other', r.status === 200 && (await call('GET', q('董啟璋'), X)).json.can_edit === true &&
+    (await call('GET', q('董啟璋'), Y)).json.claim === '' && (await claim(Y, '董啟璋')).status === 409, r);
+  check('it covers no other author, nor a publisher of the name', (await edit(X, { description: '哈' }, '謝曉虹')).status === 403);
+
+  const photo = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300)]).toString('base64');
+  r = await edit(X, { name: 'Dung Kai-cheung', description: '生於 <i>香港</i>。', logo: photo });
+  check('name, photo and description', r.status === 200 && r.json.href === '/author/Dung-Kai-cheung/' && r.json.logo.startsWith('/api/author-photos/'), r);
+  html = await page('Dung-Kai-cheung');
+  check('are on the page, with the same books', html.status === 200 && html.cache === 'no-cache' && html.html.includes('<h1>Dung Kai-cheung ') &&
+    html.html.includes('生於 &lt;i&gt;香港&lt;/i&gt;。') && html.html.includes('class="scope-logo scope-photo" src="https://') &&
+    html.html.includes('<strong>2</strong>') && html.html.includes('data-author="董啟璋" data-claimed'), html.status);
+  check('its search is for the recorded name', html.html.includes('/#/?q=' + encodeURIComponent('董啟璋')));
+  for (const old of ['董啟璋', '董啓璋']) check(old + ' moves there', (await page(old)).to === at('Dung-Kai-cheung'));
+  check('a co-author\'s page links to the chosen name', (await page('謝曉虹')).html.includes('<a href="/author/Dung-Kai-cheung/">Dung Kai-cheung</a>'));
+  const shot = await worker.fetch(new Request('https://api.test' + r.json.logo), env, {});
+  check('the photo is served', shot.status === 200 && shot.headers.get('content-type') === 'image/jpeg');
+  check('the site build lists the chosen name', (await call('GET', '/api/authors?min=5')).json.authors.some(([name, total]) => name === 'Dung Kai-cheung' && total === 6));
+  check('not the name of another author, in the table or not', (await edit(X, { name: '韓麗珠' })).status === 409);
+  check('nor abuse', (await edit(X, { description: '仆街' })).status === 400);
+
+  // One of few books, who is not in the table.
+  await claim(Y, '謝曉虹');
+  await decide('author-y', 'approved');
+  r = await edit(Y, { name: 'Dorothy Tse' }, '謝曉虹');
+  html = await page('Dorothy-Tse');
+  check('an author of few books can too', r.status === 200 && html.status === 200 && html.html.includes('<strong>2</strong>') && (await page('謝曉虹')).to === at('Dorothy-Tse'), r);
+  check('but not with a name another chose', (await edit(Y, { name: 'Dung Kai-cheung' }, '謝曉虹')).status === 409);
+  r = await call('GET', '/api/me/authors', Y);
+  check('it is on their account', r.json.authors.length === 1 && r.json.authors[0].name === 'Dorothy Tse' && r.json.authors[0].status === 'approved', r);
+
+  // The shop corrects a word; it is still X's.
+  await edit(K, { description: '生於香港的小說家。' });
+  const signIns = env.__authOpts.fetch;
+  env.__authOpts.fetch = async (url, init) => (/accounts:delete/.test(url) ? new Response('{}') : signIns(url, init));
+  r = await call('DELETE', '/api/me', X);
+  env.__authOpts.fetch = signIns;
+  html = await page('董啟璋');
+  check('deleting the account takes what they set with it', r.status === 200 && html.status === 200 && !html.html.includes('小說家') && !html.html.includes('scope-photo') &&
+    (await page('Dung-Kai-cheung')).status === 404, [r, html.status]);
+  const left = ['author_claims', 'author_pages', 'author_addresses', 'revisions'].filter((t) => /Kai-cheung|小說家|生於/.test(JSON.stringify(db.prepare('SELECT * FROM ' + t).all())));
+  check('from every table', left.length === 0, left);
+  check('and leaves other pages alone', (await page('Dorothy-Tse')).status === 200);
+  await decide('author-y', 'ended');
+  check('a role that is ended is gone, and the page stays', (await edit(Y, { name: '' }, '謝曉虹')).status === 403 && (await page('Dorothy-Tse')).status === 200);
   env.OPEN_SIGNUP = '';
 }
 

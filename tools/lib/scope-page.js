@@ -173,10 +173,14 @@ const VIEW_TOGGLE = '<div class="viewtoggle" role="group" aria-label="版面">' 
 /* An author's books are on numbered pages, `scope.page` of `scope.pages`. The
  * rest are a filter in the app, which has none for authors. */
 function page(shell, scope, name, siblings) {
+  // What the admin of a publisher's or an author's page set on it
+  // (workers/search/page-admin.js). `admin` is the place where site/market.js
+  // offers to claim or edit the page.
+  const about = scope.about || {};
   const numbered = scope.pages > 1;
   const at = (n) => href(scope.dir) + (n > 1 ? '?page=' + n : '');
   const url = ORIGIN + at(scope.page || 1);
-  const all = esc(scope.facet === 'author' ? '/#/?q=' + encodeURIComponent(name) : appLink(scope.facet, scope.names || scope.value));
+  const all = esc(scope.facet === 'author' ? '/#/?q=' + encodeURIComponent(about.main || name) : appLink(scope.facet, scope.names || scope.value));
   const shown = Math.min(scope.rows.length, scope.total);
   const turn = (n, text) => (n >= 1 && n <= scope.pages ? '<a class="btn" href="' + esc(at(n)) + '">' + text + '</a>' : '');
   const which = numbered ? '，第 ' + scope.page + ' 頁，共 ' + scope.pages + ' 頁' : shown < scope.total ? '，以下為首 ' + shown + ' 筆' : '';
@@ -184,13 +188,9 @@ function page(shell, scope, name, siblings) {
     ? [turn(scope.page - 1, '上一頁'), turn(scope.page + 1, '下一頁')].filter(Boolean).join(' ')
     : shown < scope.total ? '<a class="btn" href="' + all + '">顯示全部 ' + scope.total.toLocaleString('en-US') + ' 筆</a>' : '';
 
-  // A publisher's own words and logo (workers/search/publisher-admin.js), and
-  // the place where site/market.js offers to claim or edit the page.
-  const about = scope.about || {};
-  const logo = about.logo ? '<img class="scope-logo" src="' + esc(about.logo) + '" alt="">' : '';
-
+  const logo = about.logo ? '<img class="scope-logo' + (scope.facet === 'author' ? ' scope-photo' : '') + '" src="' + esc(about.logo) + '" alt="">' : '';
   const admin = about.main
-    ? '<div id="publisher-admin" data-publisher="' + esc(about.main) + '"' + (about.claimed ? ' data-claimed' : '') + '></div>'
+    ? '<div id="page-admin" data-' + scope.facet + '="' + esc(about.main) + '"' + (about.claimed ? ' data-claimed' : '') + '></div>'
     : '';
 
   const body = '<div id="scope-view">\n' +

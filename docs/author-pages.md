@@ -31,6 +31,29 @@ which has its own.
 
 The next Worker deploy, which editing that file starts, applies it.
 
+## An author's own page
+
+An author, or someone acting for them, can ask to run their page with the
+申請管理此頁 link under its books. It works as for publishers
+([publisher-pages.md](publisher-pages.md#a-publishers-own-admin)): the shop's
+admins approve each claim under 我的帳戶 → 管理：出版社及作者申請, **nobody can
+change a page before that**, and a page has **one admin at most**, besides the
+shop's.
+
+An author's admin sets the **name**, a **photo** (cut square in the browser, a
+JPEG of 400 px) and a **description** of up to 1,000 characters. The rules for
+each are the publishers'. Two things differ:
+
+- **People with the same name share a page**, so one of them would run it for
+  all. The form asks the member to say so, and whoever approves should look at
+  the books first. A page cannot be split yet.
+- **What is set is about a person**, so it goes when the member who set it
+  deletes their account: name, photo, description, the addresses made from the
+  chosen names, and the text in `revisions`. `author_pages.uid` says whose it is.
+
+The tables are `author_claims`, `author_pages` and `author_addresses` in
+`tools/d1/marketplace.sql`.
+
 ## How it works
 
 There is no column to look an author up by. The Worker

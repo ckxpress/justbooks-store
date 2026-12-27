@@ -75,19 +75,24 @@ export async function bookPage(request, env, shell = siteShell) {
  */
 export function publisherPage(request, env, booksOf, shell = siteShell) {
   return namePage('publisher', request, shell, (key) => findPublisher(env, key),
-    async ({ main, names, near, page }) => ({
-      names, near, ...(await booksOf(names)),
-      about: { main, claimed: page.claimed, description: page.description, logo: page.logo && API + page.logo },
-      // So that an admin sees a change at once, and a name changed back does
-      // not meet a redirect the browser kept.
-      fresh: page.claimed || page.anchor !== main || !!(page.chosen || page.description || page.logo),
-    }));
+    async (found) => ({ names: found.names, near: found.near, ...(await booksOf(found.names)), ...setByAdmin(found) }));
+}
+
+/** What the page's own admin set (page-admin.js), as ScopePage.page() takes it. */
+function setByAdmin({ main, page }) {
+  return {
+    about: { main, claimed: page.claimed, description: page.description, logo: page.logo && API + page.logo },
+    // So that an admin sees a change at once, and a name changed back does
+    // not meet a redirect the browser kept.
+    fresh: page.claimed || page.anchor !== main || !!(page.chosen || page.description || page.logo),
+  };
 }
 
 /** /author/<name>/, the same, with ?page=2 and on for the rest of the books. */
 export function authorPage(request, env, shell = siteShell) {
   const n = Number(new URL(request.url).searchParams.get('page')) || 1;
-  return namePage('author', request, shell, (key) => findAuthor(env, key), (found) => authorBooks(env, found, n));
+  return namePage('author', request, shell, (key) => findAuthor(env, key),
+    async (found) => ({ ...(await authorBooks(env, found, n)), ...setByAdmin(found) }));
 }
 
 /**

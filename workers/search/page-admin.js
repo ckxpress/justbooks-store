@@ -1,0 +1,274 @@
+/**
+ * The admins of publishers' and authors' pages: a member asks to run a page,
+ * one of the shop's admins approves it, and from then on the member can set the
+ * name, picture and description it shows. Nobody gets any rights before that
+ * approval.
+ *
+ * A page has one admin at most. Besides them, the shop's admins can edit every
+ * page, and end anyone's role. See docs/publisher-pages.md and
+ * docs/author-pages.md.
+ *
+ * `kind` is 'publisher' or 'author' throughout (chosen.js). It is part of table
+ * and column names, so it never comes from a request unchecked.
+ */
+import ScopePath from '../../site/scope-path.js';
+import { authorNamed, findAuthor } from './author.js';
+import { all, holes, orNone } from './chosen.js';
+import { publisherNamed } from './publisher.js';
+import { offensive } from './words.js';
+
+const NAMED = { publisher: publisherNamed, author: authorNamed };
+const KINDS = Object.keys(NAMED);
+
+/** Claims one member may have waiting. */
+export const OPEN_CLAIMS = 10;
+const NAME_MAX = 80;
+const NOTE_MAX = 1000;
+const DESCRIPTION_MAX = 1000;
+/* The site sends at most 400 px a side, about 30 KB. */
+const LOGO_BYTES = 200 * 1024;
+export const LOGO_CHARS = Math.ceil(LOGO_BYTES / 3) * 4;
+
+class ClaimError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const now = () => new Date().toISOString();
+const rows = (res) => res.results || [];
+
+async function find(ctx, kind, name) {
+  const found = await NAMED[kind](ctx.env, String(name || ''));
+  if (!found) throw new ClaimError(404, 'no such ' + kind);
+  return found;
+}
+
+/** This member's claim on it that is waiting or approved, or null. */
+function claimOf(ctx, kind, { names }) {
+  return ctx.env.DB.prepare(
+    `SELECT id, status FROM ${kind}_claims WHERE uid = ? AND status IN ('open', 'approved') AND ${kind} IN (${holes(names)})` +
+    ' ORDER BY status LIMIT 1' // approved first
+  ).bind(ctx.user.uid, ...names).first();
+}
+
+/** Whose page it is, or null. Two pages with an admin each can turn out to be
+ * of one publisher or author (tools/d1): then the first approved is the one. */
+function adminOf(env, kind, { names }) {
+  return env.DB.prepare(`SELECT id, uid FROM ${kind}_claims WHERE status = 'approved' AND ${kind} IN (${holes(names)})` +
+    ' ORDER BY decided_at, id LIMIT 1').bind(...names).first();
+}
+
+/** What the page's buttons need to know. */
+async function answer(ctx, kind, found) {
+  const [claim, admin] = await Promise.all([claimOf(ctx, kind, found), adminOf(ctx.env, kind, found)]);
+  return {
+    [kind]: found.main,
+    name: found.name,
+    names: found.names,
+    description: found.page.description,
+    logo: found.page.logo,
+    href: ScopePath.scopeHref(kind, found.name),
+    claim: claim ? claim.status : '',
+    claimed: !!admin,
+    can_edit: ctx.user.role === 'admin' || (!!admin && admin.uid === ctx.user.uid),
+  };
+}
+
+export async function pageFor(ctx, kind, name) {
+  return answer(ctx, kind, await find(ctx, kind, name));
+}
+
+/** The pages this member runs or has asked to, for 我的帳戶. */
+export async function myPages(ctx, kind) {
+  const claims = rows(await ctx.env.DB.prepare(
+    `SELECT ${kind} AS recorded, status FROM ${kind}_claims WHERE uid = ? AND status IN ('open', 'approved') ORDER BY created_at LIMIT 50`
+  ).bind(ctx.user.uid).all());
+  return { [kind + 's']: await Promise.all(claims.map(async (c) => ({ status: c.status, ...(await shown(ctx.env, kind, c.recorded)) }))) };
+}
+
+/** How a recorded name is shown and where. One with no books left has no page. */
+async function shown(env, kind, recorded) {
+  const found = await NAMED[kind](env, recorded);
+  return found
+    ? { [kind]: recorded, name: found.name, href: ScopePath.scopeHref(kind, found.name), total: found.total }
+    : { [kind]: recorded, name: recorded, href: '', total: 0 };
+}
+
+export async function addClaim(ctx, write, kind, id, input) {
+  const { env, user } = ctx;
+  const found = await find(ctx, kind, input[kind]);
+  const note = String(input.note || '').trim();
+  if (!note) throw new ClaimError(400, 'say who you are');
+  if (note.length > NOTE_MAX) throw new ClaimError(400, 'note is too long');
+  if (await claimOf(ctx, kind, found)) return answer(ctx, kind, found);
+  if (await adminOf(env, kind, found)) throw new ClaimError(409, 'this ' + kind + ' already has an admin');
+  const open = await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${kind}_claims WHERE uid = ? AND status = 'open'`).bind(user.uid).first('n');
+  if (open >= OPEN_CLAIMS) throw new ClaimError(429, 'too many claims waiting');
+  // OR IGNORE: the button pressed twice.
+  await write(ctx, kind + '.claim', kind + ':' + found.page.anchor, null, { claim: id }, [
+    env.DB.prepare(`INSERT OR IGNORE INTO ${kind}_claims (id, uid, ${kind}, note, created_at) VALUES (?, ?, ?, ?, ?)`)
+      .bind(id, user.uid, found.page.anchor, note, now()),
+  ]);
+  return answer(ctx, kind, found);
+}
+
+/** Takes back a claim, or gives up the role. */
+export async function dropClaim(ctx, write, kind, input) {
+  const found = await find(ctx, kind, input[kind]);
+  await write(ctx, kind + '.leave', kind + ':' + found.page.anchor, null, null, [
+    ctx.env.DB.prepare(`UPDATE ${kind}_claims SET status = 'ended', decided_at = ?, decided_by = ? WHERE uid = ? AND status IN ('open', 'approved')` +
+      ` AND ${kind} IN (${holes(found.names)})`).bind(now(), ctx.user.uid, ctx.user.uid, ...found.names),
+  ]);
+  return answer(ctx, kind, found);
+}
+
+/* ------------------------------------------------------------------ editing */
+
+/** Whether another publisher or author has this name, or an address made from it. */
+async function taken(env, kind, found, name, slug) {
+  const { names, page } = found;
+  const [address, other] = await Promise.all([
+    env.DB.prepare(`SELECT ${kind} AS recorded FROM ${kind}_addresses WHERE slug = ?`).bind(slug).first('recorded'),
+    OTHERS[kind](env, found, name, slug),
+  ]);
+  return other || (!!address && address !== page.anchor && !names.includes(address));
+}
+
+const OTHERS = {
+  async publisher(env, { names, main }, name, slug) {
+    const [[listed], book] = await Promise.all([
+      all(env, 'SELECT 1 AS yes FROM publishers WHERE slug = ? AND main <> ? LIMIT 1', slug, main).catch(orNone),
+      // One added since the table of publishers was last made.
+      names.includes(name) ? null : env.DB.prepare('SELECT 1 AS yes FROM books WHERE publisher = ? LIMIT 1').bind(name).first(),
+    ]);
+    return !!listed || !!book;
+  },
+  async author(env, { main }, name, slug) {
+    const other = await findAuthor(env, slug);
+    return !!other && other.main !== main;
+  },
+};
+
+function jpeg(image) {
+  let head = '';
+  try { head = atob(image).slice(0, 3); } catch (err) { /* not base64 */ }
+  if (head !== '\xff\xd8\xff') throw new ClaimError(400, 'the picture should be a JPEG');
+  if (image.length > LOGO_CHARS) throw new ClaimError(413, 'the picture is too large');
+  return image;
+}
+
+/** Any of `name` ('' for the usual one), `description` and `logo` (a JPEG in
+ * base64, '' for none). What is left out stays as it is. */
+export async function editPage(ctx, write, kind, id, input) {
+  const { env } = ctx;
+  const found = await find(ctx, kind, input[kind]);
+  if (!(await answer(ctx, kind, found)).can_edit) throw new ClaimError(403, 'not an admin of this ' + kind);
+  const { page, main } = found;
+  const at = now();
+  const before = { name: page.chosen, description: page.description };
+  const after = { ...before };
+  const statements = [];
+
+  if ('name' in input) {
+    let name = String(input.name || '').normalize('NFC').replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').trim();
+    if (name === main) name = '';
+    if (name && name !== page.chosen) {
+      const slug = ScopePath.scopeSlug(name);
+      if ([...name].length > NAME_MAX) throw new ClaimError(400, 'name is too long');
+      if (ScopePath.isPlaceholder(name) || (slug === 'x' && name.toLowerCase() !== 'x')) throw new ClaimError(400, 'that is not a name');
+      if (offensive(name)) throw new ClaimError(400, 'offensive words');
+      if (await taken(env, kind, found, name, slug)) throw new ClaimError(409, 'another ' + kind + ' has that name');
+      statements.push(env.DB.prepare(`INSERT OR IGNORE INTO ${kind}_addresses (slug, ${kind}) VALUES (?, ?)`).bind(slug, page.anchor));
+    }
+    after.name = name;
+  }
+  if ('description' in input) {
+    const text = String(input.description || '').replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    if (text.length > DESCRIPTION_MAX) throw new ClaimError(400, 'description is too long');
+    if (text !== page.description && offensive(text)) throw new ClaimError(400, 'offensive words');
+    after.description = text;
+  }
+  statements.unshift(env.DB.prepare(
+    `INSERT INTO ${kind}_pages (${kind}, name, description, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)` +
+    ` ON CONFLICT(${kind}) DO UPDATE SET name = ?2, description = ?3, updated_at = ?4`
+  ).bind(page.anchor, after.name, after.description, at));
+  // Whose it is, for when they delete their account. An edit by the shop does
+  // not make it the shop's.
+  if (kind === 'author' && ctx.user.role !== 'admin') {
+    statements.push(env.DB.prepare('UPDATE author_pages SET uid = ? WHERE author = ?').bind(ctx.user.uid, page.anchor));
+  }
+  if ('logo' in input) {
+    const image = input.logo ? jpeg(String(input.logo)) : '';
+    after.logo = image ? id : '';
+    statements.push(env.DB.prepare(`UPDATE ${kind}_pages SET logo_id = ?, logo_jpeg = ? WHERE ${kind} = ?`)
+      .bind(after.logo, image, page.anchor));
+  }
+  await write(ctx, kind + '.update', kind + ':' + page.anchor, before, after, statements);
+  return pageFor(ctx, kind, main);
+}
+
+/** GET /api/publisher-logos/<id> or /api/author-photos/<id>: the picture itself. */
+export async function picture(env, kind, id) {
+  const image = id && await env.DB.prepare(`SELECT logo_jpeg FROM ${kind}_pages WHERE logo_id = ? AND logo_id <> ''`).bind(id).first('logo_jpeg');
+  if (!image) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
+  return new Response(Uint8Array.from(atob(image), (c) => c.charCodeAt(0)), {
+    headers: {
+      'content-type': 'image/jpeg',
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'public, max-age=31536000, immutable',
+    },
+  });
+}
+
+/* ------------------------------------------------------------------ the shop's admins */
+
+export function openClaims(env) {
+  return env.DB.prepare('SELECT ' + KINDS.map((kind) => `(SELECT COUNT(*) FROM ${kind}_claims WHERE status = 'open')`).join(' + ') + ' AS n').first('n');
+}
+
+/** What is waiting, oldest first, then who runs what now. */
+export async function listClaims(ctx) {
+  const { env } = ctx;
+  const claims = rows(await env.DB.prepare(
+    'SELECT c.*, p.name AS by_name, p.username, p.email, p.status AS by_status FROM (' +
+    KINDS.map((kind) => `SELECT '${kind}' AS kind, id, uid, ${kind} AS recorded, note, status, created_at FROM ${kind}_claims WHERE status IN ('open', 'approved')`).join(' UNION ALL ') +
+    ") c LEFT JOIN people p ON p.uid = c.uid ORDER BY c.status = 'approved', c.created_at LIMIT 100"
+  ).all());
+  return { claims: await Promise.all(claims.map(async (c) => ({ ...c, page: await shown(env, c.kind, c.recorded) }))) };
+}
+
+const DECISIONS = { approved: 'open', refused: 'open', ended: 'approved' };
+
+/** Approving one refuses the others waiting for that page. */
+export async function decideClaim(ctx, write, id, input) {
+  const { env, user } = ctx;
+  const to = String(input.status || '');
+  if (!Object.hasOwn(DECISIONS, to)) throw new ClaimError(400, 'status is approved, refused or ended');
+  const claim = await env.DB.prepare(
+    KINDS.map((kind) => `SELECT '${kind}' AS kind, ${kind} AS recorded, status FROM ${kind}_claims WHERE id = ?1`).join(' UNION ALL ')
+  ).bind(id).first();
+  if (!claim) throw new ClaimError(404, 'no such claim');
+  if (claim.status !== DECISIONS[to]) throw new ClaimError(409, 'this claim was already dealt with');
+  const { kind } = claim;
+  const at = now();
+  const statements = [
+    env.DB.prepare(`UPDATE ${kind}_claims SET status = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = ?`)
+      .bind(to, at, user.uid, id, claim.status),
+  ];
+  if (to === 'approved') {
+    const found = await find(ctx, kind, claim.recorded);
+    if (await adminOf(env, kind, found)) throw new ClaimError(409, 'this ' + kind + ' already has an admin');
+    statements.push(env.DB.prepare(`UPDATE ${kind}_claims SET status = 'refused', decided_at = ?, decided_by = ? WHERE status = 'open' AND id <> ?` +
+      ` AND ${kind} IN (${holes(found.names)})`).bind(at, user.uid, id, ...found.names));
+  }
+  try {
+    await write(ctx, kind + '.' + to, kind + ':' + claim.recorded, null, { claim: id }, statements);
+  } catch (err) {
+    // Another approval landed between the check and here.
+    if (!/UNIQUE/i.test(String(err && err.message))) throw err;
+    throw new ClaimError(409, 'this ' + kind + ' already has an admin');
+  }
+  return listClaims(ctx);
+}

@@ -22,7 +22,8 @@ import { asBooks, COLUMNS, findBook, isbnSearch, listNumbers, withPaths } from '
 import { authorPage, bookPage, publisherPage, userPage } from './page.js';
 import { listAuthors } from './author.js';
 import { listPublishers } from './publisher.js';
-import { logoImage } from './publisher-admin.js';
+import { picture } from './page-admin.js';
+import { PICTURES } from './chosen.js';
 import Outside from '../../tools/d1/outside.js';
 
 export { asBooks, COLUMNS, findBook, isbnSearch, withPaths };
@@ -32,7 +33,7 @@ export { asBooks, COLUMNS, findBook, isbnSearch, withPaths };
  * repository. Deploys now go through .github/workflows/worker.yml (wrangler
  * bundles market.js, auth.js and record.js with the shared site and tools
  * modules), so pasting this one file into the dashboard no longer works. */
-const VERSION = '2026-12-27c';
+const VERSION = '2026-12-27d';
 
 const PAGE_MAX = 60;
 
@@ -155,8 +156,8 @@ export default {
     if (request.method === 'GET' && url.pathname.startsWith('/api/avatars/')) {
       return avatarImage(env, url.pathname.slice('/api/avatars/'.length));
     }
-    if (request.method === 'GET' && url.pathname.startsWith('/api/publisher-logos/')) {
-      return logoImage(env, url.pathname.slice('/api/publisher-logos/'.length));
+    for (const [kind, dir] of Object.entries(PICTURES)) {
+      if (request.method === 'GET' && url.pathname.startsWith(dir)) return picture(env, kind, url.pathname.slice(dir.length));
     }
     if (url.pathname === '/api/record') {
       try {

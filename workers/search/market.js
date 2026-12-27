@@ -33,8 +33,8 @@ import {
   addReport, openReports, listReports, closeReport,
 } from './safety.js';
 import {
-  publisherFor, myPublishers, addClaim, dropClaim, editPublisher, openClaims, listClaims, decideClaim, LOGO_CHARS,
-} from './publisher-admin.js';
+  pageFor, myPages, addClaim, dropClaim, editPage, openClaims, listClaims, decideClaim, LOGO_CHARS,
+} from './page-admin.js';
 import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError, STATEMENT_NAME } from './pay.js';
 
 /* Writes one account may make in a rolling day. Generous for a person
@@ -98,7 +98,7 @@ export async function handleMarket(request, env, respond, later) {
     // Asked before the sign-in email is sent, so there is no token yet.
     if (method === 'POST' && path === '/api/signin-check') return respond(await signinCheck(ctx, await body(request)), 200, noStore);
 
-    const owned = ['me', 'books', 'copies', 'wants', 'requests', 'recognize', 'lookup', 'reports', 'publisher', 'admin'];
+    const owned = ['me', 'books', 'copies', 'wants', 'requests', 'recognize', 'lookup', 'reports', 'publisher', 'author', 'admin'];
     if (!owned.includes(seg[0])) return null;
 
     ctx.user = await authenticate(ctx);
@@ -109,11 +109,12 @@ export async function handleMarket(request, env, respond, later) {
     else if (path === '/api/me/terms' && method === 'POST') out = await acceptTerms(ctx, await body(request));
     else if (seg[0] === 'me' && seg[1] === 'blocks' && seg[2] && ['PUT', 'DELETE'].includes(method)) out = await setBlock(ctx, write, decodeURIComponent(seg[2]), method === 'PUT');
     else if (path === '/api/reports' && method === 'POST') out = await addReport(ctx, write, newId(), await body(request));
-    else if (path === '/api/publisher' && method === 'GET') out = await publisherFor(ctx, url.searchParams.get('name') || '');
-    else if (path === '/api/publisher' && method === 'PATCH') out = await editPublisher(ctx, write, newId(), await body(request, LOGO_CHARS + 32 * 1024));
-    else if (path === '/api/publisher/claim' && method === 'POST') out = await addClaim(ctx, write, newId(), await body(request));
-    else if (path === '/api/publisher/claim' && method === 'DELETE') out = await dropClaim(ctx, write, await body(request));
-    else if (path === '/api/me/publishers' && method === 'GET') out = await myPublishers(ctx);
+    else if (/^\/api\/(publisher|author)$/.test(path) && method === 'GET') out = await pageFor(ctx, seg[0], url.searchParams.get('name') || '');
+    else if (/^\/api\/(publisher|author)$/.test(path) && method === 'PATCH') out = await editPage(ctx, write, seg[0], newId(), await body(request, LOGO_CHARS + 32 * 1024));
+    else if (/^\/api\/(publisher|author)\/claim$/.test(path) && method === 'POST') out = await addClaim(ctx, write, seg[0], newId(), await body(request));
+    else if (/^\/api\/(publisher|author)\/claim$/.test(path) && method === 'DELETE') out = await dropClaim(ctx, write, seg[0], await body(request));
+    else if (path === '/api/me/publishers' && method === 'GET') out = await myPages(ctx, 'publisher');
+    else if (path === '/api/me/authors' && method === 'GET') out = await myPages(ctx, 'author');
     else if (path === '/api/me/username' && method === 'POST') out = await changeUsername(ctx, await body(request));
     else if (path === '/api/me/avatar' && method === 'PUT') out = await putAvatar(ctx, await body(request, AVATAR_BYTES * 2));
     else if (path === '/api/me/avatar' && method === 'DELETE') out = await dropAvatar(ctx);
@@ -1624,7 +1625,7 @@ async function adminRecent(ctx) {
   if (!isAdmin(ctx.user)) throw new HttpError(403, 'admins only');
   const res = await ctx.env.DB.prepare(
     "SELECT r.seq, r.uid, u.name, u.username, r.action, r.target, r.after, r.at FROM revisions r LEFT JOIN people u ON u.uid = r.uid" +
-    " WHERE r.action IN ('book.add', 'copy.add', 'user.update', 'user.username', 'user.avatar', 'publisher.update') ORDER BY r.seq DESC LIMIT 200"
+    " WHERE r.action IN ('book.add', 'copy.add', 'user.update', 'user.username', 'user.avatar', 'publisher.update', 'author.update') ORDER BY r.seq DESC LIMIT 200"
   ).all();
   return { recent: res.results || [] };
 }

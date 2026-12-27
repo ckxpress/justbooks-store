@@ -709,7 +709,7 @@
     setCanonical(thisScope.canonical);
     // The reader may have switched between grid and list since it was drawn.
     if (thisScope.view !== state.view) drawScope();
-    if (window.Market) Market.publisherAdmin(document.getElementById('publisher-admin'));
+    if (window.Market) Market.pageAdmin(document.getElementById('page-admin'));
     window.scrollTo(0, thisScope.at);
     thisScope.at = 0;
   }
