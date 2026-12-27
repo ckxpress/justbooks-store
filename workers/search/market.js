@@ -247,7 +247,7 @@ async function giveUsername(env, uid) {
 }
 
 export const INVITE_ONLY = 'invite only';
-export const INVITES_EACH = 3;
+export const INVITES_EACH = 1;
 
 /* How many addresses one connection may ask about in a clock hour. The answer
  * says whether an address is a member's, so nobody should be able to run a
@@ -305,7 +305,7 @@ async function addInvite(ctx) {
   if (user.status !== 'active') throw new HttpError(403, 'this account is suspended');
   if (!isAdmin(user)) {
     const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM invites WHERE inviter_uid = ?').bind(user.uid).first('n');
-    if (n >= INVITES_EACH) throw new HttpError(409, 'you have used all ' + INVITES_EACH + ' invites');
+    if (n >= INVITES_EACH) throw new HttpError(409, 'you have no invites left');
   }
   const code = newId();
   await env.DB.prepare('INSERT INTO invites (code, inviter_uid, created_at) VALUES (?, ?, ?)').bind(code, user.uid, nowIso()).run();

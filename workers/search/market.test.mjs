@@ -660,21 +660,24 @@ env.OPEN_SIGNUP = '';
   r = await callInv('GET', '/api/me', N, 'made-up');
   check('a made-up invite does not work', r.status === 403, r);
 
-  const codes = [];
-  for (let i = 0; i < 3; i++) {
-    r = await call('POST', '/api/me/invites', B);
-    codes.push(r.json.invites[r.json.invites.length - 1].code);
-  }
-  check('a member gets three invites', r.status === 200 && r.json.left === 0 && codes.length === 3, r.json);
   r = await call('POST', '/api/me/invites', B);
-  check('and no fourth', r.status === 409, r);
-  r = await call('DELETE', '/api/me/invites/' + codes[2], B);
+  check('a member gets one invite', r.status === 200 && r.json.left === 0 && r.json.invites.length === 1, r.json);
+  const withdrawn = r.json.invites[0].code;
+  r = await call('POST', '/api/me/invites', B);
+  check('and no second', r.status === 409, r);
+  r = await call('DELETE', '/api/me/invites/' + withdrawn, B);
   check('an unused invite can be withdrawn, freeing a slot', r.json.left === 1, r.json);
+  r = await call('POST', '/api/me/invites', B);
+  // The second is from when members had three; it must go on working.
+  const codes = [r.json.invites[0].code, 'older-invite'];
+  db.prepare("INSERT INTO invites (code, inviter_uid, created_at) SELECT ?, inviter_uid, '2026-12-21T00:00:00.000Z' FROM invites WHERE code = ?").run(codes[1], codes[0]);
+  r = await call('GET', '/api/me/invites', B);
+  check('a member over the limit has none left', r.json.left === 0 && r.json.invites.length === 2, r.json);
 
   r = await callInv('GET', '/api/me', N, codes[0]);
   check('an invite lets a newcomer join', r.status === 200 && r.json.user.uid === 'newcomer-n', r);
   r = await call('GET', '/api/me/invites', B);
-  check('the inviter sees who joined', r.json.invites[0].used_uid === 'newcomer-n', r.json);
+  check('the inviter sees who joined', r.json.invites.some((i) => i.used_uid === 'newcomer-n'), r.json);
   r = await call('DELETE', '/api/me/invites/' + codes[0], B);
   check('a used invite stays', r.json.invites.length === 2, r.json);
   const M = await token('newcomer-m', 'm@example.com');
@@ -696,7 +699,7 @@ env.OPEN_SIGNUP = '';
   check('sign-in check: a used invite is refused as used', s.status === 403 && /used/.test(s.json.error), s);
   s = await ask('b@example.com', codes[0]);
   check('sign-in check: a member with a used invite may still sign in', s.status === 200, s);
-  s = await ask('nobody@example.com', codes[2]);
+  s = await ask('nobody@example.com', withdrawn);
   check('sign-in check: a withdrawn invite is refused', s.status === 403 && /no such/.test(s.json.error), s);
   s = await ask('');
   check('sign-in check: an address is required', s.status === 400, s);

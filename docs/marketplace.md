@@ -205,8 +205,9 @@ anyone, but the Worker only creates a member (`users` row) for an admin, or
 for a request that carries an unused invite code in `x-invite`; anyone else
 gets 403 `invite only`, and the site signs them out with an explanation.
 
-Each member can make 3 invites (`GET`/`POST /api/me/invites`, `DELETE
-/api/me/invites/:code` withdraws an unused one); admins have no limit. A link
+Each member can make 1 invite (`GET`/`POST /api/me/invites`, `DELETE
+/api/me/invites/:code` withdraws an unused one); admins have no limit. (It was 3
+until 2026-12-27; invites made before then still work.) A link
 is `https://justbooks.store/#/invite/<code>`: the site keeps the code, sends
 the reader to sign in, and also puts it in the sign-in email's link
 (`?invite=`) in case that is opened in another browser. Existing members are

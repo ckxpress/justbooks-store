@@ -1265,7 +1265,7 @@
 
   /* What Jimbocho owes: transfer it in Airwallex (or the bank), then record
      it here with the reference. */
-  /* Each member can invite three friends; admins any number. */
+  /* Each member can invite one friend; admins any number. */
   function renderInvites(host, data) {
     if (!data) {
       call('GET', '/api/me/invites').then(function (d) { renderInvites(host, d); }, function (err) { handle(err, host); });
