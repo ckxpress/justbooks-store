@@ -32,6 +32,9 @@ import {
   TERMS, termsAccepted, mustAcceptTerms, acceptTerms, blockedList, blockedBetween, setBlock,
   addReport, openReports, listReports, closeReport,
 } from './safety.js';
+import {
+  publisherFor, myPublishers, addClaim, dropClaim, editPublisher, openClaims, listClaims, decideClaim, LOGO_CHARS,
+} from './publisher-admin.js';
 import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError, STATEMENT_NAME } from './pay.js';
 
 /* Writes one account may make in a rolling day. Generous for a person
@@ -95,7 +98,7 @@ export async function handleMarket(request, env, respond, later) {
     // Asked before the sign-in email is sent, so there is no token yet.
     if (method === 'POST' && path === '/api/signin-check') return respond(await signinCheck(ctx, await body(request)), 200, noStore);
 
-    const owned = ['me', 'books', 'copies', 'wants', 'requests', 'recognize', 'lookup', 'reports', 'admin'];
+    const owned = ['me', 'books', 'copies', 'wants', 'requests', 'recognize', 'lookup', 'reports', 'publisher', 'admin'];
     if (!owned.includes(seg[0])) return null;
 
     ctx.user = await authenticate(ctx);
@@ -106,6 +109,11 @@ export async function handleMarket(request, env, respond, later) {
     else if (path === '/api/me/terms' && method === 'POST') out = await acceptTerms(ctx, await body(request));
     else if (seg[0] === 'me' && seg[1] === 'blocks' && seg[2] && ['PUT', 'DELETE'].includes(method)) out = await setBlock(ctx, write, decodeURIComponent(seg[2]), method === 'PUT');
     else if (path === '/api/reports' && method === 'POST') out = await addReport(ctx, write, newId(), await body(request));
+    else if (path === '/api/publisher' && method === 'GET') out = await publisherFor(ctx, url.searchParams.get('name') || '');
+    else if (path === '/api/publisher' && method === 'PATCH') out = await editPublisher(ctx, write, newId(), await body(request, LOGO_CHARS + 32 * 1024));
+    else if (path === '/api/publisher/claim' && method === 'POST') out = await addClaim(ctx, write, newId(), await body(request));
+    else if (path === '/api/publisher/claim' && method === 'DELETE') out = await dropClaim(ctx, write, await body(request));
+    else if (path === '/api/me/publishers' && method === 'GET') out = await myPublishers(ctx);
     else if (path === '/api/me/username' && method === 'POST') out = await changeUsername(ctx, await body(request));
     else if (path === '/api/me/avatar' && method === 'PUT') out = await putAvatar(ctx, await body(request, AVATAR_BYTES * 2));
     else if (path === '/api/me/avatar' && method === 'DELETE') out = await dropAvatar(ctx);
@@ -139,6 +147,8 @@ export async function handleMarket(request, env, respond, later) {
     else if (path === '/api/admin/recent' && method === 'GET') out = await adminRecent(ctx);
     else if (path === '/api/admin/reports' && method === 'GET') { adminOnly(ctx); out = await listReports(ctx); }
     else if (seg[0] === 'admin' && seg[1] === 'reports' && seg[2] && method === 'POST') { adminOnly(ctx); out = await closeReport(ctx, write, seg[2]); }
+    else if (path === '/api/admin/claims' && method === 'GET') { adminOnly(ctx); out = await listClaims(ctx); }
+    else if (seg[0] === 'admin' && seg[1] === 'claims' && seg[2] && method === 'POST') { adminOnly(ctx); out = await decideClaim(ctx, write, seg[2], await body(request)); }
     else if (path === '/api/admin/payouts' && method === 'GET') out = await adminPayouts(ctx);
     else if (seg[0] === 'admin' && seg[1] === 'payouts' && seg[2] && seg[3] === 'auto' && method === 'POST') out = await retryPayout(ctx, seg[2]);
     else if (seg[0] === 'admin' && seg[1] === 'payouts' && seg[2] && method === 'POST') out = await settlePayment(ctx, seg[2], await body(request));
@@ -351,7 +361,7 @@ async function getMe(ctx) {
       blocked: await blockedList(ctx.env, u.uid),
       // The version still to agree to, or '' when that is done.
       terms_due: (await termsAccepted(ctx.env, u.uid)) ? '' : TERMS,
-      ...(isAdmin(u) ? { reports: await openReports(ctx.env) } : {}),
+      ...(isAdmin(u) ? { reports: await openReports(ctx.env), claims: await openClaims(ctx.env) } : {}),
     },
     payments: paymentsEnabled(ctx.env),
   };
@@ -1614,7 +1624,7 @@ async function adminRecent(ctx) {
   if (!isAdmin(ctx.user)) throw new HttpError(403, 'admins only');
   const res = await ctx.env.DB.prepare(
     "SELECT r.seq, r.uid, u.name, u.username, r.action, r.target, r.after, r.at FROM revisions r LEFT JOIN people u ON u.uid = r.uid" +
-    " WHERE r.action IN ('book.add', 'copy.add', 'user.update', 'user.username', 'user.avatar') ORDER BY r.seq DESC LIMIT 200"
+    " WHERE r.action IN ('book.add', 'copy.add', 'user.update', 'user.username', 'user.avatar', 'publisher.update') ORDER BY r.seq DESC LIMIT 200"
   ).all();
   return { recent: res.results || [] };
 }

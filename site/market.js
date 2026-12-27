@@ -534,6 +534,12 @@
     else if (/finish your open orders/.test(msg)) msg = '你還有未完成的交易或款項，請先在「交易」處理好，再刪除帳戶。';
     else if (/admin account cannot be deleted/.test(msg)) msg = '管理員帳戶不能在這裏刪除。';
     else if (/could not delete the sign-in|deleting accounts is not set up/.test(msg)) msg = '暫時未能刪除帳戶，請稍後再試。你的資料沒有改變。';
+    else if (/another publisher has that name/.test(msg)) msg = '這個名稱已屬於另一家出版社。如果兩者其實是同一家，請寫信到 justbooks.852@gmail.com。';
+    else if (/that is not a name/.test(msg)) msg = '請填寫出版社的名稱。';
+    else if (/not an admin of this publisher/.test(msg)) msg = '你不是這家出版社的管理員。';
+    else if (/no such publisher/.test(msg)) msg = '找不到這家出版社。';
+    else if (/too many claims waiting/.test(msg)) msg = '你有太多申請等待批核，請稍後再試。';
+    else if (/claim was already dealt with/.test(msg)) msg = '這項申請已經處理過，請重新載入網頁。';
     else if (/daily limit/.test(msg)) msg = '今天的操作次數已達上限，請明天再試。';
     else if (/suspended/.test(msg)) msg = '此帳戶已被暫停。';
     if (host) {
@@ -879,6 +885,7 @@
           '<h2 class="section-title">想要的書（' + wants.length + '）</h2>' +
           (wants.length ? '<ul class="mk-list">' + wants.map(wantRow).join('') + '</ul>'
             : '<p class="mk-faint">在書的頁面按「想要這本」，有人放售時這裏會顯示。</p>') +
+          '<div id="mk-publishers"></div>' +
           (u.blocked.length ? '<h2 class="section-title">已封鎖的書友（' + u.blocked.length + '）</h2><ul class="mk-list">' + u.blocked.map(function (b) {
             return '<li>' + userLink(b) + ' ' + blockLink(b.uid) + '</li>';
           }).join('') + '</ul>' : '') +
@@ -886,6 +893,7 @@
           '<p><a href="/member-terms">使用條款</a> · <a href="/privacy">私隱政策</a></p>' +
           '<h2 class="section-title">刪除帳戶</h2><div id="mk-delete"></div>' +
           (u.role === 'admin' ? '<h2 class="section-title">管理：舉報（' + (u.reports || 0) + '）</h2><div id="mk-reports"><p class="mk-faint">載入中…</p></div>' : '') +
+          (u.role === 'admin' ? '<h2 class="section-title">管理：出版社申請（' + (u.claims || 0) + '）</h2><div id="mk-claims"><p class="mk-faint">載入中…</p></div>' : '') +
           (u.role === 'admin' && payOn ? '<h2 class="section-title">管理：待轉賬／退款</h2><div id="mk-payouts"><p class="mk-faint">載入中…</p></div>' : '') +
           (u.role === 'admin' ? '<h2 class="section-title">管理：最近新增</h2><div id="mk-admin"><p class="mk-faint">載入中…</p></div>' : '');
 
@@ -968,6 +976,8 @@
           });
         });
         if (u.role === 'admin') renderReports(box.querySelector('#mk-reports'));
+        if (u.role === 'admin') renderClaims(box.querySelector('#mk-claims'));
+        renderMyPublishers(box.querySelector('#mk-publishers'));
         if (u.role === 'admin') renderAdmin(box.querySelector('#mk-admin'));
         if (u.role === 'admin' && payOn) renderPayouts(box.querySelector('#mk-payouts'));
         renderInvites(box.querySelector('#mk-invites'));
@@ -985,7 +995,7 @@
       '<button class="btn" type="button">刪除帳戶…</button>';
     host.querySelector('button').addEventListener('click', function () {
       host.innerHTML = '<div class="mk-form mk-elsewhere"><p><strong>確定刪除帳戶？刪除後無法復原。</strong></p>' +
-        '<p>會刪除：電郵、名稱、頭像、簡介、手機號碼、自提點、收款資料、書架、想要的書、放售的書，以及你寫的訊息。</p>' +
+        '<p>會刪除：電郵、名稱、頭像、簡介、手機號碼、自提點、收款資料、書架、想要的書、放售的書、管理出版社的申請和身分，以及你寫的訊息。</p>' +
         '<p>會保留：已完成的訂單和付款紀錄，以及你新增到目錄的書，但不再顯示你的名稱。你的用戶名不會再給其他人使用。</p>' +
         '<p>想保留書單，請先按上面的「匯出書架」。日後想再加入，需要新的邀請。</p>' +
         '<div class="mk-actions"><button class="btn mk-delete" type="button">永久刪除</button>' +
@@ -1061,7 +1071,7 @@
     host.querySelector('#mk-avatar').addEventListener('click', function () { file.click(); });
     file.addEventListener('change', function () {
       if (file.files[0]) {
-        save(squareJpeg(file.files[0], 256).then(function (image) { return call('PUT', '/api/me/avatar', { image: image }); }));
+        save(smallJpeg(file.files[0], 256).then(function (image) { return call('PUT', '/api/me/avatar', { image: image }); }));
       }
       file.value = '';
     });
@@ -1161,23 +1171,33 @@
     input.focus();
   }
 
-  /* The middle of a picture as a small square JPEG, in base64. Drawing it
-     again also leaves behind the location a phone writes into its photos. */
-  function squareJpeg(file, size) {
+  /* The middle of a picture as a small square JPEG, in base64, or with `whole`
+     all of it, no side longer than `size`. Drawing it again also leaves behind
+     the location a phone writes into its photos. */
+  function smallJpeg(file, size, whole) {
     return new Promise(function (resolve, reject) {
       var url = URL.createObjectURL(file);
       var img = new Image();
       img.onload = function () {
         URL.revokeObjectURL(url);
-        var side = Math.min(img.naturalWidth, img.naturalHeight);
+        // An SVG may not say how large it is.
+        var w = img.naturalWidth || size;
+        var h = img.naturalHeight || size;
+        var side = Math.min(w, h);
         var canvas = document.createElement('canvas');
         canvas.width = canvas.height = size;
+        if (whole) {
+          var scale = Math.min(1, size / Math.max(w, h));
+          canvas.width = Math.max(1, Math.round(w * scale));
+          canvas.height = Math.max(1, Math.round(h * scale));
+        }
         var g = canvas.getContext('2d');
         g.fillStyle = '#fff'; // a JPEG has no transparency
-        g.fillRect(0, 0, size, size);
+        g.fillRect(0, 0, canvas.width, canvas.height);
         g.imageSmoothingQuality = 'high';
-        g.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size);
-        resolve(canvas.toDataURL('image/jpeg', 0.85).split(',')[1]);
+        if (whole) g.drawImage(img, 0, 0, canvas.width, canvas.height);
+        else g.drawImage(img, (w - side) / 2, (h - side) / 2, side, side, 0, 0, size, size);
+        resolve(canvas.toDataURL('image/jpeg', whole ? 0.92 : 0.85).split(',')[1]);
       };
       img.onerror = function () {
         URL.revokeObjectURL(url);
@@ -1234,6 +1254,148 @@
     }, function (err) { handle(err, host); });
   }
 
+  /* ---------------------------------------------------------------- publishers */
+
+  /* Under the name on a publisher's page, in the place tools/lib/scope-page.js
+     leaves for it: a way to ask to run the page, or to edit it. */
+  function publisherAdmin(host) {
+    if (!host || !ENABLED) return;
+    var name = host.dataset.publisher;
+    function ask() {
+      host.innerHTML = '<p class="mk-quiet">' + (host.hasAttribute('data-claimed') ? '此頁由出版社管理。' : '') +
+        '<button class="linkish" type="button">你代表這家出版社？申請管理此頁</button></p>';
+      host.querySelector('button').addEventListener('click', function () { claimPublisher(name, draw); });
+    }
+    function draw(p) {
+      if (p.can_edit) {
+        host.innerHTML = '<p><button class="btn" type="button">編輯出版社資料</button></p>';
+        host.querySelector('button').addEventListener('click', function () { editPublisher(host, p, draw); });
+      } else if (p.claim === 'open') {
+        host.innerHTML = '<p class="mk-quiet">你已申請管理此頁，正等待批核。 <button class="linkish" type="button">撤回申請</button></p>';
+        host.querySelector('button').addEventListener('click', function () {
+          if (!confirm('撤回申請？')) return;
+          call('DELETE', '/api/publisher/claim', { publisher: name }).then(draw, function (err) { handle(err); });
+        });
+      } else ask();
+    }
+    if (!signedIn()) { ask(); return; }
+    call('GET', '/api/publisher?name=' + encodeURIComponent(name)).then(draw, ask);
+  }
+
+  function claimPublisher(name, done) {
+    if (!signedIn()) { handle({ status: 401 }); return; }
+    var form;
+    sheet('<h3>申請管理出版社頁面</h3>' +
+      '<p>批准後，你可以設定「' + esc(name) + '」的名稱、標誌和簡介。我們會先核實你的身分。</p>' +
+      '<label><span>你和這家出版社的關係</span><textarea name="note" rows="4" maxlength="1000" required' +
+      ' placeholder="例如：你的職位、公司電郵，以及出版社的網站或社交專頁"></textarea></label>' +
+      '<p class="mk-faint">只有義守書店的管理員會看到以上內容和你的登入電郵。用公司電郵登入會較容易核實。</p>' +
+      '<menu><button value="cancel" class="btn ghost" formnovalidate>取消</button><button value="ok" class="btn primary">提交申請</button></menu>',
+    function (f) { form = f; }).then(function (answer) {
+      if (!answer) return;
+      return call('POST', '/api/publisher/claim', { publisher: name, note: form.note.value }).then(done);
+    }).catch(function (err) { handle(err); });
+  }
+
+  function editPublisher(host, p, done) {
+    var logo; // undefined: as it is, '' none, else the new one
+    host.innerHTML = '<form class="mk-form mk-elsewhere mk-publisher">' +
+      '<label><span>名稱</span><input name="name" maxlength="80" required autocomplete="off" value="' + esc(p.name) + '"></label>' +
+      '<p class="mk-faint">更改名稱後，網址會跟着更改，舊網址仍然有效。每本書仍會顯示書目原本記錄的出版者名稱' +
+      (p.names.length > 1 ? '（' + esc(p.names.slice(0, 6).join('、')) + (p.names.length > 6 ? '…' : '') + '）' : '') + '。</p>' +
+      '<div class="mk-logo"><span>標誌</span><div><span class="mk-logo-now"></span>' +
+      '<button class="btn" type="button" data-pick>選擇圖片</button> <button class="linkish" type="button" data-drop>移除</button>' +
+      '<input type="file" accept="image/*" hidden></div></div>' +
+      '<label><span>簡介</span><textarea name="description" rows="6" maxlength="1000">' + esc(p.description) + '</textarea></label>' +
+      '<div class="mk-actions"><button class="btn primary" type="submit">儲存</button>' +
+      '<button class="btn ghost" type="button" data-cancel>取消</button> <span class="mk-faint" role="status"></span></div></form>';
+    var form = host.firstChild;
+    var file = form.querySelector('input[type=file]');
+    var submit = form.querySelector('[type=submit]');
+    function showLogo() {
+      var src = logo ? 'data:image/jpeg;base64,' + logo : logo === undefined && p.logo ? api + p.logo : '';
+      form.querySelector('.mk-logo-now').innerHTML = src ? '<img class="scope-logo" src="' + esc(src) + '" alt="現時的標誌">' : '';
+      form.querySelector('[data-drop]').hidden = !src;
+    }
+    showLogo();
+    form.querySelector('[data-pick]').addEventListener('click', function () { file.click(); });
+    form.querySelector('[data-drop]').addEventListener('click', function () { logo = ''; showLogo(); });
+    file.addEventListener('change', function () {
+      if (file.files[0]) smallJpeg(file.files[0], 400, true).then(function (image) { logo = image; showLogo(); }, function (err) { handle(err, form); });
+      file.value = '';
+    });
+    form.querySelector('[data-cancel]').addEventListener('click', function () { done(p); });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (submit.disabled) return;
+      submit.disabled = true;
+      form.querySelector('[role=status]').textContent = '儲存中…';
+      var change = { publisher: p.publisher, name: form.elements.name.value, description: form.description.value };
+      if (logo !== undefined) change.logo = logo;
+      call('PATCH', '/api/publisher', change).then(function (now) {
+        // The page itself is drawn by the Worker.
+        if (now.href === p.href) location.reload();
+        else location.replace(now.href);
+      }, function (err) {
+        submit.disabled = false;
+        form.querySelector('[role=status]').textContent = '';
+        handle(err, form);
+      });
+    });
+  }
+
+  function publisherLink(p) {
+    return p.href ? '<a href="' + esc(p.href) + '">' + esc(p.name) + '</a>' : esc(p.name);
+  }
+
+  function renderMyPublishers(host) {
+    call('GET', '/api/me/publishers').then(function (d) {
+      host.innerHTML = !d.publishers.length ? '' : '<h2 class="section-title">我管理的出版社</h2><ul class="mk-list">' + d.publishers.map(function (p) {
+        return '<li>' + publisherLink(p) + (p.status === 'open' ? ' <span class="mk-tag">等待批核</span>' : '') +
+          '<div><button class="linkish" type="button" data-leave="' + esc(p.publisher) + '" data-open="' + (p.status === 'open' ? 1 : '') + '">' +
+          (p.status === 'open' ? '撤回申請' : '不再管理') + '</button></div></li>';
+      }).join('') + '</ul>';
+      host.querySelectorAll('[data-leave]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (!confirm(b.dataset.open ? '撤回申請？' : '不再管理這家出版社？頁面內容會保留。想再管理須重新申請。')) return;
+          call('DELETE', '/api/publisher/claim', { publisher: b.dataset.leave }).then(function () { renderMyPublishers(host); }, function (err) { handle(err, host); });
+        });
+      });
+    }, function () { /* the rest of the page does not need it */ });
+  }
+
+  /* For the shop's admins: who asks to run which publisher, and who does. */
+  function renderClaims(host, data) {
+    if (!data) {
+      call('GET', '/api/admin/claims').then(function (d) { renderClaims(host, d); }, function (err) { handle(err, host); });
+      return;
+    }
+    function row(c) {
+      var open = c.status === 'open';
+      return '<li data-claim="' + esc(c.id) + '"><strong>' + publisherLink(c.page) + '</strong>' +
+        (c.page.total ? ' <span class="mk-faint">' + Number(c.page.total).toLocaleString('en-US') + ' 筆書目</span>' : '') +
+        '<div>' + userLink({ uid: c.uid, username: c.username, name: c.by_name }) + ' · ' + esc(c.email) +
+        (c.by_status === 'suspended' ? '（已停用）' : '') + ' <span class="mk-faint">' + esc(when(c.created_at)) + '</span></div>' +
+        '<div class="mk-quote">' + esc(c.note) + '</div><div class="mk-actions">' +
+        (open ? '<button class="btn primary" type="button" data-to="approved">批准</button><button class="btn ghost" type="button" data-to="refused">拒絕</button>'
+          : '<button class="btn" type="button" data-to="ended">取消管理權</button>') + '</div></li>';
+    }
+    var waiting = data.claims.filter(function (c) { return c.status === 'open'; });
+    var running = data.claims.filter(function (c) { return c.status === 'approved'; });
+    host.innerHTML = (waiting.length ? '<ul class="mk-list">' + waiting.map(row).join('') + '</ul>' : '<p class="mk-faint">沒有等待批核的申請。</p>') +
+      (running.length ? '<details><summary>現時的出版社管理員（' + running.length + '）</summary><ul class="mk-list">' + running.map(row).join('') + '</ul></details>' : '');
+    host.querySelectorAll('[data-to]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var to = b.dataset.to;
+        var li = b.closest('[data-claim]');
+        if (!confirm({ approved: '批准後，這位書友可以更改此頁的名稱、標誌和簡介。確定？', refused: '拒絕這項申請？', ended: '取消這位書友的管理權？頁面內容會保留。' }[to])) return;
+        b.disabled = true;
+        call('POST', '/api/admin/claims/' + encodeURIComponent(li.dataset.claim), { status: to })
+          .then(function (d) { renderClaims(host, d); }, function (err) { b.disabled = false; handle(err, li); });
+      });
+    });
+  }
+
   function renderAdmin(host) {
     call('GET', '/api/admin/recent').then(function (d) {
       host.innerHTML = '<ul class="mk-list">' + d.recent.map(function (r) {
@@ -1245,6 +1407,7 @@
         var label = r.action === 'book.add' ? '新增書目：' + (after.title || id)
           : r.action === 'copy.add' ? '放售：' + (after.book_id || '')
           : r.action === 'user.avatar' ? (after.avatar ? '更換頭像' : '移除頭像')
+          : r.action === 'publisher.update' ? '更新出版社頁面：' + (after.name || id)
           : r.action === 'user.username' ? '更改用戶名：@' + (after.username || '') : '更新資料';
         var hideKind = kind === 'book' ? 'book' : kind === 'copy' ? 'copy' : '';
         return '<li><span class="mk-faint">' + esc(when(r.at)) + '</span> ' +
@@ -1929,6 +2092,7 @@
     handles: handles,
     render: render,
     decorateDetail: decorateDetail,
+    publisherAdmin: publisherAdmin,
     openListing: openListing,
     COMMUNITY_DATASET: {
       id: 'community',

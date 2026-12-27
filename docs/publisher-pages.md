@@ -20,6 +20,35 @@ Of the 38,784 names in git (Dec 2026), about 3,100 are another spelling. Names
 that also carry a distributor (`木馬文化…出版 : 遠足文化…發行`, about 1,850) are
 not taken apart: each has its own page.
 
+## A publisher's own admin
+
+A signed-in member can ask to run a publisher's page, with the link under its
+name. The shop's admins see each claim, with the member's sign-in email and what
+they wrote about themselves, under 我的帳戶 → 管理：出版社申請, and approve or
+refuse it there. **Nobody can change a page before that.** A publisher can have
+several admins, the shop's admins can edit every page, and they can end a role
+again; what was set then stays until someone edits it.
+
+A publisher's admin sets:
+
+- **The name**, on the page, in 瀏覽 and in the sitemap. The address follows it.
+  The old address and every recorded spelling move to the new one. A name or
+  address that belongs to another publisher is refused. Books still show the
+  name they were recorded with, and `hand.json` is still how spellings are
+  merged. Books that later arrive under the chosen name join that publisher.
+- **A logo**, shrunk in the browser to a JPEG of at most 400 px on white.
+- **A description** of up to 1,000 characters, which is also what search engines
+  and shared links show.
+
+The API is `workers/search/publisher-admin.js`; the tables are
+`publisher_claims`, `publisher_pages` and `publisher_addresses` in
+`tools/d1/marketplace.sql`. They refer to a publisher by one of its recorded
+names, so they stay with its books when the main name changes. Each edit is in
+`revisions` with the name and description before it, to undo it by hand.
+
+瀏覽 and the sitemap are files, so a new name shows there after the next site
+deploy. Until then their links redirect.
+
 ## How it works
 
 `tools/d1/publishers.js` reads every book in D1 and keeps the `publishers` table

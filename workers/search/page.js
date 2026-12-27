@@ -75,7 +75,13 @@ export async function bookPage(request, env, shell = siteShell) {
  */
 export function publisherPage(request, env, booksOf, shell = siteShell) {
   return namePage('publisher', request, shell, (key) => findPublisher(env, key),
-    async ({ names, near }) => ({ names, near, ...(await booksOf(names)) }));
+    async ({ main, names, near, page }) => ({
+      names, near, ...(await booksOf(names)),
+      about: { main, claimed: page.claimed, description: page.description, logo: page.logo && API + page.logo },
+      // So that an admin sees a change at once, and a name changed back does
+      // not meet a redirect the browser kept.
+      fresh: page.claimed || page.anchor !== main || !!(page.chosen || page.description || page.logo),
+    }));
 }
 
 /** /author/<name>/, the same, with ?page=2 and on for the rest of the books. */
@@ -103,7 +109,7 @@ async function namePage(facet, request, shell, find, load) {
     if (found) {
       const at = ScopePath.scopeHref(facet, found.name);
       // Decoded, as clients differ in which characters of a name they encode.
-      if (decodeURIComponent(at) !== dir + key + '/' || !url.pathname.endsWith('/')) return redirect(at + url.search, 300);
+      if (decodeURIComponent(at) !== dir + key + '/' || !url.pathname.endsWith('/')) return redirect(at + url.search, found.page && found.page.chosen ? 0 : 300);
       const loaded = await load(found);
       if (loaded.rows.length) {
         scope = {
@@ -130,7 +136,7 @@ async function namePage(facet, request, shell, find, load) {
     status: scope ? 200 : failed ? 503 : 404,
     headers: {
       'content-type': 'text/html; charset=utf-8',
-      'cache-control': scope ? 'public, max-age=300' : 'no-store',
+      'cache-control': !scope ? 'no-store' : scope.fresh ? 'no-cache' : 'public, max-age=300',
     },
   });
 }

@@ -26,6 +26,8 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 | Say a sold book is gone: cancels the order, unlists the copy | order page → 這本書已沒有了 |
 | Delete the account, for good | `#/me` → 刪除帳戶; explained at `/delete-account` |
 | Report a member, listing, order or added book; block a member | their page, the book page, the order |
+| Ask to run a publisher's page, and then set its name, logo and description ([publisher-pages.md](publisher-pages.md)) | the publisher's page |
+| Approve or refuse those claims (admins) | `#/me` → 管理：出版社申請 |
 | Hide a book or copy, suspend an account (admins) | `#/me` → 管理 |
 
 Buying is direct: there is no seller approval. Pressing 購買 places the

@@ -20,6 +20,7 @@ const path = require('path');
 const { makeReader } = require('./remote.js');
 const { lit, batch, apply } = require('./statements.js');
 const { mainNames, registrant } = require('../publishers/names.js');
+const HAND = require('../publishers/hand.json');
 const { scopeSlug } = require('../../site/scope-path.js');
 
 const SCHEMA = path.join(__dirname, 'publishers.sql');
@@ -57,9 +58,39 @@ function readHeld(reader) {
   }
 }
 
+/** The names publishers' admins chose, each with the recorded name it is for.
+ * Books that later come in under a chosen name are then that publisher's. */
+function readChosen(reader) {
+  if (!reader.query("SELECT name FROM sqlite_master WHERE name = 'publisher_pages'").rows.length) return [];
+  return reader.query("SELECT publisher, name FROM publisher_pages WHERE name <> ''").rows.map((r) => [r.publisher, r.name]);
+}
+
+/** The recorded names that members' claims and pages are kept under. */
+function readAnchors(reader) {
+  if (!reader.query("SELECT name FROM sqlite_master WHERE name = 'publisher_claims'").rows.length) return [];
+  return reader.query('SELECT publisher FROM publisher_pages UNION SELECT publisher FROM publisher_claims').rows.map((r) => r.publisher);
+}
+
+/** SQL for the anchors no book has any more, such as a spelling an import
+ * corrected: what was under it goes to another name of the same publisher. */
+function moves(anchors, held, want) {
+  const out = [];
+  for (const name of anchors) {
+    if (want.has(name) || !held.has(name)) continue;
+    const { main } = held.get(name);
+    const other = [...held.values()].find((h) => h.main === main && want.has(h.name));
+    if (!other) continue;
+    for (const table of ['publisher_pages', 'publisher_claims', 'publisher_addresses']) {
+      out.push('UPDATE OR IGNORE ' + table + ' SET publisher = ' + lit(want.get(other.name).main) + ' WHERE publisher = ' + lit(name) + ';');
+    }
+  }
+  return out;
+}
+
 /** The rows the table should have, by name. */
-function wanted(publishers, held) {
-  const main = mainNames(publishers, new Map([...held].map(([name, r]) => [name, r.main])));
+function wanted(publishers, held, chosen = []) {
+  const hand = { same: [...HAND.same, ...chosen], apart: HAND.apart };
+  const main = mainNames(publishers, new Map([...held].map(([name, r]) => [name, r.main])), hand);
   const totals = new Map();
   for (const [name, m] of main) totals.set(m, (totals.get(m) || 0) + publishers.get(name).n);
   return new Map([...main].map(([name, m]) => [name, { name, slug: scopeSlug(name), main: m, total: totals.get(m) }]));
@@ -91,12 +122,14 @@ function main(args) {
   const reader = makeReader({ dbName, against });
   const publishers = readBooks(reader);
   const held = readHeld(reader);
-  const want = wanted(publishers, held);
+  const want = wanted(publishers, held, readChosen(reader));
   // An answer cut short must not take the pages of half the publishers down.
   if (want.size < held.size / 2) {
     throw new Error('found ' + want.size + ' publisher names where there were ' + held.size + ': not writing');
   }
   const plan = statements(held, want);
+  // First, as `held` is what says where they go.
+  plan.sql.unshift(...moves(readAnchors(reader), held, want));
   const pages = new Set([...want.values()].map((w) => w.main)).size;
   console.log(want.size.toLocaleString('en-US') + ' names, ' + pages.toLocaleString('en-US') + ' publishers; ' +
     plan.sets.toLocaleString('en-US') + ' rows to write, ' + plan.dels.toLocaleString('en-US') + ' to remove');
@@ -107,4 +140,4 @@ function main(args) {
 
 if (require.main === module) main(process.argv.slice(2));
 
-module.exports = { wanted, statements };
+module.exports = { wanted, statements, moves };

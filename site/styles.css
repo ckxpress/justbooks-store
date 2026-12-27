@@ -399,6 +399,67 @@ a {
   margin-left: 6px;
   color: var(--text-faint);
   font: 400 13px/1.3 var(--sans);
+  white-space: nowrap;
+}
+.scope-title:has(.scope-logo) {
+  align-items: center;
+}
+.scope-title h1 {
+  flex: 1;
+}
+/* A logo is saved on white, so it sits on white in the dark theme too. */
+.scope-logo {
+  flex: none;
+  box-sizing: border-box;
+  max-width: 132px;
+  max-height: 72px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+.scope-about {
+  max-width: 720px;
+  margin: 0 0 14px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+@media (max-width: 560px) {
+  .scope-title .scope-logo {
+    max-width: 96px;
+  }
+}
+#publisher-admin {
+  margin: 0 0 18px;
+}
+#publisher-admin p {
+  margin: 0;
+}
+.mk-publisher {
+  gap: 12px;
+}
+.mk-logo {
+  display: grid;
+  grid-template-columns: 6.5em 1fr;
+  align-items: center;
+  gap: 8px;
+}
+@media (max-width: 560px) {
+  .mk-logo {
+    grid-template-columns: 1fr;
+  }
+}
+.mk-logo > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.mk-logo-now:empty {
+  display: none;
+}
+.mk-logo-now img {
+  display: block;
 }
 .scope-more {
   margin: 28px 0 0;

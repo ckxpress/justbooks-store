@@ -1346,6 +1346,96 @@ env.OPEN_SIGNUP = '';
   env.OPEN_SIGNUP = '';
 }
 
+/* ------------------------------------------------ publishers' own admins */
+{
+  env.OPEN_SIGNUP = '1';
+  db.exec(fs.readFileSync(path.join(root, 'tools', 'd1', 'publishers.sql'), 'utf8'));
+  let n = 9000;
+  const book = (publisher) => db.prepare("INSERT INTO books (rowid, id, dataset, title, title_display, zh_first, authors, publisher, year, isbn, language) VALUES (?, ?, 'hkpl-2025', '書', '書', 0, '', ?, 2025, '', 'zh')").run(++n, 'hkpl-2025:' + n, publisher);
+  const listed = (name, main, total) => db.prepare('INSERT INTO publishers (name, slug, main, total) VALUES (?, ?, ?, ?)').run(name, name.replace(/ /g, '-'), main, total);
+  for (const p of ['山火出版社', '山火出版', '別家出版社', '新來 書房']) book(p);
+  listed('山火出版社', '山火出版社', 2);
+  listed('山火出版', '山火出版社', 2);
+  listed('別家出版社', '別家出版社', 1);
+  const P = await token('pub-p', 'p@shanfo.example');
+  const Q = await token('pub-q', 'q@example.com');
+  const q = (name) => '/api/publisher?name=' + encodeURIComponent(name);
+  const edit = (tok, change) => call('PATCH', '/api/publisher', tok, { publisher: '山火出版社', ...change });
+  const page = async (name) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async () => new Response(fs.readFileSync(path.join(root, 'site', 'index.html'), 'utf8'));
+    try {
+      const res = await worker.fetch(new Request('https://justbooks.store/publisher/' + encodeURIComponent(name) + '/'), env, {});
+      return { status: res.status, to: res.headers.get('location'), cache: res.headers.get('cache-control'), html: await res.text() };
+    } finally { globalThis.fetch = real; }
+  };
+  const at = (name) => 'https://justbooks.store/publisher/' + encodeURIComponent(name) + '/';
+
+  check('claiming needs a sign-in', (await call('POST', '/api/publisher/claim', null, { publisher: '山火出版社', note: '我' })).status === 401);
+  check('and a word on who they are', (await call('POST', '/api/publisher/claim', P, { publisher: '山火出版社', note: ' ' })).status === 400);
+  check('and a publisher that exists', (await call('POST', '/api/publisher/claim', P, { publisher: '沒有這家', note: '我' })).status === 404);
+  let r = await call('POST', '/api/publisher/claim', P, { publisher: '山火出版', note: '我是編輯' });
+  check('a claim waits, by any spelling', r.status === 200 && r.json.claim === 'open' && r.json.can_edit === false && r.json.publisher === '山火出版社', r);
+  await call('POST', '/api/publisher/claim', P, { publisher: '山火出版社', note: '再按一次' });
+  check('asking twice is one claim', db.prepare('SELECT COUNT(*) AS n FROM publisher_claims').get().n === 1);
+  check('nothing can be changed before approval', (await edit(P, { name: '山火' })).status === 403 && (await edit(Q, { name: '山火' })).status === 403);
+  check('members cannot see or decide claims', (await call('GET', '/api/admin/claims', P)).status === 403 &&
+    (await call('POST', '/api/admin/claims/' + db.prepare('SELECT id FROM publisher_claims').get().id, P, { status: 'approved' })).status === 403);
+
+  r = await call('GET', '/api/admin/claims', K);
+  const claim = r.json.claims[0];
+  check('an admin sees who asks', claim.email === 'p@shanfo.example' && claim.note === '我是編輯' && claim.page.name === '山火出版社' &&
+    (await call('GET', '/api/me', K)).json.user.claims === 1 && (await call('GET', '/api/me', P)).json.user.claims === undefined, r);
+  r = await call('POST', '/api/admin/claims/' + claim.id, K, { status: 'approved' });
+  check('and approves', r.status === 200 && r.json.claims[0].status === 'approved' && (await call('GET', q('山火出版社'), P)).json.can_edit === true, r);
+  check('once', (await call('POST', '/api/admin/claims/' + claim.id, K, { status: 'refused' })).status === 409);
+  check('it covers no other publisher', (await call('PATCH', '/api/publisher', P, { publisher: '別家出版社', description: '哈' })).status === 403);
+
+  const logo = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(500)]).toString('base64');
+  r = await edit(P, { name: ' 山火  文化 ', description: '出版 <b>香港</b> 文學。\n始於 2001 年。', logo });
+  check('name, description and logo', r.status === 200 && r.json.name === '山火 文化' && r.json.href === '/publisher/' + encodeURIComponent('山火-文化') + '/', r);
+  let html = await page('山火-文化');
+  check('are on the page at its new address', html.status === 200 && html.cache === 'no-cache' && html.html.includes('<h1>山火 文化 ') &&
+    html.html.includes('出版 &lt;b&gt;香港&lt;/b&gt; 文學。') && html.html.includes('likerland.workers.dev' + r.json.logo) &&
+    html.html.includes('data-publisher="山火出版社" data-claimed') && html.html.includes('<strong>2</strong>'), html.html.slice(0, 200));
+  check('the books keep their recorded names as the filter', html.html.includes('/#/?publisher=' + encodeURIComponent('山火出版社|山火出版')));
+  for (const old of ['山火出版社', '山火出版']) {
+    const moved = await page(old);
+    check(old + ' moves there', moved.status === 301 && moved.to === at('山火-文化'), moved.to);
+  }
+  const shot = await worker.fetch(new Request('https://api.test' + r.json.logo), env, {});
+  check('the logo is served', shot.status === 200 && shot.headers.get('content-type') === 'image/jpeg' && (await shot.arrayBuffer()).byteLength === 504);
+  check('there is no logo without an address', (await worker.fetch(new Request('https://api.test/api/publisher-logos/'), env, {})).status === 404);
+  const list = (await call('GET', '/api/publishers?min=5')).json.publishers;
+  db.exec("UPDATE publishers SET total = 9 WHERE main = '山火出版社'");
+  check('the site build lists the chosen name', !list.length && JSON.stringify((await call('GET', '/api/publishers?min=5')).json.publishers) ===
+    JSON.stringify([['山火 文化', 9, ['山火出版社', '山火出版']]]));
+
+  r = await edit(P, { name: '山火書房' });
+  check('what is left out stays', r.json.description.startsWith('出版') && !!r.json.logo, r);
+  check('an earlier chosen name still leads there', (await page('山火-文化')).to === at('山火書房'));
+  check('not the name of another publisher', (await edit(P, { name: '別家出版社' })).status === 409);
+  check('nor of one not in the table yet', (await edit(P, { name: '新來 書房' })).status === 409);
+  check('nor one another publisher chose before', (await call('PATCH', '/api/publisher', K, { publisher: '別家出版社', name: '山火 文化' })).status === 409);
+  check('nor abuse, no name, or a picture that is none', (await edit(P, { description: '仆街' })).status === 400 &&
+    (await edit(P, { name: '[s.n.]' })).status === 400 && (await edit(P, { name: '???' })).status === 400 &&
+    (await edit(P, { logo: Buffer.from('<svg>').toString('base64') })).status === 400);
+  r = await edit(P, { name: '山火出版社', logo: '' });
+  check('back to the usual name, without a logo', r.json.name === '山火出版社' && r.json.logo === '' && (await page('山火出版社')).status === 200 &&
+    (await page('山火書房')).to === at('山火出版社'), r);
+  check('the shop\'s admin can edit any page', (await call('PATCH', '/api/publisher', K, { publisher: '別家出版社', description: '好書' })).status === 200);
+  check('the edit is on record', JSON.parse(db.prepare("SELECT before FROM revisions WHERE action = 'publisher.update' ORDER BY seq DESC LIMIT 1").get().before).description === '');
+
+  r = await call('GET', '/api/me/publishers', P);
+  check('it is listed on their account', r.json.publishers.length === 1 && r.json.publishers[0].status === 'approved', r);
+  await call('POST', '/api/admin/claims/' + claim.id, K, { status: 'ended' });
+  check('a role that is ended is gone, and what they wrote stays', (await edit(P, { name: '山火' })).status === 403 && (await page('山火出版社')).html.includes('文學'));
+  await call('POST', '/api/publisher/claim', P, { publisher: '山火出版社', note: '再申請' });
+  r = await call('DELETE', '/api/publisher/claim', P, { publisher: '山火出版社' });
+  check('a claim can be taken back', r.json.claim === '' && (await call('GET', '/api/me/publishers', P)).json.publishers.length === 0, r);
+  env.OPEN_SIGNUP = '';
+}
+
 const revs = db.prepare('SELECT COUNT(*) AS n FROM revisions').get().n;
 check('every write left a revision', revs >= 12, revs);
 

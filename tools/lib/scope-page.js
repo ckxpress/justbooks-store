@@ -135,7 +135,7 @@ function jsonLd(scope, name, url) {
  *
  * `parts` are [find, replacement] pairs. A piece that is no longer in
  * index.html stops the deploy rather than publishing a page without it. */
-function appPage(shell, { title, name, desc, url, head }, parts) {
+function appPage(shell, { title, name, desc, image, url, head }, parts) {
   let html = shell;
   const put = (find, by) => {
     const next = html.replace(find, () => by);
@@ -153,6 +153,10 @@ function appPage(shell, { title, name, desc, url, head }, parts) {
   meta('property', 'og:url', url);
   meta('name', 'twitter:title', name);
   meta('name', 'twitter:description', desc);
+  if (image) {
+    meta('property', 'og:image', image);
+    meta('name', 'twitter:image', image);
+  }
   put('<div id="browse-view">', '<div id="browse-view" hidden>');
   for (const [find, by] of parts) put(find, by);
   return html;
@@ -180,11 +184,18 @@ function page(shell, scope, name, siblings) {
     ? [turn(scope.page - 1, '上一頁'), turn(scope.page + 1, '下一頁')].filter(Boolean).join(' ')
     : shown < scope.total ? '<a class="btn" href="' + all + '">顯示全部 ' + scope.total.toLocaleString('en-US') + ' 筆</a>' : '';
 
+  // A publisher's own words and logo (workers/search/publisher-admin.js), and
+  // the place where site/market.js offers to claim or edit the page.
+  const about = scope.about || {};
+  const logo = about.logo ? '<img class="scope-logo" src="' + esc(about.logo) + '" alt="">' : '';
+
   const body = '<div id="scope-view">\n' +
     '<div class="browse-head"><a class="btn to-filters" href="' + all + '">篩選</a>' +
     '<a class="btn on" href="/browse/">瀏覽</a>' +
     '<p class="count"><strong>' + scope.total.toLocaleString('en-US') + '</strong> 筆書目' + which + '</p></div>\n' +
-    '<div class="scope-title"><h1>' + esc(name) + ' <small>' + esc(scope.spec.label) + '</small></h1>' + VIEW_TOGGLE + '</div>\n' +
+    '<div class="scope-title">' + logo + '<h1>' + esc(name) + ' <small>' + esc(scope.spec.label) + '</small></h1>' + VIEW_TOGGLE + '</div>\n' +
+    (about.description ? '<p class="scope-about">' + esc(about.description) + '</p>\n' : '') +
+    (about.main ? '<div id="publisher-admin" data-publisher="' + esc(about.main) + '"' + (about.claimed ? ' data-claimed' : '') + '></div>\n' : '') +
     '<div class="grid">\n' + scope.rows.map(bookItem).join('\n') + '\n</div>\n' +
     (more ? '<p class="scope-more">' + more + '</p>\n' : '') +
     (siblings.length
@@ -197,7 +208,8 @@ function page(shell, scope, name, siblings) {
   return appPage(shell, {
     title: name + (scope.page > 1 ? '（第 ' + scope.page + ' 頁）' : '') + ' — 義守書店 justbooks.store',
     name,
-    desc: describe(scope, name),
+    desc: about.description ? about.description.replace(/\s+/g, ' ').slice(0, 200) : describe(scope, name),
+    image: about.logo,
     url,
     head: '\n    <script type="application/ld+json">' + inScript(jsonLd(scope, name, url)) + '</script>',
   }, [['<div id="scope-view" hidden></div>', body]]);

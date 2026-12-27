@@ -320,6 +320,42 @@ CREATE TABLE IF NOT EXISTS devices (
 );
 CREATE INDEX IF NOT EXISTS idx_devices_uid ON devices(uid);
 
+-- Members who asked to run a publisher's page (workers/search/publisher-admin.js).
+-- An approved claim is what makes them its admin; only the shop's admins approve.
+CREATE TABLE IF NOT EXISTS publisher_claims (
+  id TEXT PRIMARY KEY,
+  uid TEXT NOT NULL,
+  publisher TEXT NOT NULL,                -- a name as in books.publisher
+  note TEXT NOT NULL,                     -- who they are, for checking
+  status TEXT NOT NULL DEFAULT 'open',    -- 'open' | 'approved' | 'refused' | 'ended'
+  created_at TEXT NOT NULL,
+  decided_at TEXT,
+  decided_by TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_publisher_claims_live ON publisher_claims(uid, publisher) WHERE status IN ('open', 'approved');
+CREATE INDEX IF NOT EXISTS idx_publisher_claims_publisher ON publisher_claims(publisher, status);
+CREATE INDEX IF NOT EXISTS idx_publisher_claims_status ON publisher_claims(status, created_at);
+
+-- What a publisher's admin set on its page. Kept under a recorded name, so that
+-- it stays with the books when tools/d1/publishers.js picks another main one.
+CREATE TABLE IF NOT EXISTS publisher_pages (
+  publisher TEXT PRIMARY KEY,             -- a name as in books.publisher
+  name TEXT NOT NULL DEFAULT '',          -- the name to show, '' for the usual one
+  description TEXT NOT NULL DEFAULT '',
+  logo_id TEXT NOT NULL DEFAULT '',       -- its address, new for every picture
+  logo_jpeg TEXT NOT NULL DEFAULT '',     -- base64
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_publisher_pages_logo ON publisher_pages(logo_id) WHERE logo_id <> '';
+
+-- Every address a chosen name has given a publisher. Never deleted, so links
+-- keep working after the name changes again.
+CREATE TABLE IF NOT EXISTS publisher_addresses (
+  slug TEXT PRIMARY KEY,                  -- /publisher/<slug>/
+  publisher TEXT NOT NULL                 -- as in publisher_pages
+);
+
 -- A user with their current username and picture.
 CREATE VIEW IF NOT EXISTS people AS
   SELECT u.*,

@@ -106,4 +106,17 @@ check('a publisher with no books left', r.status === 404, r.status);
 makeTable();
 check('goes from the table', !db.prepare("SELECT 1 FROM publishers WHERE name = '一本書店'").get());
 
+// What a publisher's admin set, when the table is made again.
+{
+  const publishers = new Map([['甲社', { n: 3, ranges: new Set() }], ['甲文化', { n: 1, ranges: new Set() }]]);
+  check('books that arrive under a chosen name join that publisher',
+    job.wanted(publishers, new Map(), [['甲社', '甲文化']]).get('甲文化').main === '甲社' && job.wanted(publishers, new Map()).get('甲文化').main === '甲文化');
+  db.exec("INSERT INTO publisher_pages (publisher, name, created_at, updated_at) VALUES ('舊寫法', '某某', '2026', '2026')");
+  const row = (name, main) => [name, { name, main }];
+  const held = new Map([row('舊寫法', '舊寫法'), row('新寫法', '舊寫法')]);
+  for (const sql of job.moves(['舊寫法'], held, new Map([row('新寫法', '新寫法')]))) db.exec(sql);
+  check('a page follows its publisher when the spelling it was under is gone',
+    db.prepare('SELECT publisher FROM publisher_pages').get().publisher === '新寫法');
+}
+
 process.exit(failures ? 1 : 0);
