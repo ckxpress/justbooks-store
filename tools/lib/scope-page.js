@@ -189,15 +189,18 @@ function page(shell, scope, name, siblings) {
   const about = scope.about || {};
   const logo = about.logo ? '<img class="scope-logo" src="' + esc(about.logo) + '" alt="">' : '';
 
+  const admin = about.main
+    ? '<div id="publisher-admin" data-publisher="' + esc(about.main) + '"' + (about.claimed ? ' data-claimed' : '') + '></div>'
+    : '';
+
   const body = '<div id="scope-view">\n' +
     '<div class="browse-head"><a class="btn to-filters" href="' + all + '">篩選</a>' +
     '<a class="btn on" href="/browse/">瀏覽</a>' +
     '<p class="count"><strong>' + scope.total.toLocaleString('en-US') + '</strong> 筆書目' + which + '</p></div>\n' +
     '<div class="scope-title">' + logo + '<h1>' + esc(name) + ' <small>' + esc(scope.spec.label) + '</small></h1>' + VIEW_TOGGLE + '</div>\n' +
     (about.description ? '<p class="scope-about">' + esc(about.description) + '</p>\n' : '') +
-    (about.main ? '<div id="publisher-admin" data-publisher="' + esc(about.main) + '"' + (about.claimed ? ' data-claimed' : '') + '></div>\n' : '') +
     '<div class="grid">\n' + scope.rows.map(bookItem).join('\n') + '\n</div>\n' +
-    (more ? '<p class="scope-more">' + more + '</p>\n' : '') +
+    (more || admin ? '<div class="scope-more">' + (more || '<span class="count">共 ' + scope.total.toLocaleString('en-US') + ' 本</span>') + admin + '</div>\n' : '') +
     (siblings.length
       ? '<nav class="scope-near"><h2>其他' + esc(scope.spec.label) + '</h2>\n' +
         siblings.map((s) => '<a href="' + esc(href(s.dir)) + '">' + esc(s.name) + '</a>').join('\n') +

@@ -429,11 +429,24 @@ a {
     max-width: 96px;
   }
 }
-#publisher-admin {
-  margin: 0 0 18px;
+/* The form to edit the page needs a row of its own. */
+#publisher-admin:has(form) {
+  flex: 1 0 100%;
 }
-#publisher-admin p {
-  margin: 0;
+.mk-pill {
+  padding: 4px 12px;
+  color: var(--text-soft);
+  background: none;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mk-pill:hover {
+  color: var(--text);
+  background: var(--bg-sunken);
 }
 .mk-publisher {
   gap: 12px;
@@ -462,6 +475,10 @@ a {
   display: block;
 }
 .scope-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
   margin: 28px 0 0;
 }
 .scope-near {

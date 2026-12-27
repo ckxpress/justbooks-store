@@ -1257,23 +1257,23 @@
 
   /* ---------------------------------------------------------------- publishers */
 
-  /* Under the name on a publisher's page, in the place tools/lib/scope-page.js
+  /* Under the books on a publisher's page, in the place tools/lib/scope-page.js
      leaves for it: a way to ask to run the page, or to edit it. */
   function publisherAdmin(host) {
     if (!host || !ENABLED) return;
     var name = host.dataset.publisher;
     function ask() {
-      if (host.hasAttribute('data-claimed')) { host.innerHTML = '<p class="mk-quiet">此頁由出版社管理。</p>'; return; }
-      host.innerHTML = '<p class="mk-quiet"><button class="linkish" type="button">你代表這家出版社？申請管理此頁</button></p>';
+      if (host.hasAttribute('data-claimed')) { host.innerHTML = '<span class="mk-quiet">此頁由出版社管理</span>'; return; }
+      host.innerHTML = '<button class="mk-pill" type="button">申請管理此頁</button>';
       host.querySelector('button').addEventListener('click', function () { claimPublisher(name, draw); });
     }
     function draw(p) {
       host.toggleAttribute('data-claimed', p.claimed); // since the page was drawn
       if (p.can_edit) {
-        host.innerHTML = '<p><button class="btn" type="button">編輯出版社資料</button></p>';
+        host.innerHTML = '<button class="mk-pill" type="button">編輯出版社</button>';
         host.querySelector('button').addEventListener('click', function () { editPublisher(host, p, draw); });
       } else if (p.claim === 'open') {
-        host.innerHTML = '<p class="mk-quiet">你已申請管理此頁，正等待批核。 <button class="linkish" type="button">撤回申請</button></p>';
+        host.innerHTML = '<span class="mk-quiet">已申請，等待批核</span> <button class="mk-pill" type="button">撤回申請</button>';
         host.querySelector('button').addEventListener('click', function () {
           if (!confirm('撤回申請？')) return;
           call('DELETE', '/api/publisher/claim', { publisher: name }).then(draw, function (err) { handle(err); });
