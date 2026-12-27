@@ -243,6 +243,16 @@
   }
 
   function signOut() {
+    // While the sign-in is still there to say whose phone this was.
+    var sent = localStorage.getItem(NOTICES);
+    localStorage.removeItem(NOTICES);
+    var forget = sent && sent !== 'off'
+      ? Promise.race([call('DELETE', '/api/me/devices', { token: sent.split(' ')[1] }), new Promise(function (r) { setTimeout(r, 3000); })])
+      : Promise.resolve();
+    forget.catch(function () {}).then(leave);
+  }
+
+  function leave() {
     saveSession(null);
     me = null;
     location.hash = '#/';
@@ -390,8 +400,69 @@
       payOn = !!d.payments;
       localStorage.removeItem(INVITE); // a member now; the invite is spent
       updateMenu();
+      refreshNotices();
       return me;
     });
+  }
+
+  /* ---------------------------------------------------------------- notifications */
+
+  /* Only in the iPhone app from 0.2.0, which gives the page AppNotices
+     (app/www/app.js). Kept here: 'off', or whose phone the API was told this
+     is, as '<uid> <token>'. */
+  var NOTICES = 'market.notices';
+
+  function sendDevice(got) {
+    if (got.state !== 'granted' || !got.token || !me) return Promise.resolve();
+    var now = me.uid + ' ' + got.token;
+    if (localStorage.getItem(NOTICES) === now) return Promise.resolve();
+    return call('POST', '/api/me/devices', { token: got.token }).then(function () { localStorage.setItem(NOTICES, now); });
+  }
+
+  /* Apple may give a phone a new token at any time, and another member may
+     have signed in on it since. */
+  function refreshNotices() {
+    if (!window.AppNotices || !signedIn() || localStorage.getItem(NOTICES) === 'off') return;
+    window.AppNotices.state().then(function (got) {
+      if (got.state !== 'granted') return;
+      return loadMe().then(function () { return sendDevice(got); });
+    }).catch(function () { /* tried again next time */ });
+  }
+
+  function renderNotices(host) {
+    if (!host || !window.AppNotices) return;
+    window.AppNotices.state().then(function (got) {
+      if (got.state === 'denied') {
+        host.innerHTML = '<p>通知已關閉。要收到新訂單和訊息的通知，請在 iPhone 的「設定」→「義守書店」→「通知」開啟。</p>';
+        return;
+      }
+      var on = got.state === 'granted' && localStorage.getItem(NOTICES) !== 'off';
+      host.innerHTML = '<label class="mk-switch"><input type="checkbox"' + (on ? ' checked' : '') + '> 新訂單、寄書進度和訊息</label>' +
+        ' <span class="mk-faint" role="status"></span><p class="mk-faint">只適用於這部裝置。通知會顯示書名，不會顯示訊息內容。</p>';
+      var box = host.querySelector('input');
+      box.addEventListener('change', function () {
+        box.disabled = true;
+        (box.checked ? turnOn() : turnOff()).then(function () { renderNotices(host); }, function (err) {
+          box.checked = !box.checked;
+          box.disabled = false;
+          host.querySelector('[role=status]').textContent = '未能更改，請稍後再試。';
+          console.error(err);
+        });
+      });
+    }).catch(function (err) { console.error(err); host.innerHTML = '<p class="mk-faint">暫時未能開啟通知。</p>'; });
+  }
+
+  function turnOn() {
+    return window.AppNotices.ask().then(function (got) {
+      localStorage.removeItem(NOTICES);
+      return sendDevice(got);
+    });
+  }
+
+  function turnOff() {
+    return window.AppNotices.state().then(function (got) {
+      return got.token ? call('DELETE', '/api/me/devices', { token: got.token }) : null;
+    }).then(function () { localStorage.setItem(NOTICES, 'off'); });
   }
 
   /* Refused because the profile lacks what a buyer or seller must have. */
@@ -800,6 +871,7 @@
               (Theme.get() === t[0] ? ' checked' : '') + '> ' + t[1] + '</label>';
           }).join('') + '</div>' +
           '<p class="mk-faint">只適用於這部裝置。</p>' +
+          (window.AppNotices ? '<h2 class="section-title">通知</h2><div id="mk-notices"></div>' : '') +
           '<h2 class="section-title">邀請朋友</h2><div id="mk-invites"><p class="mk-faint">載入中…</p></div>' +
           '<h2 class="section-title">我放售的書（' + copies.length + '）</h2>' +
           (copies.length ? '<ul class="mk-list">' + copies.map(copyRowMine).join('') + '</ul>'
@@ -818,6 +890,7 @@
           (u.role === 'admin' ? '<h2 class="section-title">管理：最近新增</h2><div id="mk-admin"><p class="mk-faint">載入中…</p></div>' : '');
 
         renderIdentity(box);
+        renderNotices(box.querySelector('#mk-notices'));
         var shelfSwitch = box.querySelector('#mk-shelf-public');
         shelfSwitch.addEventListener('change', function () {
           var status = box.querySelector('#mk-shelf-status');

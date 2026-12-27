@@ -131,6 +131,9 @@ jobs:
           AIRWALLEX_API_KEY: ${{ secrets.AIRWALLEX_API_KEY }}
           AIRWALLEX_WEBHOOK_SECRET: ${{ secrets.AIRWALLEX_WEBHOOK_SECRET }}
           OPENLIBRARY_CONTACT: ${{ secrets.OPENLIBRARY_CONTACT }}
+          APNS_KEY: ${{ secrets.APNS_KEY }}
+          APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
+          APNS_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
             echo "> Skipped: no \`CLOUDFLARE_API_TOKEN\` secret, so nothing was deployed." >> "$GITHUB_STEP_SUMMARY"
@@ -160,6 +163,11 @@ jobs:
           if [ -n "$OPENLIBRARY_CONTACT" ]; then
             node -e 'process.stdout.write(JSON.stringify({OPENLIBRARY_CONTACT:process.env.OPENLIBRARY_CONTACT}))' \
               | npx -y wrangler@4 secret bulk > /dev/null
+          fi
+          if [ -n "$APNS_KEY" ] && [ -n "$APNS_KEY_ID" ] && [ -n "$APNS_TEAM_ID" ]; then
+            node -e 'const e=process.env;process.stdout.write(JSON.stringify({APNS_KEY:e.APNS_KEY,APNS_KEY_ID:e.APNS_KEY_ID.trim(),APNS_TEAM_ID:e.APNS_TEAM_ID.trim()}))' \
+              | npx -y wrangler@4 secret bulk > /dev/null
+            echo "Apple push secrets updated" >> /tmp/deploy.txt
           fi
           {
             echo "### Worker deployed"

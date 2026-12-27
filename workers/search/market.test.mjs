@@ -1272,6 +1272,77 @@ env.OPEN_SIGNUP = '';
   env.OPEN_SIGNUP = '';
 }
 
+/* ---- notifications to iPhones */
+{
+  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const der = Buffer.from(await crypto.subtle.exportKey('pkcs8', pair.privateKey)).toString('base64');
+  const sent = [];
+  let answer = () => new Response(null, { status: 200 });
+  const keep = { fetch: env.__pushFetch };
+  env.__pushFetch = async (url, init) => { sent.push({ url, headers: init.headers, body: JSON.parse(init.body) }); return answer(url); };
+  const later = [];
+  const as = async (method, path, tok, body) => {
+    const res = await worker.fetch(new Request('https://api.test' + path, {
+      method, headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json' }, body: body && JSON.stringify(body),
+    }), env, { waitUntil: (p) => later.push(p) });
+    await Promise.all(later.splice(0));
+    return { status: res.status, json: await res.json() };
+  };
+  env.OPEN_SIGNUP = '1';
+  const people = {};
+  for (const n of ['seller', 'buyer']) {
+    const t = people[n] = await token('push-' + n, 'push-' + n + '@example.com');
+    const due = (await as('GET', '/api/me', t)).json.user.terms_due;
+    await as('POST', '/api/me/terms', t, { version: due });
+    await as('PATCH', '/api/me', t, { name: n === 'seller' ? '賣方' : '買方', phone: n === 'seller' ? '91110001' : '91110002', sf_point: SF[0][0] || SF[0].code });
+  }
+  const { seller, buyer } = people;
+  const hex = (c) => c.repeat(64);
+  check('a made-up token is refused', (await as('POST', '/api/me/devices', seller, { token: 'xyz' })).status === 400);
+  check('a phone is kept', (await as('POST', '/api/me/devices', seller, { token: hex('A') })).status === 200);
+  await as('POST', '/api/me/devices', buyer, { token: hex('b') });
+
+  const copy = (await as('POST', '/api/copies', seller, { book_id: 'hkpl-2025:1', price: 0 })).json.copy.id;
+  const first = await as('POST', '/api/requests', buyer, { copy_id: copy });
+  check('nothing is sent before the keys are there', first.status === 200 && !sent.length, first);
+  Object.assign(env, { APNS_KEY: '-----BEGIN PRIVATE KEY-----\n' + der + '\n-----END PRIVATE KEY-----\n', APNS_KEY_ID: 'KEY1234567', APNS_TEAM_ID: 'TEAM123456' });
+  await as('POST', '/api/requests/' + first.json.request.id + '/cancel', buyer);
+  check('the seller hears of a cancelled order', sent.length === 1 && sent[0].url.endsWith(hex('a')) && sent[0].body.aps.alert.title === '交易已取消', sent);
+
+  sent.length = 0;
+  const id = (await as('POST', '/api/requests', buyer, { copy_id: copy })).json.request.id;
+  check('and of a new one, with the book and where to go', sent.length === 1 && sent[0].body.aps.alert.body.includes('香港文學史') &&
+    sent[0].body.path === '/#/request/' + id && sent[0].headers['apns-topic'] === 'store.justbooks.app', sent);
+  const [h, p, sig] = sent[0].headers.authorization.replace('bearer ', '').split('.');
+  check('signed the way Apple checks', JSON.parse(Buffer.from(h, 'base64url')).kid === 'KEY1234567' && JSON.parse(Buffer.from(p, 'base64url')).iss === 'TEAM123456' &&
+    await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pair.publicKey, Buffer.from(sig, 'base64url'), Buffer.from(h + '.' + p)));
+
+  sent.length = 0;
+  await as('POST', '/api/requests/' + id + '/messages', seller, { body: '秘密內容' });
+  check('a message is announced without its words', sent.length === 1 && sent[0].url.endsWith(hex('b')) && sent[0].body.aps.alert.title === '賣方 傳來訊息' &&
+    !JSON.stringify(sent).includes('秘密內容'), sent);
+  sent.length = 0;
+  await as('POST', '/api/requests/' + id + '/posted', seller);
+  await as('POST', '/api/requests/' + id + '/received', buyer);
+  check('then sent, then received', sent.map((s) => s.body.aps.alert.title).join() === '書已寄出,對方已收到書', sent);
+
+  answer = () => { throw new Error('no network'); };
+  check('Apple being away fails nothing', (await as('POST', '/api/requests/' + id + '/messages', seller, { body: '喂' })).status === 200);
+  answer = () => new Response('{"reason":"Unregistered"}', { status: 410 });
+  await as('POST', '/api/requests/' + id + '/messages', seller, { body: '喂' });
+  check('a phone without the app is forgotten', !db.prepare('SELECT 1 FROM devices WHERE token = ?').get(hex('b')));
+
+  await as('POST', '/api/me/devices', buyer, { token: hex('a') });
+  check('a phone follows who signs in on it', db.prepare('SELECT uid FROM devices WHERE token = ?').get(hex('a')).uid === 'push-buyer');
+  await as('DELETE', '/api/me/devices', seller, { token: hex('a') });
+  check('only its owner can remove it', !!db.prepare('SELECT 1 FROM devices').get());
+  await as('DELETE', '/api/me/devices', buyer, { token: hex('a') });
+  check('and does', !db.prepare('SELECT 1 FROM devices').get());
+  for (const k of ['APNS_KEY', 'APNS_KEY_ID', 'APNS_TEAM_ID']) delete env[k];
+  env.__pushFetch = keep.fetch;
+  env.OPEN_SIGNUP = '';
+}
+
 const revs = db.prepare('SELECT COUNT(*) AS n FROM revisions').get().n;
 check('every write left a revision', revs >= 12, revs);
 

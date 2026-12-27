@@ -311,6 +311,15 @@ CREATE TABLE IF NOT EXISTS reports (
 );
 CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, created_at);
 
+-- iPhones to notify (workers/search/push.js): Apple's token for the app on that
+-- phone, and who is signed in there.
+CREATE TABLE IF NOT EXISTS devices (
+  token TEXT PRIMARY KEY,
+  uid TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_devices_uid ON devices(uid);
+
 -- A user with their current username and picture.
 CREATE VIEW IF NOT EXISTS people AS
   SELECT u.*,

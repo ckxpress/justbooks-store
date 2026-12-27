@@ -124,6 +124,18 @@ final class PhoneTests: XCTestCase {
         XCTAssertEqual(web.url?.host, "justbooks.store")
     }
 
+    /// Not turned on here, as that needs a tap on a question of iOS's own.
+    func testNotificationsOpenTheirOrder() async throws {
+        let state = try await page("return (await AppNotices.state()).state") as? String
+        XCTAssertEqual(state, "prompt")
+        let phone = (main.children.first as! SiteViewController).bridge?.plugin(withName: "Phone") as! Phone
+        phone.show("//example.com/")
+        phone.show("https://example.com/")
+        phone.show("/#/request/none")
+        try await until("location.hash === '#/request/none' || location.hash === '#/signin'")
+        XCTAssertEqual(web.url?.host, "justbooks.store")
+    }
+
     /// Two links at once: the one that gives way is not a lost connection.
     func test5ALinkThatReplacesAnotherIsNotAnError() async throws {
         openLink("https://justbooks.store/")

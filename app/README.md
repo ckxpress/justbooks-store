@@ -15,10 +15,12 @@ Both are made from the same `www/`. The phone's own part is in `android/` and
 | Sign-in links | A link to the site's `/?…`, `/isbn/…` and `/@…` opens the app, invitations included. The sign-in email's link goes through Firebase's address first and so opens a browser; the page there has a button that passes the sign-in on to the app (`appLink` in `site/market.js`). |
 | Barcodes | A photo's barcode is read on the phone, by Google's ML Kit or Apple's Vision. The site's button, and everything after it, is unchanged. |
 | Saving | The FPS code goes to the photo album. The shelf file goes to Downloads, or on an iPhone to a folder the reader picks. A WebView does neither. |
+| Notifications | iPhone only, from 0.2.0. A switch on 我的帳戶 asks iOS for permission. The Worker sends them (`workers/search/push.js`), and a tap opens the order. |
 
 `www/app.js` runs before the site's scripts and connects them to `Phone.java`
 or `Phone.swift`.
-The site's only code for the app is `appLink` in `site/market.js`.
+The site's own code for the app is in `site/market.js`: `appLink`, and the
+switch for notifications, which looks for `window.AppNotices`.
 
 ## Building it for Android
 
@@ -55,6 +57,20 @@ Domains on developer.apple.com, and create the app in App Store Connect.
 For links to the site to open the app by themselves, the site also has to name
 the team, in `site/.well-known/apple-app-site-association`. Until it does, the
 sign-in button works, since it uses the app's own `store.justbooks.app:` scheme.
+
+### Notifications
+
+The Worker sends them with a key for Apple's push service. Without it nothing is
+sent, and the switch in the app still works.
+
+1. On developer.apple.com, under Identifiers, open `store.justbooks.app`, tick
+   Push Notifications and save.
+2. Under Keys, add one with Apple Push Notifications service (APNs). Under
+   Configure, choose Production and Topic Specific, with `store.justbooks.app` as
+   the topic, so that the key is of no use for the team's other apps.
+3. Add two repository secrets: `APNS_KEY`, the whole text of the `.p8` file, and
+   `APNS_KEY_ID`. `APPLE_TEAM_ID` is there already.
+4. Run the workflow "Deploy API Worker" on `main`, which hands them to the Worker.
 
 ## Testing it
 

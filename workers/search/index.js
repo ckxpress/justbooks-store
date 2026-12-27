@@ -200,7 +200,7 @@ export default {
     if (url.pathname !== '/api/search') {
       const cors = corsFor(request);
       const respond = (body, status, headers) => json(body, status, { ...cors, ...(headers || {}) });
-      const res = await handleMarket(request, env, respond);
+      const res = await handleMarket(request, env, respond, (work) => ctx && ctx.waitUntil && ctx.waitUntil(work));
       return res || respond({ error: 'not found' }, 404);
     }
 

@@ -80,6 +80,18 @@
     else realClick.call(this);
   };
 
+  /* ---------------- notifications ---------------- */
+
+  // The site shows its switch for these only when this is here (market.js).
+  // Both answer { state: 'granted' | 'denied' | 'prompt', token }, the token
+  // only when granted. Android has none yet.
+  if (window.Capacitor.getPlatform() === 'ios') {
+    window.AppNotices = {
+      state: function () { return phone('notices', { ask: false }); },
+      ask: function () { return phone('notices', { ask: true }); },
+    };
+  }
+
   /* ---------------- the strips behind the clock and the buttons ---------------- */
 
   var root, dark = null;

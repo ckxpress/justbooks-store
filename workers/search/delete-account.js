@@ -95,7 +95,7 @@ export async function deleteAccount(ctx, expireUnpaid) {
     run('DELETE FROM copies WHERE uid = ?1 AND id NOT IN (SELECT copy_id FROM requests WHERE seller_uid = ?1)', uid),
     run("UPDATE copies SET status = 'gone', note = '', district = NULL, updated_at = ?2 WHERE uid = ?1", uid, at),
     run("UPDATE messages SET body = '（訊息已刪除）' WHERE sender_uid = ?", uid),
-    ...['shelves', 'private_shelves', 'wants', 'payout_accounts', 'sf_points', 'avatars', 'photo_reads', 'outside_lookups', 'blocks', 'accepted_terms']
+    ...['shelves', 'private_shelves', 'wants', 'payout_accounts', 'sf_points', 'avatars', 'photo_reads', 'outside_lookups', 'blocks', 'accepted_terms', 'devices']
       .map((table) => run('DELETE FROM ' + table + ' WHERE uid = ?', uid)),
     run('DELETE FROM blocks WHERE blocked_uid = ?', uid),
     // A report stays on the admins' list, without what they wrote in it.

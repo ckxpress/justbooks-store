@@ -26,6 +26,7 @@ import UserUrl from '../../site/user-url.js';
 import { recognize, PHOTO_CHARS } from './recognize.js';
 import { lookup } from './lookup.js';
 import { deleteAccount } from './delete-account.js';
+import { addDevice, dropDevice, tell } from './push.js';
 import { offensive, offensiveUsername } from './words.js';
 import {
   TERMS, termsAccepted, mustAcceptTerms, acceptTerms, blockedList, blockedBetween, setBlock,
@@ -70,15 +71,16 @@ export function newId() {
 /**
  * Returns a Response for /api/* routes this module owns, or null to let the
  * caller answer 404. `respond(body, status)` is index.js's json(), so CORS
- * headers are applied in one place.
+ * headers are applied in one place. `later(promise)` keeps the Worker running
+ * for work the answer does not wait for.
  */
-export async function handleMarket(request, env, respond) {
+export async function handleMarket(request, env, respond, later) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '');
   const method = request.method;
   const seg = path.split('/').slice(2); // after '/api'
 
-  const ctx = { env, url, request, user: null };
+  const ctx = { env, url, request, later, user: null };
   try {
     // Public reads: no sign-in needed to see who has a book.
     if (method === 'GET' && path === '/api/copies') return respond(await listCopies(ctx), 200, noStore);
@@ -114,6 +116,8 @@ export async function handleMarket(request, env, respond) {
     else if (seg[0] === 'copies' && seg[1] && method === 'PATCH') out = await patchCopy(ctx, seg[1], await body(request));
     else if (seg[0] === 'copies' && seg[1] && method === 'DELETE') out = await patchCopy(ctx, seg[1], { status: 'gone' });
     else if (path === '/api/me/copies' && method === 'GET') out = await myCopies(ctx);
+    else if (path === '/api/me/devices' && method === 'POST') out = await addDevice(ctx, await body(request));
+    else if (path === '/api/me/devices' && method === 'DELETE') out = await dropDevice(ctx, await body(request));
     else if (path === '/api/me/invites' && method === 'GET') out = await myInvites(ctx);
     else if (path === '/api/me/invites' && method === 'POST') out = await addInvite(ctx);
     else if (seg[0] === 'me' && seg[1] === 'invites' && seg[2] && method === 'DELETE') out = await dropInvite(ctx, decodeURIComponent(seg[2]));
@@ -903,6 +907,7 @@ async function copyGone(ctx, c) {
   const sent = await env.DB.prepare("SELECT id FROM requests WHERE copy_id = ? AND status IN ('posted', 'received')")
     .bind(c.id).first();
   if (sent) throw new HttpError(409, 'this copy has already been sent');
+  const orders = await env.DB.prepare("SELECT id, buyer_uid FROM requests WHERE copy_id = ? AND status = 'accepted'").bind(c.id).all();
   const at = nowIso();
   // Order matters: the payments look for the order while it is still open.
   await write(ctx, 'copy.gone', 'copy:' + c.id, { status: c.status }, { status: 'gone' }, [
@@ -914,6 +919,7 @@ async function copyGone(ctx, c) {
     env.DB.prepare("UPDATE requests SET status = 'declined', updated_at = ? WHERE copy_id = ? AND status = 'asked'").bind(at, c.id),
     env.DB.prepare("UPDATE copies SET status = 'gone', updated_at = ? WHERE id = ? AND status IN ('available', 'reserved')").bind(at, c.id),
   ]);
+  for (const r of orders.results || []) tell(ctx, r.buyer_uid, 'cancelled', r.id);
 }
 
 /** An order for a priced copy that is not paid within this long lapses. */
@@ -1167,6 +1173,8 @@ async function addRequest(ctx, input) {
   await write(ctx, 'request.add', 'request:' + id, null, { copy_id: copy.id }, statements);
   const made = await env.DB.prepare('SELECT id FROM requests WHERE id = ?').bind(id).first();
   if (!made) throw new HttpError(409, 'someone has just bought this copy');
+  // An order to be paid for here is news to the seller once it is paid.
+  if (!(paymentsEnabled(env) && copy.price > 0)) tell(ctx, copy.uid, 'order', id);
   return { request: { id, copy_id: copy.id, book_id: copy.book_id, status: 'accepted', created_at: at }, existing: false };
 }
 
@@ -1245,6 +1253,13 @@ async function moveRequest(ctx, id, action) {
   if (action === 'received' && payment && payment.status === 'paid' && payoutsEnabled(env)) {
     await autoPayout(env, payment.id);
   }
+  if (action === 'posted') tell(ctx, r.buyer_uid, 'posted', id);
+  else if (action === 'received') tell(ctx, r.seller_uid, 'received', id);
+  else if (action === 'cancel' && r.status === 'accepted') {
+    // The seller never heard of an order that was not paid.
+    if (role === 'seller') tell(ctx, r.buyer_uid, 'cancelled', id);
+    else if ((payment && payment.status === 'paid') || !(await needsPayment(env, r))) tell(ctx, r.seller_uid, 'cancelled', id);
+  }
   return getRequest(ctx, id);
 }
 
@@ -1321,6 +1336,7 @@ async function addMessage(ctx, id, input) {
       .bind(mid, id, ctx.user.uid, text, at),
     ctx.env.DB.prepare('UPDATE requests SET updated_at = ? WHERE id = ?').bind(at, id),
   ]);
+  tell(ctx, r.buyer_uid === ctx.user.uid ? r.seller_uid : r.buyer_uid, 'message', id);
   return { message: { id: mid, sender_uid: ctx.user.uid, body: text, created_at: at } };
 }
 
@@ -1392,7 +1408,7 @@ async function startPayment(ctx, id) {
   await env.DB.prepare("UPDATE requests SET updated_at = ? WHERE id = ? AND status = 'accepted'").bind(nowIso(), id).run();
   const qr = await fpsQr(env, p.intent_id, newId());
   if (qr.status === 'SUCCEEDED') {
-    await markPaid(env, p, nowIso());
+    await markPaid(ctx, p, nowIso());
   }
   return { payment: publicPayment(p, 'buyer'), qrcode: qr.qrcode, expires_in: 600 };
 }
@@ -1410,7 +1426,7 @@ async function paymentStatus(ctx, id) {
   if (p.status === 'pending' && p.intent_id && paymentsEnabled(env)) {
     const intent = await getIntent(env, p.intent_id);
     if (intent.status === 'SUCCEEDED' && sameAmount(intent, p)) {
-      await markPaid(env, p, nowIso());
+      await markPaid(ctx, p, nowIso());
     }
   }
   return { payment: publicPayment(p, role) };
@@ -1420,10 +1436,11 @@ function sameAmount(intent, p) {
   return Math.abs(Number(intent.amount) - p.amount) < 0.005 && String(intent.currency || 'HKD').toUpperCase() === 'HKD';
 }
 
-async function markPaid(env, p, at) {
+async function markPaid(ctx, p, at) {
+  const { env } = ctx;
   // A QR scanned after the request was cancelled still takes the money:
   // then it is owed straight back.
-  const r = await env.DB.prepare('SELECT status FROM requests WHERE id = ?').bind(p.request_id).first();
+  const r = await env.DB.prepare('SELECT status, seller_uid FROM requests WHERE id = ?').bind(p.request_id).first();
   const to = r && ['cancelled', 'declined'].includes(r.status) ? 'refund_due' : 'paid';
   p.status = to;
   await env.DB.batch([
@@ -1433,6 +1450,7 @@ async function markPaid(env, p, at) {
     env.DB.prepare('INSERT INTO revisions (uid, action, target, before, after, at) VALUES (?, ?, ?, ?, ?, ?)')
       .bind('airwallex', 'payment.paid', 'request:' + p.request_id, '{"status":"pending"}', JSON.stringify({ status: to }), at),
   ]);
+  if (to === 'paid' && r) tell(ctx, r.seller_uid, 'order', p.request_id);
 }
 
 /** Airwallex tells us a payment went through. Signed; answered 200 even for
@@ -1448,7 +1466,7 @@ async function webhook(ctx) {
   const p = await env.DB.prepare('SELECT * FROM payments WHERE intent_id = ? OR id = ?')
     .bind(String(intent.id || ''), String(intent.merchant_order_id || '')).first();
   if (!p) return { ok: true, unknown: true };
-  if (p.status === 'pending' && sameAmount(intent, p)) await markPaid(env, p, nowIso());
+  if (p.status === 'pending' && sameAmount(intent, p)) await markPaid(ctx, p, nowIso());
   return { ok: true };
 }
 

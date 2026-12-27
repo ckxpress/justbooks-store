@@ -1,12 +1,13 @@
 import Capacitor
 import Photos
 import UIKit
+import UserNotifications
 import Vision
 import WebKit
 
 /// What the site cannot do for itself inside a web view. Called from www/app.js.
 @objc(Phone)
-class Phone: CAPPlugin, CAPBridgedPlugin {
+class Phone: CAPPlugin, CAPBridgedPlugin, NotificationHandlerProtocol {
     let identifier = "Phone"
     let jsName = "Phone"
     let pluginMethods: [CAPPluginMethod] = [
@@ -14,6 +15,7 @@ class Phone: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "bars", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "barcodes", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "save", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "notices", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "retry", returnType: CAPPluginReturnPromise)
     ]
 
@@ -38,6 +40,71 @@ class Phone: CAPPlugin, CAPBridgedPlugin {
         for name in [Notification.Name.capacitorOpenURL, .capacitorOpenUniversalLink] {
             NotificationCenter.default.addObserver(self, selector: #selector(open(_:)), name: name, object: nil)
         }
+        for name in [Notification.Name.capacitorDidRegisterForRemoteNotifications, .capacitorDidFailToRegisterForRemoteNotifications] {
+            NotificationCenter.default.addObserver(self, selector: #selector(registered(_:)), name: name, object: nil)
+        }
+        bridge?.notificationRouter.pushNotificationHandler = self
+    }
+
+    // MARK: Notifications, sent by workers/search/push.js
+
+    /// Calls waiting for Apple's token for this phone. Used on the main thread only.
+    private var waiting: [CAPPluginCall] = []
+
+    /// Whether notifications are allowed and, if so, this phone's token.
+    /// Asks the reader only when told to, which iOS lets an app do once.
+    @objc func notices(_ call: CAPPluginCall) {
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            switch settings.authorizationStatus {
+            case .notDetermined:
+                guard call.getBool("ask", false) else {
+                    call.resolve(["state": "prompt"])
+                    return
+                }
+                center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+                    if granted { self.register(call) } else { call.resolve(["state": "denied"]) }
+                }
+            case .denied:
+                call.resolve(["state": "denied"])
+            default:
+                self.register(call)
+            }
+        }
+    }
+
+    private func register(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.waiting.append(call)
+            UIApplication.shared.registerForRemoteNotifications()
+        }
+    }
+
+    @objc private func registered(_ note: Notification) {
+        DispatchQueue.main.async {
+            for call in self.waiting {
+                if let token = note.object as? Data {
+                    call.resolve(["state": "granted", "token": token.map { String(format: "%02x", $0) }.joined()])
+                } else {
+                    call.reject((note.object as? Error)?.localizedDescription ?? "Apple gave no token")
+                }
+            }
+            self.waiting = []
+        }
+    }
+
+    func willPresent(notification: UNNotification) -> UNNotificationPresentationOptions { [.banner, .list, .sound] }
+
+    func didReceive(response: UNNotificationResponse) {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let path = response.notification.request.content.userInfo["path"] as? String else { return }
+        DispatchQueue.main.async { self.show(path) }
+    }
+
+    /// Opens a page of the site, given as what follows its address.
+    func show(_ path: String) {
+        guard path.hasPrefix("/"), !path.hasPrefix("//"), let page = URL(string: Phone.site + path), Phone.isSite(page) else { return }
+        webView?.load(URLRequest(url: page))
     }
 
     /// A link to the site, or one of the app's own (appLink in site/market.js),
