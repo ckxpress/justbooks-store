@@ -88,8 +88,11 @@ on:
       - 'tools/authors/**'
       - '.github/workflows/worker.yml'
 
+# One deploy at a time. Only one run can wait in a group, and a newer one
+# cancels it, so a pull request's tests must not share the deploys' group: on
+# 27 Dec 2026 they cancelled the deploy of a merge.
 concurrency:
-  group: api-worker
+  group: api-worker-${{ github.event_name == 'pull_request' && github.ref || 'live' }}
   cancel-in-progress: false
 
 jobs:
