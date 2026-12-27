@@ -333,6 +333,8 @@ CREATE TABLE IF NOT EXISTS publisher_claims (
   decided_by TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_publisher_claims_live ON publisher_claims(uid, publisher) WHERE status IN ('open', 'approved');
+-- One admin for each publisher.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_publisher_claims_admin ON publisher_claims(publisher) WHERE status = 'approved';
 CREATE INDEX IF NOT EXISTS idx_publisher_claims_publisher ON publisher_claims(publisher, status);
 CREATE INDEX IF NOT EXISTS idx_publisher_claims_status ON publisher_claims(status, created_at);
 

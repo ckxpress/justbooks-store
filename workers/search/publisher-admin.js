@@ -3,8 +3,8 @@
  * shop's admins approves it, and from then on the member can set the name, logo
  * and description the page shows. Nobody gets any rights before that approval.
  *
- * The shop's admins can edit every page, and end anyone's role. A publisher can
- * have several admins. See docs/publisher-pages.md.
+ * A publisher has one admin at most. Besides them, the shop's admins can edit
+ * every page, and end anyone's role. See docs/publisher-pages.md.
  */
 import ScopePath from '../../site/scope-path.js';
 import { publisherNamed } from './publisher.js';
@@ -44,9 +44,16 @@ function claimOf(ctx, { names }) {
   ).bind(ctx.user.uid, ...names).first();
 }
 
+/** Whose page it is, or null. Two publishers with an admin each can turn out to
+ * be one (tools/d1/publishers.js): then the first approved is the one. */
+function adminOf(env, { names }) {
+  return env.DB.prepare("SELECT id, uid FROM publisher_claims WHERE status = 'approved' AND publisher IN (" + holes(names) +
+    ') ORDER BY decided_at, id LIMIT 1').bind(...names).first();
+}
+
 /** What the page's buttons need to know. */
 async function answer(ctx, found) {
-  const claim = await claimOf(ctx, found);
+  const [claim, admin] = await Promise.all([claimOf(ctx, found), adminOf(ctx.env, found)]);
   return {
     publisher: found.main,
     name: found.name,
@@ -55,7 +62,8 @@ async function answer(ctx, found) {
     logo: found.page.logo,
     href: ScopePath.scopeHref('publisher', found.name),
     claim: claim ? claim.status : '',
-    can_edit: ctx.user.role === 'admin' || (!!claim && claim.status === 'approved'),
+    claimed: !!admin,
+    can_edit: ctx.user.role === 'admin' || (!!admin && admin.uid === ctx.user.uid),
   };
 }
 
@@ -86,6 +94,7 @@ export async function addClaim(ctx, write, id, input) {
   if (!note) throw new ClaimError(400, 'say who you are at the publisher');
   if (note.length > NOTE_MAX) throw new ClaimError(400, 'note is too long');
   if (await claimOf(ctx, found)) return answer(ctx, found);
+  if (await adminOf(env, found)) throw new ClaimError(409, 'this publisher already has an admin');
   const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM publisher_claims WHERE uid = ? AND status = 'open'").bind(user.uid).first('n');
   if (open >= OPEN_CLAIMS) throw new ClaimError(429, 'too many claims waiting');
   // OR IGNORE: the button pressed twice.
@@ -206,6 +215,7 @@ export async function listClaims(ctx) {
 
 const DECISIONS = { approved: 'open', refused: 'open', ended: 'approved' };
 
+/** Approving one refuses the others waiting for that publisher. */
 export async function decideClaim(ctx, write, id, input) {
   const { env, user } = ctx;
   const to = String(input.status || '');
@@ -213,9 +223,23 @@ export async function decideClaim(ctx, write, id, input) {
   const claim = await env.DB.prepare('SELECT publisher, status FROM publisher_claims WHERE id = ?').bind(id).first();
   if (!claim) throw new ClaimError(404, 'no such claim');
   if (claim.status !== DECISIONS[to]) throw new ClaimError(409, 'this claim was already dealt with');
-  await write(ctx, 'publisher.' + to, 'publisher:' + claim.publisher, null, { claim: id }, [
+  const at = now();
+  const statements = [
     env.DB.prepare('UPDATE publisher_claims SET status = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = ?')
-      .bind(to, now(), user.uid, id, claim.status),
-  ]);
+      .bind(to, at, user.uid, id, claim.status),
+  ];
+  if (to === 'approved') {
+    const found = await find(ctx, claim.publisher);
+    if (await adminOf(env, found)) throw new ClaimError(409, 'this publisher already has an admin');
+    statements.push(env.DB.prepare("UPDATE publisher_claims SET status = 'refused', decided_at = ?, decided_by = ? WHERE status = 'open' AND id <> ?" +
+      ' AND publisher IN (' + holes(found.names) + ')').bind(at, user.uid, id, ...found.names));
+  }
+  try {
+    await write(ctx, 'publisher.' + to, 'publisher:' + claim.publisher, null, { claim: id }, statements);
+  } catch (err) {
+    // Another approval landed between the check and here.
+    if (!/UNIQUE/i.test(String(err && err.message))) throw err;
+    throw new ClaimError(409, 'this publisher already has an admin');
+  }
   return listClaims(ctx);
 }

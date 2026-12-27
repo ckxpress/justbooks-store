@@ -1382,12 +1382,20 @@ env.OPEN_SIGNUP = '';
   check('members cannot see or decide claims', (await call('GET', '/api/admin/claims', P)).status === 403 &&
     (await call('POST', '/api/admin/claims/' + db.prepare('SELECT id FROM publisher_claims').get().id, P, { status: 'approved' })).status === 403);
 
+  await call('POST', '/api/publisher/claim', Q, { publisher: '山火出版社', note: '我也是' });
   r = await call('GET', '/api/admin/claims', K);
   const claim = r.json.claims[0];
   check('an admin sees who asks', claim.email === 'p@shanfo.example' && claim.note === '我是編輯' && claim.page.name === '山火出版社' &&
-    (await call('GET', '/api/me', K)).json.user.claims === 1 && (await call('GET', '/api/me', P)).json.user.claims === undefined, r);
+    (await call('GET', '/api/me', K)).json.user.claims === 2 && (await call('GET', '/api/me', P)).json.user.claims === undefined, r);
   r = await call('POST', '/api/admin/claims/' + claim.id, K, { status: 'approved' });
   check('and approves', r.status === 200 && r.json.claims[0].status === 'approved' && (await call('GET', q('山火出版社'), P)).json.can_edit === true, r);
+  check('which refuses the others waiting', r.json.claims.length === 1 && (await call('GET', q('山火出版'), Q)).json.claim === '' &&
+    (await call('GET', q('山火出版'), Q)).json.claimed === true && (await call('GET', q('山火出版'), Q)).json.can_edit === false);
+  r = await call('POST', '/api/publisher/claim', Q, { publisher: '山火出版', note: '再試' });
+  check('and there is no second admin', r.status === 409 && /already has an admin/.test(r.json.error), r);
+  db.exec("INSERT INTO publisher_claims (id, uid, publisher, note, created_at) VALUES ('late', 'pub-q', '山火出版', '遲來', '2026')");
+  check('even for a claim that slipped in', (await call('POST', '/api/admin/claims/late', K, { status: 'approved' })).status === 409);
+  db.exec("DELETE FROM publisher_claims WHERE id = 'late'");
   check('once', (await call('POST', '/api/admin/claims/' + claim.id, K, { status: 'refused' })).status === 409);
   check('it covers no other publisher', (await call('PATCH', '/api/publisher', P, { publisher: '別家出版社', description: '哈' })).status === 403);
 
@@ -1430,7 +1438,7 @@ env.OPEN_SIGNUP = '';
   check('it is listed on their account', r.json.publishers.length === 1 && r.json.publishers[0].status === 'approved', r);
   await call('POST', '/api/admin/claims/' + claim.id, K, { status: 'ended' });
   check('a role that is ended is gone, and what they wrote stays', (await edit(P, { name: '山火' })).status === 403 && (await page('山火出版社')).html.includes('文學'));
-  await call('POST', '/api/publisher/claim', P, { publisher: '山火出版社', note: '再申請' });
+  check('then it can be claimed again', (await call('POST', '/api/publisher/claim', P, { publisher: '山火出版社', note: '再申請' })).json.claim === 'open');
   r = await call('DELETE', '/api/publisher/claim', P, { publisher: '山火出版社' });
   check('a claim can be taken back', r.json.claim === '' && (await call('GET', '/api/me/publishers', P)).json.publishers.length === 0, r);
   env.OPEN_SIGNUP = '';

@@ -536,6 +536,7 @@
     else if (/could not delete the sign-in|deleting accounts is not set up/.test(msg)) msg = '暫時未能刪除帳戶，請稍後再試。你的資料沒有改變。';
     else if (/another publisher has that name/.test(msg)) msg = '這個名稱已屬於另一家出版社。如果兩者其實是同一家，請寫信到 justbooks.852@gmail.com。';
     else if (/that is not a name/.test(msg)) msg = '請填寫出版社的名稱。';
+    else if (/already has an admin/.test(msg)) msg = '這家出版社已有管理員，每家只限一位。';
     else if (/not an admin of this publisher/.test(msg)) msg = '你不是這家出版社的管理員。';
     else if (/no such publisher/.test(msg)) msg = '找不到這家出版社。';
     else if (/too many claims waiting/.test(msg)) msg = '你有太多申請等待批核，請稍後再試。';
@@ -1262,11 +1263,12 @@
     if (!host || !ENABLED) return;
     var name = host.dataset.publisher;
     function ask() {
-      host.innerHTML = '<p class="mk-quiet">' + (host.hasAttribute('data-claimed') ? '此頁由出版社管理。' : '') +
-        '<button class="linkish" type="button">你代表這家出版社？申請管理此頁</button></p>';
+      if (host.hasAttribute('data-claimed')) { host.innerHTML = '<p class="mk-quiet">此頁由出版社管理。</p>'; return; }
+      host.innerHTML = '<p class="mk-quiet"><button class="linkish" type="button">你代表這家出版社？申請管理此頁</button></p>';
       host.querySelector('button').addEventListener('click', function () { claimPublisher(name, draw); });
     }
     function draw(p) {
+      host.toggleAttribute('data-claimed', p.claimed); // since the page was drawn
       if (p.can_edit) {
         host.innerHTML = '<p><button class="btn" type="button">編輯出版社資料</button></p>';
         host.querySelector('button').addEventListener('click', function () { editPublisher(host, p, draw); });
@@ -1372,7 +1374,7 @@
     }
     function row(c) {
       var open = c.status === 'open';
-      return '<li data-claim="' + esc(c.id) + '"><strong>' + publisherLink(c.page) + '</strong>' +
+      return '<li data-claim="' + esc(c.id) + '" data-page="' + esc(c.page.name) + '"><strong>' + publisherLink(c.page) + '</strong>' +
         (c.page.total ? ' <span class="mk-faint">' + Number(c.page.total).toLocaleString('en-US') + ' 筆書目</span>' : '') +
         '<div>' + userLink({ uid: c.uid, username: c.username, name: c.by_name }) + ' · ' + esc(c.email) +
         (c.by_status === 'suspended' ? '（已停用）' : '') + ' <span class="mk-faint">' + esc(when(c.created_at)) + '</span></div>' +
@@ -1388,7 +1390,8 @@
       b.addEventListener('click', function () {
         var to = b.dataset.to;
         var li = b.closest('[data-claim]');
-        if (!confirm({ approved: '批准後，這位書友可以更改此頁的名稱、標誌和簡介。確定？', refused: '拒絕這項申請？', ended: '取消這位書友的管理權？頁面內容會保留。' }[to])) return;
+        if (!confirm({ approved: '批准後，這位書友會成為這家出版社唯一的管理員，可以更改此頁的名稱、標誌和簡介。' +
+          (waiting.filter(function (c) { return c.page.name === li.dataset.page; }).length > 1 ? '其他人對這家出版社的申請會同時被拒絕。' : '') + '確定？', refused: '拒絕這項申請？', ended: '取消這位書友的管理權？頁面內容會保留。' }[to])) return;
         b.disabled = true;
         call('POST', '/api/admin/claims/' + encodeURIComponent(li.dataset.claim), { status: to })
           .then(function (d) { renderClaims(host, d); }, function (err) { b.disabled = false; handle(err, li); });

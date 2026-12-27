@@ -25,9 +25,11 @@ not taken apart: each has its own page.
 A signed-in member can ask to run a publisher's page, with the link under its
 name. The shop's admins see each claim, with the member's sign-in email and what
 they wrote about themselves, under 我的帳戶 → 管理：出版社申請, and approve or
-refuse it there. **Nobody can change a page before that.** A publisher can have
-several admins, the shop's admins can edit every page, and they can end a role
-again; what was set then stays until someone edits it.
+refuse it there. **Nobody can change a page before that.** A publisher has
+**one admin at most**: once a claim is approved, the others waiting for that
+publisher are refused, and nobody can claim it until the admin gives up the role
+or the shop ends it. What was set then stays until someone edits it. The shop's
+admins can edit every page.
 
 A publisher's admin sets:
 
