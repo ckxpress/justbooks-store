@@ -1839,6 +1839,7 @@
 
   window.Market = {
     recognize: recognize,
+    sheet: sheet,
     lookup: lookup,
     addBook: addBook,
     addForm: addForm,

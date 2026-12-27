@@ -3871,7 +3871,7 @@
 
   /* Said wherever a photo may be waiting on the AI, since tapping the camera
      icon goes straight to the camera with no page in between. */
-  var PHOTO_PRIVACY = '條碼在你的裝置上讀取。讀不到條碼時，照片會送到義守書店的伺服器，由 AI 辨認文字，不會保存。';
+  var PHOTO_PRIVACY = '條碼在你的裝置上讀取。讀不到條碼時，你同意後，照片才會送到義守書店的伺服器，由 AI 辨認文字，不會保存。';
 
   /** Only for those who come by the address: links to it open the camera. */
   function scanIntroHtml() {
@@ -4677,6 +4677,33 @@
       scan.signIn = true;
       return showLost('照片裡找不到條碼。把條碼拍得大一點、清楚一點，或者登入後再拍，由 AI 辨認書脊和封面。');
     }
+    if (!photoAllowed()) {
+      return Market.sheet('<h3>用 AI 辨認照片？</h3>' +
+        '<p>這張照片找不到條碼。你同意的話，照片會送到義守書店的伺服器，由 Cloudflare 的 AI 辨認書上的文字。我們不會保存照片。</p>' +
+        '<p>同意後，這部裝置不會再問。詳情請看<a href="/privacy" target="_blank">私隱政策</a>。</p>' +
+        '<menu><button value="cancel" class="btn ghost">不同意</button>' +
+        '<button value="ok" class="btn primary">同意</button></menu>').then(function (answer) {
+        if (answer) allowPhoto();
+        if (!current()) return;
+        return answer ? sendPhoto(current) : showLost('照片沒有送出。拍下封底的條碼，不用 AI 也找得到。');
+      });
+    }
+    return sendPhoto(current);
+  }
+
+  /* Asked before the first photo leaves the device: the App Store wants a yes
+     before anything personal goes to an AI, and a photo may show more than
+     books. Remembered here in case the browser keeps no storage. */
+  var photoYes = false;
+  function photoAllowed() {
+    try { return photoYes || localStorage.getItem('photo.ai') === '1'; } catch (e) { return photoYes; }
+  }
+  function allowPhoto() {
+    photoYes = true;
+    try { localStorage.setItem('photo.ai', '1'); } catch (e) { /* asked again next time */ }
+  }
+
+  function sendPhoto(current) {
     scan.busy = '正在辨認照片，整排書約需半分鐘…';
     redrawScan();
     return askModel().then(function (answer) {
