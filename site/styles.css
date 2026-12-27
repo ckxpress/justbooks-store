@@ -2349,6 +2349,10 @@ a.scan-cand {
   gap: 8px;
   margin: 12px 0;
 }
+.mk-delete {
+  color: var(--danger);
+  border-color: currentColor;
+}
 .mk-list {
   list-style: none;
   padding: 0;

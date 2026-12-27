@@ -60,6 +60,7 @@
 
   function userLink(u) {
     if (!u) return '';
+    if (u.deleted) return esc(u.name); // no page to go to
     return '<a href="' + esc(UserUrl.href(u)) + '">' + esc(u.name || '書友') + '</a>';
   }
 
@@ -349,6 +350,9 @@
     else if (/username was already changed/.test(msg)) msg = '你已更改過一次用戶名，無法再次更改。';
     else if (/invalid username/.test(msg)) msg = USERNAME_RULE;
     else if (/picture is too large|request too large/.test(msg)) msg = '圖片太大，請換另一張。';
+    else if (/finish your open orders/.test(msg)) msg = '你還有未完成的交易或款項，請先在「交易」處理好，再刪除帳戶。';
+    else if (/admin account cannot be deleted/.test(msg)) msg = '管理員帳戶不能在這裏刪除。';
+    else if (/could not delete the sign-in|deleting accounts is not set up/.test(msg)) msg = '暫時未能刪除帳戶，請稍後再試。你的資料沒有改變。';
     else if (/daily limit/.test(msg)) msg = '今天的操作次數已達上限，請明天再試。';
     else if (/suspended/.test(msg)) msg = '此帳戶已被暫停。';
     if (host) {
@@ -667,6 +671,7 @@
           '<h2 class="section-title">想要的書（' + wants.length + '）</h2>' +
           (wants.length ? '<ul class="mk-list">' + wants.map(wantRow).join('') + '</ul>'
             : '<p class="mk-faint">在書的頁面按「想要這本」，有人放售時這裏會顯示。</p>') +
+          '<h2 class="section-title">刪除帳戶</h2><div id="mk-delete"></div>' +
           (u.role === 'admin' && payOn ? '<h2 class="section-title">管理：待轉賬／退款</h2><div id="mk-payouts"><p class="mk-faint">載入中…</p></div>' : '') +
           (u.role === 'admin' ? '<h2 class="section-title">管理：最近新增</h2><div id="mk-admin"><p class="mk-faint">載入中…</p></div>' : '');
 
@@ -750,8 +755,50 @@
         if (u.role === 'admin') renderAdmin(box.querySelector('#mk-admin'));
         if (u.role === 'admin' && payOn) renderPayouts(box.querySelector('#mk-payouts'));
         renderInvites(box.querySelector('#mk-invites'));
+        renderDelete(box.querySelector('#mk-delete'));
       })
       .catch(function (err) { handle(err, box); });
+  }
+
+  /* What it says is what workers/search/delete-account.js does, and what
+     delete-account.html and privacy.html tell everyone else. */
+  function renderDelete(host) {
+    host.innerHTML = '<p class="mk-faint">永久刪除你的帳戶和個人資料。</p>' +
+      '<button class="btn" type="button">刪除帳戶…</button>';
+    host.querySelector('button').addEventListener('click', function () {
+      host.innerHTML = '<div class="mk-form mk-elsewhere"><p><strong>確定刪除帳戶？刪除後無法復原。</strong></p>' +
+        '<p>會刪除：電郵、名稱、頭像、簡介、手機號碼、自提點、收款資料、書架、想要的書、放售的書，以及你寫的訊息。</p>' +
+        '<p>會保留：已完成的訂單和付款紀錄，以及你新增到目錄的書，但不再顯示你的名稱。你的用戶名不會再給其他人使用。</p>' +
+        '<p>想保留書單，請先按上面的「匯出書架」。日後想再加入，需要新的邀請。</p>' +
+        '<div class="mk-actions"><button class="btn mk-delete" type="button">永久刪除</button>' +
+        '<button class="btn ghost" type="button">取消</button></div><p class="mk-status" role="status"></p></div>';
+      var form = host.firstChild;
+      var go = form.querySelector('.mk-delete');
+      var stop = form.querySelector('.ghost');
+      var status = form.querySelector('[role=status]');
+      stop.addEventListener('click', function () { renderDelete(host); });
+      stop.focus();
+      go.addEventListener('click', function () {
+        go.disabled = stop.disabled = true;
+        status.textContent = '刪除中…';
+        call('DELETE', '/api/me').then(function () {
+          localStorage.removeItem(PENDING);
+          alert('你的帳戶已刪除。');
+          signOut();
+        }, function (err) {
+          go.disabled = stop.disabled = false;
+          status.textContent = '';
+          if (!/sign in again to delete/.test(err.message || '')) { handle(err, form); return; }
+          // Firebase only deletes a sign-in made recently.
+          status.innerHTML = '為保障你的帳戶，請先重新登入，再回到這裏刪除。<button class="linkish" type="button">登出並重新登入</button>';
+          status.querySelector('button').addEventListener('click', function () {
+            saveSession(null);
+            me = null;
+            location.hash = '#/signin';
+          });
+        });
+      });
+    });
   }
 
   /* ------------------------------------------------- username and picture */

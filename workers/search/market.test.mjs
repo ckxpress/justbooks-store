@@ -1065,6 +1065,120 @@ env.OPEN_SIGNUP = '';
   env.OPEN_SIGNUP = '';
 }
 
+/* ------------------------------------------------ deleting an account */
+{
+  const sql = fs.readFileSync(path.join(root, 'tools', 'd1', 'marketplace.sql'), 'utf8');
+  env.OPEN_SIGNUP = '1';
+  const V = await token('leaver-v', 'vera@example.com');
+  const W = await token('stayer-w', 'w@example.com');
+  const status = (id) => db.prepare('SELECT status FROM copies WHERE id = ?').get(id)?.status;
+  const profile = { phone: '93456780', sf_point: SF[0].code };
+  await call('PATCH', '/api/me', V, { ...profile, name: '維拉書友', bio: '維拉的簡介', payout_fps: '93456780', payout_name: 'VERA WONG' });
+  await call('PATCH', '/api/me', W, { ...profile, phone: '92345678' });
+  const username = (await call('GET', '/api/me', V)).json.user.username;
+  await call('PUT', '/api/me/avatar', V, { image: '/9j/' + 'A'.repeat(200) });
+  await call('PUT', '/api/me/shelf/' + encodeURIComponent('hkpl-2025:1'), V, {});
+  await call('POST', '/api/wants', V, { book_id: 'hkpl-2025:1' });
+  const spare = (await call('POST', '/api/me/invites', V)).json.invites[0].code;
+  const added = (await call('POST', '/api/books', V, { title: '維拉加的書', authors: '某人' })).json.book.id;
+  const list = async (tok, note) => (await call('POST', '/api/copies', tok, { book_id: 'hkpl-2025:1', price: 0, note: note || '維拉的備註' })).json.copy.id;
+  const sold = await list(V);
+  const order = (await call('POST', '/api/requests', W, { copy_id: sold, message: '你好' })).json.request.id;
+  await call('POST', '/api/requests/' + order + '/messages', V, { body: '維拉的訊息' });
+
+  let firebase = { error: { message: 'CREDENTIAL_TOO_OLD_LOGIN_AGAIN' } };
+  const asked = [];
+  const keysOnly = env.__authOpts.fetch;
+  env.__authOpts.fetch = async (url, init) => {
+    if (!String(url).startsWith('https://identitytoolkit.googleapis.com/v1/accounts:delete')) return keysOnly(url, init);
+    asked.push(JSON.parse(init.body).idToken);
+    return new Response(JSON.stringify(firebase), { status: firebase.error ? 400 : 200 });
+  };
+  const gone = (tok) => call('DELETE', '/api/me', tok);
+
+  check('deleting needs a sign-in', (await gone()).status === 401);
+  check('without the key it says so', (await gone(await token('no-key', 'nokey@example.com'))).status === 503);
+  env.FIREBASE_API_KEY = 'web-key';
+  let r = await gone(V);
+  check('not with an order open', r.status === 409 && /open orders/.test(r.json.error), r);
+  await call('POST', '/api/requests/' + order + '/posted', V);
+  check('nor with a book on its way, for either side', (await gone(V)).status === 409 && (await gone(W)).status === 409);
+  await call('POST', '/api/requests/' + order + '/received', W);
+
+  const paid = db.prepare("INSERT INTO payments (id, request_id, buyer_uid, seller_uid, amount, status, created_at, updated_at) VALUES ('pay-v', ?, 'stayer-w', 'leaver-v', 50, 'payout_due', '2026', '2026')");
+  paid.run(order);
+  check('nor while money is owed', (await gone(V)).status === 409);
+  db.exec("UPDATE payments SET status = 'pending' WHERE id = 'pay-v'");
+  check('nor while an FPS code could still be paid', (await gone(V)).status === 409);
+  db.exec("UPDATE payments SET status = 'paid_out' WHERE id = 'pay-v'");
+  check('nothing was asked of Firebase for those', asked.length === 0);
+
+  const unsold = await list(V);
+  r = await gone(V);
+  check('an old sign-in is told to sign in again, and nothing is lost', r.status === 403 && /sign in again/.test(r.json.error) &&
+    status(unsold) === 'available' && (await call('GET', '/api/me', V)).json.user.bio === '維拉的簡介', r);
+  firebase = { error: { message: 'BACKEND_ERROR' } };
+  check('a Firebase failure loses nothing', (await gone(V)).status === 502 && status(unsold) === 'available');
+
+  // Someone orders while Firebase is deleting the sign-in.
+  const other = await list(W, '另一本');
+  firebase = {};
+  const meanwhile = env.__authOpts.fetch;
+  let late;
+  env.__authOpts.fetch = async (url, init) => {
+    if (/accounts:delete/.test(url)) late = [await call('POST', '/api/requests', W, { copy_id: unsold }), await call('POST', '/api/requests', V, { copy_id: other })];
+    return meanwhile(url, init);
+  };
+  r = await gone(V);
+  env.__authOpts.fetch = meanwhile;
+  check('then it is deleted', r.status === 200 && r.json.ok === true && asked.at(-1) === V, r);
+  check('an order placed meanwhile is cancelled', late.every((x) => x.status === 200 &&
+    db.prepare('SELECT status FROM requests WHERE id = ?').get(x.json.request.id).status === 'cancelled') && status(other) === 'available', late);
+
+  // Everything typed by or about them, wherever it was.
+  const left = [];
+  for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'books_fts%' AND name NOT LIKE 'sqlite_%'").all()) {
+    const text = JSON.stringify(db.prepare('SELECT * FROM "' + name + '"').all());
+    for (const word of ['vera@example.com', '維拉書友', '維拉的簡介', '維拉的備註', '維拉的訊息', 'VERA WONG', '93456780']) if (text.includes(word)) left.push(name + ': ' + word);
+  }
+  check('nothing personal is left in any table', left.length === 0, left);
+  for (const t of ['shelves', 'wants', 'payout_accounts', 'sf_points', 'avatars', 'usernames']) {
+    check('no row of theirs in ' + t, !db.prepare('SELECT 1 FROM ' + t + ' WHERE uid = ?').get('leaver-v'));
+  }
+  check('an unused invite goes too', !db.prepare('SELECT 1 FROM invites WHERE code = ?').get(spare));
+  check('their page is gone, and the username stays taken', (await call('GET', '/api/users/' + username)).status === 404 &&
+    (await call('GET', '/api/usernames/' + username)).json.available === false);
+  r = await call('GET', '/api/book?id=' + encodeURIComponent(added));
+  check('a book they added stays, without their name', r.status === 200 && r.json.doc.title === '維拉加的書' && !r.json.doc.contributor, r);
+  r = await call('GET', '/api/requests/' + order, W);
+  check('the other side keeps the order', r.status === 200 && r.json.request.seller.deleted === true && r.json.request.seller.name === '已刪除的書友' &&
+    r.json.request.messages[0].body === '你好', r.json);
+  check('a token still running does not bring it back', (await call('GET', '/api/me', V)).status === 401);
+  r = await fetchCheck('vera@example.com');
+  check('the address is no longer a member', r.status === 403, r);
+  db.exec(sql);
+  check('and the next deploy gives them no username', !db.prepare("SELECT 1 FROM usernames WHERE uid = 'leaver-v'").get());
+
+  firebase = { error: { message: 'USER_NOT_FOUND' } };
+  check('a second try after the sign-in went still finishes', (await gone(W)).status === 200);
+  check('an admin is refused', (await gone(K)).status === 409);
+  const S = await token('bad-s', 's@example.com');
+  await call('GET', '/api/me', S);
+  db.exec("UPDATE users SET status = 'suspended' WHERE uid = 'bad-s'");
+  check('and so is a suspended member', (await gone(S)).status === 403);
+  env.__authOpts.fetch = keysOnly;
+
+  async function fetchCheck(email) {
+    env.OPEN_SIGNUP = '';
+    const res = await worker.fetch(new Request('https://api.test/api/signin-check', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.77' }, body: JSON.stringify({ email }),
+    }), env, { waitUntil: () => {} });
+    env.OPEN_SIGNUP = '1';
+    return { status: res.status, json: await res.json() };
+  }
+  env.OPEN_SIGNUP = '';
+}
+
 const revs = db.prepare('SELECT COUNT(*) AS n FROM revisions').get().n;
 check('every write left a revision', revs >= 12, revs);
 

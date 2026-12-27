@@ -1,0 +1,116 @@
+/**
+ * DELETE /api/me: a member deletes their own account, for good.
+ *
+ * What goes: the Firebase sign-in, the email, names, picture, phone, pickup
+ * point, bank details, shelf, wants, listings, the messages they wrote, and
+ * what `revisions` held of any of these. What stays: orders and payments, which
+ * both sides and the accounts need, under a uid that no longer leads to
+ * anyone; the books they added to the catalogue, without their name; and their
+ * usernames, held so that nobody can pose as them.
+ *
+ * site/privacy.html and site/delete-account.html promise exactly this, so
+ * change them together. The app stores require it to be possible in the app.
+ */
+import { bearer } from './auth.js';
+
+const FIREBASE = 'https://identitytoolkit.googleapis.com/v1/accounts:delete';
+
+/** Shown to the other side of an order in place of the name. */
+export const DELETED_NAME = '已刪除的書友';
+
+class RefusedError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** An order on its way, money owed either way, or an FPS code (good for ten
+ * minutes) that could still be paid after its order was cancelled. */
+function unfinished(env, uid) {
+  const lately = new Date(Date.now() - 15 * 60000).toISOString();
+  return env.DB.prepare(
+    'SELECT r.id FROM requests r LEFT JOIN payments p ON p.request_id = r.id' +
+    ' WHERE (r.buyer_uid = ?1 OR r.seller_uid = ?1) AND (' +
+    "r.status IN ('accepted', 'posted') OR p.status IN ('paid', 'payout_due', 'refund_due')" +
+    " OR (p.status = 'pending' AND r.updated_at > ?2)) LIMIT 1"
+  ).bind(uid, lately).first();
+}
+
+/** The sign-in itself. Firebase wants the member's own token for this, and
+ * refuses one from a sign-in it considers too long ago. */
+async function deleteSignIn(ctx) {
+  const { env } = ctx;
+  if (!env.FIREBASE_API_KEY) throw new RefusedError(503, 'deleting accounts is not set up');
+  const send = (env.__authOpts && env.__authOpts.fetch) || fetch;
+  let res;
+  let data = {};
+  try {
+    res = await send(FIREBASE + '?key=' + encodeURIComponent(env.FIREBASE_API_KEY), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ idToken: bearer(ctx.request) }),
+    });
+    data = await res.json();
+  } catch (err) {
+    if (!res || !res.ok) throw new RefusedError(502, 'could not delete the sign-in');
+  }
+  if (res.ok) return;
+  const why = String((data.error && data.error.message) || res.status);
+  // Gone already: an earlier try got this far and no further.
+  if (/USER_NOT_FOUND/.test(why)) return;
+  if (/TOO_OLD|TOKEN_EXPIRED|INVALID_ID_TOKEN/.test(why)) throw new RefusedError(403, 'sign in again to delete the account');
+  console.error('delete sign-in', why);
+  throw new RefusedError(502, 'could not delete the sign-in');
+}
+
+export async function deleteAccount(ctx, expireUnpaid) {
+  const { env, user } = ctx;
+  const uid = user.uid;
+  if (user.role === 'admin') throw new RefusedError(409, 'an admin account cannot be deleted here');
+  // Someone suspended for cheating should not be able to clear the evidence.
+  if (user.status !== 'active') throw new RefusedError(403, 'this account is suspended');
+
+  // Unpaid orders past their time only lapse when someone looks at the book.
+  const waiting = await env.DB.prepare(
+    "SELECT DISTINCT book_id FROM requests WHERE (buyer_uid = ?1 OR seller_uid = ?1) AND status = 'accepted' LIMIT 50"
+  ).bind(uid).all();
+  for (const r of waiting.results || []) await expireUnpaid(env, r.book_id);
+  if (await unfinished(env, uid)) throw new RefusedError(409, 'finish your open orders first');
+
+  // First, as it is the step that can be refused. If the next one fails, the
+  // same token still works here for up to an hour, to try again.
+  await deleteSignIn(ctx);
+
+  const at = new Date().toISOString();
+  const run = (sql, ...values) => env.DB.prepare(sql).bind(...values);
+  await env.DB.batch([
+    // An order placed since the check above, with no time to be paid for.
+    run("UPDATE copies SET status = 'available', updated_at = ?2 WHERE status = 'reserved' AND id IN" +
+      " (SELECT copy_id FROM requests WHERE buyer_uid = ?1 AND status = 'accepted')", uid, at),
+    run("UPDATE requests SET status = 'cancelled', updated_at = ?2 WHERE (buyer_uid = ?1 OR seller_uid = ?1)" +
+      " AND status IN ('asked', 'accepted')", uid, at),
+
+    // A copy someone once ordered is part of that order.
+    run('DELETE FROM copies WHERE uid = ?1 AND id NOT IN (SELECT copy_id FROM requests WHERE seller_uid = ?1)', uid),
+    run("UPDATE copies SET status = 'gone', note = '', district = NULL, updated_at = ?2 WHERE uid = ?1", uid, at),
+    run("UPDATE messages SET body = '（訊息已刪除）' WHERE sender_uid = ?", uid),
+    ...['shelves', 'private_shelves', 'wants', 'payout_accounts', 'sf_points', 'avatars', 'photo_reads', 'outside_lookups']
+      .map((table) => run('DELETE FROM ' + table + ' WHERE uid = ?', uid)),
+    run('DELETE FROM invites WHERE inviter_uid = ? AND used_by IS NULL', uid),
+    run("UPDATE usernames SET uid = 'deleted:' || username WHERE uid = ?", uid),
+    run("UPDATE community_docs SET uid = 'deleted', doc = json_remove(doc, '$.contributor') WHERE uid = ?", uid),
+
+    run("DELETE FROM revisions WHERE uid = ? AND action LIKE 'want.%'", uid),
+    run('UPDATE revisions SET before = NULL, after = NULL WHERE target = ?', 'user:' + uid),
+    run("UPDATE revisions SET before = NULL, after = NULL WHERE uid = ? AND action LIKE 'copy.%'", uid),
+    run("UPDATE revisions SET after = json_remove(after, '$.contributor') WHERE uid = ? AND action = 'book.add'", uid),
+    run("INSERT INTO revisions (uid, action, target, at) VALUES (?1, 'user.delete', 'user:' || ?1, ?2)", uid, at),
+
+    // The row stays, empty: orders point to it, and it keeps a token that has
+    // not run out yet from making the account again.
+    run("UPDATE users SET email = NULL, name = ?2, district = NULL, bio = NULL, phone = NULL, status = 'deleted'," +
+      ' updated_at = ?3 WHERE uid = ?1', uid, DELETED_NAME, at),
+  ]);
+  return { ok: true };
+}

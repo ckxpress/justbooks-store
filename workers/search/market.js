@@ -25,6 +25,7 @@ import SF from '../../site/sf-points.js';
 import UserUrl from '../../site/user-url.js';
 import { recognize, PHOTO_CHARS } from './recognize.js';
 import { lookup } from './lookup.js';
+import { deleteAccount } from './delete-account.js';
 import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError, STATEMENT_NAME } from './pay.js';
 
 /* Writes one account may make in a rolling day. Generous for a person
@@ -94,6 +95,7 @@ export async function handleMarket(request, env, respond) {
     let out;
     if (path === '/api/me' && method === 'GET') out = await getMe(ctx);
     else if (path === '/api/me' && method === 'PATCH') out = await patchMe(ctx, await body(request));
+    else if (path === '/api/me' && method === 'DELETE') out = await deleteAccount(ctx, expireUnpaid);
     else if (path === '/api/me/username' && method === 'POST') out = await changeUsername(ctx, await body(request));
     else if (path === '/api/me/avatar' && method === 'PUT') out = await putAvatar(ctx, await body(request, AVATAR_BYTES * 2));
     else if (path === '/api/me/avatar' && method === 'DELETE') out = await dropAvatar(ctx);
@@ -171,6 +173,7 @@ async function authenticate(ctx) {
   const admins = String(env.ADMIN_UIDS || '').split(',').map((s) => s.trim()).filter(Boolean);
   const role = admins.includes(claims.uid) ? 'admin' : 'user';
   let user = await env.DB.prepare('SELECT * FROM people WHERE uid = ?').bind(claims.uid).first();
+  if (user && user.status === 'deleted') throw new AuthError('this account was deleted');
   if (user && user.role !== role) {
     // ADMIN_UIDS is the source of truth for who is an admin, and the uid to
     // put in it is only known after someone's first sign-in — so the row
@@ -310,7 +313,7 @@ function publicUser(u) {
   if (!u) return null;
   return {
     uid: u.uid, username: u.username || '', name: u.name, bio: u.bio || '', since: u.created_at,
-    avatar: avatarPath(u.avatar),
+    avatar: avatarPath(u.avatar), ...(u.status === 'deleted' ? { deleted: true } : {}),
   };
 }
 

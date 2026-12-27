@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS users (
   phone TEXT,                -- for the courier and FPS; a buyer's is shown to the seller
                              -- of an accepted request. Not verified.
   role TEXT NOT NULL DEFAULT 'user',      -- 'user' | 'admin'
-  status TEXT NOT NULL DEFAULT 'active',  -- 'active' | 'suspended'
+  status TEXT NOT NULL DEFAULT 'active',  -- 'active' | 'suspended' | 'deleted'
+                             -- (deleted: an empty row, see delete-account.js)
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -244,8 +245,10 @@ CREATE TABLE IF NOT EXISTS book_numbers (
 -- six letters, without the i, l and o that look like digits, as on 3ook.com)
 -- and may choose their own once (seq 1). The highest seq is the current one.
 -- Rows are never deleted: the first name keeps leading to its owner and
--- cannot be taken by anyone else. The two keys are what enforce "unique" and
--- "once", even for two requests at the same instant.
+-- cannot be taken by anyone else. When a member deletes their account the uid
+-- is replaced ('deleted:<username>'), so the name leads nowhere. The two keys
+-- are what enforce "unique" and "once", even for two requests at the same
+-- instant.
 CREATE TABLE IF NOT EXISTS usernames (
   username TEXT PRIMARY KEY,
   uid TEXT NOT NULL,
@@ -262,7 +265,7 @@ INSERT OR IGNORE INTO usernames (username, uid, seq, created_at)
     substr('abcdefghjkmnpqrstuvwxyz', 1 + abs(random() % 23), 1) || substr('abcdefghjkmnpqrstuvwxyz', 1 + abs(random() % 23), 1) ||
     substr('abcdefghjkmnpqrstuvwxyz', 1 + abs(random() % 23), 1) || substr('abcdefghjkmnpqrstuvwxyz', 1 + abs(random() % 23), 1),
     uid, 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-  FROM users WHERE uid NOT IN (SELECT uid FROM usernames);
+  FROM users WHERE status <> 'deleted' AND uid NOT IN (SELECT uid FROM usernames);
 
 -- A profile picture: a JPEG of at most 256 px, in base64. The id is new for
 -- every picture and is its address (/api/avatars/<id>), so it can be cached

@@ -24,6 +24,7 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 | Mark a book as wanted, and see when copies appear | book page → 想要這本; `#/me` |
 | Buy or take a copy at once, then talk and settle | book page → 購買 / 免費索取 → `#/request/<id>` |
 | Say a sold book is gone: cancels the order, unlists the copy | order page → 這本書已沒有了 |
+| Delete the account, for good | `#/me` → 刪除帳戶; explained at `/delete-account` |
 | Hide a book or copy, suspend an account (admins) | `#/me` → 管理 |
 
 Buying is direct: there is no seller approval. Pressing 購買 places the
@@ -209,6 +210,16 @@ is `https://justbooks.store/#/invite/<code>`: the site keeps the code, sends
 the reader to sign in, and also puts it in the sign-in email's link
 (`?invite=`) in case that is opened in another browser. Existing members are
 unaffected. Repository variable `OPEN_SIGNUP` = `1` lets anyone join again.
+
+## Deleting an account
+
+`DELETE /api/me` (`delete-account.js`, whose header lists what goes and what
+stays). Refused while an order is open or money is owed, for admins (take the
+uid out of `ADMIN_UIDS` first) and for suspended members. The Worker asks
+Firebase to delete the sign-in with the member's own token, then empties
+everything else in one batch; Firebase may want a fresh sign-in first, and the
+page then offers one. Both app stores require this, and Google Play also the
+public page `/delete-account`.
 
 ## Testing
 

@@ -32,3 +32,8 @@ database_id = "fdc5039d-aa28-4b84-804b-82d117a171f9"
 # Billed to this account by use, after 10,000 free neurons a day.
 [ai]
 binding = "AI"
+
+# The web API key from site/auth-config.js, public by design. Deleting an
+# account has to ask Firebase to delete the sign-in too (delete-account.js).
+[vars]
+FIREBASE_API_KEY = "AIzaSyDEfefTNXyldS0hcigcPe__9zJRY_COnJo"

@@ -391,7 +391,7 @@ async function main() {
   }
   written++;
 
-  const urls = [ORIGIN + '/', ORIGIN + '/browse/', ORIGIN + '/privacy']
+  const urls = [ORIGIN + '/', ORIGIN + '/browse/', ORIGIN + '/privacy', ORIGIN + '/delete-account']
     .concat(listed.filter((s) => s.facet !== 'author' && (!publishers || s.facet !== 'publisher')).map((s) => ORIGIN + href(s.dir)));
   fs.writeFileSync(path.join(DEST, 'sitemap-pages.xml'), sitemap(urls));
 
