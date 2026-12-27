@@ -118,6 +118,7 @@
     if (/INVALID_EMAIL/.test(code)) return '電郵地址格式不正確。';
     if (/INVALID_OOB_CODE|EXPIRED_OOB_CODE/.test(code)) return '登入連結已失效或用過了，請重新索取。';
     if (/TOO_MANY_ATTEMPTS/.test(code)) return '嘗試次數太多，請稍後再試。';
+    if (/INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND/.test(code)) return '電郵或密碼不正確。 Wrong email or password.';
     if (/OPERATION_NOT_ALLOWED/.test(code)) return '電郵連結登入尚未啟用。';
     return '登入失敗（' + (code || '未知錯誤') + '）';
   }
@@ -201,7 +202,11 @@
   }
 
   function finishLink(email, code) {
-    return identity('accounts:signInWithEmailLink', { email: email, oobCode: code }).then(function (d) {
+    return startSession(identity('accounts:signInWithEmailLink', { email: email, oobCode: code }));
+  }
+
+  function startSession(asked) {
+    return asked.then(function (d) {
       localStorage.removeItem(PENDING);
       saveSession({
         project: CONFIG.projectId,
@@ -565,7 +570,9 @@
       '<label><span>電郵</span><input type="email" name="email" required autocomplete="email" inputmode="email"></label>' +
       '<button class="btn primary" type="submit">寄出登入連結</button>' +
       '</form><p class="mk-status" id="mk-status"></p>' +
-      '<p class="mk-faint">登入前請先看<a href="/terms">使用條款</a>。我們怎樣處理你的個人資料：<a href="/privacy">私隱政策</a></p>';
+      '<p class="mk-faint">登入前請先看<a href="/terms">使用條款</a>。我們怎樣處理你的個人資料：<a href="/privacy">私隱政策</a></p>' +
+      '<p class="mk-faint"><button class="linkish mk-quiet" type="button" id="mk-reviewer" lang="en">App reviewer sign-in</button></p>';
+    box.querySelector('#mk-reviewer').addEventListener('click', function () { renderReviewer(box); });
     var form = box.querySelector('#mk-signin');
     form.email.value = localStorage.getItem(PENDING) || '';
     form.addEventListener('submit', function (e) {
@@ -616,6 +623,30 @@
     var next = sessionStorage.getItem('market.after');
     sessionStorage.removeItem('market.after');
     Nav.go(next && next.charAt(0) === '/' ? next : '/' + (next || '#/me'));
+  }
+
+  /* The app stores' reviewers have no way to open the email we send, so their
+     account has a password. It is an ordinary member's in every other way; no
+     one else's account has one. See docs/marketplace.md. */
+  function renderReviewer(box) {
+    box.innerHTML = '<a class="backlink" href="#/signin">← 登入</a><h1 lang="en">App reviewer sign-in</h1>' +
+      '<p lang="en">For app store review only. Use the email and password in the review notes.</p>' +
+      '<form class="mk-form" lang="en"><label><span>Email</span><input type="email" name="email" required autocomplete="username"></label>' +
+      '<label><span>Password</span><input type="password" name="password" required autocomplete="current-password"></label>' +
+      '<button class="btn primary" type="submit">Sign in</button></form><p class="mk-status" role="status"></p>';
+    box.querySelector('.backlink').addEventListener('click', function (e) { e.preventDefault(); renderSignIn(box); });
+    var form = box.querySelector('form');
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var btn = form.querySelector('button');
+      btn.disabled = true;
+      startSession(identity('accounts:signInWithPassword', {
+        email: form.email.value.trim(), password: form.password.value, returnSecureToken: true,
+      })).then(function () { location.reload(); }, function (err) {
+        btn.disabled = false;
+        box.querySelector('.mk-status').textContent = err.message;
+      });
+    });
   }
 
   /* ------------------------------------------------------------- 順豐自提點 */

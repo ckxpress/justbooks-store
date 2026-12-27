@@ -212,6 +212,21 @@ the reader to sign in, and also puts it in the sign-in email's link
 (`?invite=`) in case that is opened in another browser. Existing members are
 unaffected. Repository variable `OPEN_SIGNUP` = `1` lets anyone join again.
 
+## The app stores' reviewers
+
+They cannot open our sign-in email, so the sign-in page has a small
+**App reviewer sign-in** that takes a password (Firebase's email link needs the
+password provider on anyway). To make their account:
+
+1. Invite an address you can read, sign in with its email link, and fill in the
+   profile. Joining by email link is what marks the address as verified, and
+   the Worker refuses one that is not.
+2. Firebase console → Authentication → Users → that address → Reset password,
+   and choose one from the email it sends.
+3. Put the address and password in each store's review notes, nowhere else.
+
+A reviewer may delete the account to test that. Then make it again.
+
 ## Terms, reports and blocks
 
 `safety.js`. Both app stores ask for these wherever strangers write to each other.
