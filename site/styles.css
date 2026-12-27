@@ -433,21 +433,6 @@ a {
 #publisher-admin:has(form) {
   flex: 1 0 100%;
 }
-.mk-pill {
-  padding: 4px 12px;
-  color: var(--text-soft);
-  background: none;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  font: inherit;
-  font-size: 13px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.mk-pill:hover {
-  color: var(--text);
-  background: var(--bg-sunken);
-}
 .mk-publisher {
   gap: 12px;
 }
