@@ -196,18 +196,21 @@ for (const [from, to] of [
   ['ncl-holdings:005345438', BookUrl.numberKey(before)],
   ['b' + before, BookUrl.numberKey(before)],
   [BookUrl.numberKey(before), BookUrl.numberKey(before)],
+  ['na' + String(before).padStart(6, '0'), BookUrl.numberKey(before)],
   ['9620701232', '9789620701238'],
 ]) {
   r = await get('/book/' + from);
   check('/book/' + from + ' moves to ' + to, r.status === 301 && r.to === at(to), r);
 }
 r = await get('/isbn/' + vol2);
-check('a numbered book has a page', /^na\d{6}$/.test(vol2) && r.status === 200 && r.html.includes('<link rel="canonical" href="https://justbooks.store/isbn/' + vol2 + '" />'), [vol2, r.status]);
+check('a numbered book has a page', /^na\d{8}$/.test(vol2) && r.status === 200 && r.html.includes('<link rel="canonical" href="https://justbooks.store/isbn/' + vol2 + '" />'), [vol2, r.status]);
+r = await get('/isbn/na' + String(before).padStart(6, '0'));
+check('the six digits it had before move', r.status === 301 && r.to === at(BookUrl.numberKey(before)), r);
 r = await get('/isbn/na' + before);
 check('without the zeros it moves', r.status === 301 && r.to === at(BookUrl.numberKey(before)), r);
-check('numbers are padded, and may grow', BookUrl.numberKey(48213) === 'na048213' && BookUrl.numberKey(1234567) === 'na1234567' &&
-  BookUrl.parse('na048213').number === 48213 && BookUrl.parse('na1234567').number === 1234567);
-r = await get('/isbn/na000000');
+check('numbers are padded, and may grow', BookUrl.numberKey(48213) === 'na00048213' && BookUrl.numberKey(123456789) === 'na123456789' &&
+  BookUrl.parse('na00048213').number === 48213 && BookUrl.parse('na123456789').number === 123456789);
+r = await get('/isbn/na00000000');
 check('there is no book 0', r.status === 404, r.status);
 r = await get('/isbn/978-626-7792-23-0');
 check('hyphens under /isbn/', r.status === 301 && r.to === 'https://justbooks.store/isbn/9786267792230', r);

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | a book with an ISBN | `justbooks.store/isbn/9786267792230` |
-| a book without one, or a later volume of a set | `justbooks.store/isbn/na048213` |
+| a book without one, or a later volume of a set | `justbooks.store/isbn/na00048213` |
 
 The rules are in `site/book-url.js`, shared by the browser, the Worker and the
 build.
@@ -32,8 +32,7 @@ under every record of the book, so nothing had to be moved.
 needs it, after every Worker deploy and every sync. Never drop the table: a
 number is never reused, and people share these links.
 
-The address pads the number to six digits. After 999,999 it has seven, and the
-older addresses stay as they are.
+The address pads the number to eight digits.
 
 ## How a page is served
 
@@ -83,6 +82,8 @@ Test: `npm run test:editions`.
   by the app. The server never sees what follows a `#`.
 - `/book/<isbn>` and `/book/b48213`, the addresses for a few hours on 22 Dec
   2026, redirect (301). Keep the `/book/*` route for them.
+- `/isbn/na048213`, padded to six digits until 28 Dec 2026, redirects (301), as
+  does any other number of zeros.
 - `/isbn/<record id>`, an ISBN-10 and an ISBN with hyphens redirect (301).
 
 Test: `npm run test:books`.
