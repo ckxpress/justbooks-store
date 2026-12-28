@@ -1833,6 +1833,86 @@ env.OPEN_SIGNUP = '';
   r = await call('POST', '/api/admin/hide', K, { kind: 'list', id: first });
   check('the shop takes all of it down at once', r.status === 200 && total() === size && finds('潮汐表') === '' && count('publisher', '海角出版社') === cape, r);
 
+  /* A member's own list. */
+  {
+    const G = await token('reader-g', 'g@example.com');
+    const mine = (books, more = {}, tok = G) => call('POST', '/api/lists', tok, { books, ...more });
+    const shelf = async (tok = G) => Object.keys((await call('GET', '/api/me/shelf', tok)).json.items).sort().join(' ');
+    const news = async (tok) => (await call('GET', '/api/me/news', tok)).json;
+    const decide = (id, change, tok = K) => call('POST', '/api/admin/lists/' + id, tok, change);
+    const lines = [
+      { title: '燈塔通訊 第 3 期', publisher: '遠岸書屋', authors: '何立 主編', year: '2016' },
+      { title: '夜航', publisher: '遠岸書屋', authors: '周行' },
+      { title: '夜航', publisher: '遠岸書屋', authors: '周行', year: '1999' },
+      { title: '沒有出版社', authors: '何立' },
+      { title: '沒有作者', publisher: '遠岸書屋' },
+      { title: '燈塔通訊 第 4 期', publisher: '遠岸書屋', authors: '何立 主編' },
+    ];
+    size = total();
+    check('only members send lists', (await mine(lines, {}, null)).status === 401);
+    r = await mine(lines);
+    check('a list is checked', states(r) === 'new have similar error error new' && r.json.results[1].guess === true && r.json.status === 'open' &&
+      /publisher is required/.test(r.json.results[3].error) && /author is required/.test(r.json.results[4].error) && r.json.list === '', r);
+    r = await mine([lines[1]].map((b) => ({ ...b, new: true })));
+    check('the member can say it is another book', states(r) === 'new', r);
+    r = await mine(lines, { save: true, own: true });
+    const id = r.json.list;
+    check('the first waits, and nothing is added', states(r) === 'waiting have similar error error waiting' && r.json.results[0].sent && r.json.status === 'open' && total() === size, r);
+    check('but what we have is on the shelf', r.json.shelved === 1 && await shelf() === 'hkpl-2025:w5', await shelf());
+    r = await mine([lines[0], { title: '山中來信', same: 'ncl-2025:w1' }], { save: true, own: true, list: id });
+    check('nothing waits twice', states(r) === 'waiting have' && !r.json.results[0].sent && r.json.shelved === 1, r);
+    check('nor goes on the shelf twice', (await mine([{ title: '山中來信', same: 'hkpl-2025:w1' }], { save: true, own: true })).json.shelved === 0);
+    check('the shop is told', (await news(K)).waiting === 1 && (await call('GET', '/api/me', K)).json.user.lists === 1 && (await news(G)).waiting === 0);
+    r = await call('GET', '/api/admin/lists', K);
+    check('and sees who sent it, and what', r.json.lists.length === 1 && r.json.lists[0].left === 2 && r.json.lists[0].email === 'g@example.com' &&
+      (await call('GET', '/api/admin/lists/' + id, K)).json.books.map((b) => b.title).join() === '燈塔通訊 第 3 期,燈塔通訊 第 4 期', r);
+    check('members do not', (await call('GET', '/api/admin/lists', G)).status === 403 && (await call('GET', '/api/admin/lists/' + id, G)).status === 403 && (await decide(id, { status: 'approved' }, G)).status === 403);
+    check('nobody adds to another\'s', (await mine([lines[0]], { save: true, list: id }, M)).status === 404);
+
+    r = await decide(id, { status: 'refused', note: '請補上期數' });
+    let own = (await call('GET', '/api/me/lists', G)).json.lists[0];
+    check('a refused list is gone, and its sender told why', r.status === 200 && own.status === 'refused' && own.note === '請補上期數' && own.left === 0 && (await news(G)).lists === 1 && total() === size, own);
+    await call('POST', '/api/me/lists/seen', G);
+    check('until they have seen it', (await news(G)).lists === 0);
+    check('no more is added to it', (await mine([lines[0]], { save: true, list: id })).status === 409);
+
+    r = await mine([lines[0]], { save: true });
+    check('the next still waits', r.json.status === 'open' && (await call('DELETE', '/api/me/lists/' + r.json.list, M)).status === 409);
+    r = await call('DELETE', '/api/me/lists/' + r.json.list, G);
+    check('it can be taken back', r.status === 200 && r.json.lists.length === 1 && db.prepare('SELECT COUNT(*) AS n FROM list_books').get().n === 0, r);
+
+    const many = Array.from({ length: 24 }, (_, i) => ({ title: '燈塔通訊 第 ' + (i + 10) + ' 期', publisher: '遠岸書屋', authors: '何立 主編', new: true }));
+    r = await mine([...many, { title: '海圖', publisher: '遠岸書屋', authors: '何立' }], { save: true, own: true });
+    const big = r.json.list;
+    await mine(lines.slice(0, 1), { save: true, own: true, list: big });
+    await call('POST', '/api/books', M, { title: '海圖', publisher: '遠岸書屋', authors: '何立' });
+    size = total();
+    r = await decide(big, { status: 'approved' });
+    check('approving adds it in pieces', r.json.left === 1 && total() === size + 24 && (await news(G)).lists === 0, r);
+    r = await decide(big, { status: 'approved' });
+    own = (await call('GET', '/api/me/lists', G)).json.lists[0];
+    check('without what the catalogue got meanwhile', r.json.left === 0 && total() === size + 25 && own.added === 25 && own.n === 26 && (await news(G)).lists === 1, [r, own]);
+    check('and it is over', (await decide(big, { status: 'refused' })).status === 409);
+    const one = db.prepare("SELECT * FROM books WHERE title = '燈塔通訊 第 3 期'").get();
+    check('in its sender\'s name, and searchable', JSON.parse(db.prepare('SELECT doc FROM community_docs WHERE id = ?').get(one.id).doc).contributor.uid === 'reader-g' && finds('燈塔通訊 3').includes(one.id));
+    check('and on their shelf', (await shelf()).includes(one.id) && (await shelf()).split(' ').length === 28, await shelf());
+    r = (await call('GET', '/api/admin/recent', K)).json.recent.filter((x) => x.target === 'list:' + big);
+    check('the shop sees one line for it', r.length === 1 && r[0].n === 25 && r[0].uid === 'reader-g', r);
+
+    r = await mine([{ title: '第二份書單', publisher: '遠岸書屋', authors: '何立' }], { save: true, own: true });
+    check('later lists go straight in', states(r) === 'added' && r.json.status === 'approved' && (await shelf()).includes(r.json.results[0].id), r);
+    await call('POST', '/api/admin/hide', K, { kind: 'list', id: big });
+    r = await mine([{ title: '第三份書單', publisher: '遠岸書屋', authors: '何立' }], { save: true });
+    check('until the shop hides one', r.json.status === 'open' && finds('燈塔通訊 3') === '', r);
+    db.prepare('UPDATE member_lists SET n = 2000 WHERE id = ?').run(r.json.list);
+    check('2,000 books a day', (await mine([{ title: '第四份書單', publisher: '遠岸書屋', authors: '何立' }], { save: true })).status === 429);
+    const signIns = env.__authOpts.fetch;
+    env.__authOpts.fetch = async (url, init) => (/accounts:delete/.test(url) ? new Response('{}') : signIns(url, init));
+    r = await call('DELETE', '/api/me', G);
+    env.__authOpts.fetch = signIns;
+    check('a list that waits goes with the account', r.status === 200 && db.prepare("SELECT (SELECT COUNT(*) FROM list_books) + (SELECT COUNT(*) FROM member_lists) AS n").get().n === 0, r);
+  }
+
   /* Correcting. */
   const at = (id) => '/api/books/' + encodeURIComponent(id);
   const fix = (tok, id, change) => call('PATCH', at(id), tok, change);

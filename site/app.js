@@ -1355,12 +1355,19 @@
        with) the catalogue file; the file is the fallback. */
     byIds: function (ids) {
       if (!ids.length) return Promise.resolve([]);
-      var u = new URL(manifest.api.replace(/\/$/, '') + '/api/search');
-      u.searchParams.set('ids', ids.join(','));
-      return askApi(u.href).then(function (data) {
-        if (data.error || !Array.isArray(data.rows)) throw new Error(data.error || 'no rows');
+      // A shelf may hold thousands, and an address only so many characters.
+      var parts = [];
+      for (var i = 0; i < ids.length; i += 150) parts.push(ids.slice(i, i + 150));
+      return Promise.all(parts.map(function (some) {
+        var u = new URL(manifest.api.replace(/\/$/, '') + '/api/search');
+        u.searchParams.set('ids', some.join(','));
+        return askApi(u.href);
+      })).then(function (answers) {
         var got = {};
-        data.rows.forEach(function (r) { got[r.id] = mapSqlRow(r); });
+        answers.forEach(function (data) {
+          if (data.error || !Array.isArray(data.rows)) throw new Error(data.error || 'no rows');
+          data.rows.forEach(function (r) { got[r.id] = mapSqlRow(r); });
+        });
         return ids.map(function (id) { return got[id]; }).filter(Boolean);
       }).catch(function () {
         return ensureFile().then(function () { return SqliteSource.byIds(ids); });
@@ -5126,7 +5133,8 @@
       out.push(
         mine
           ? '<p class="shelf-empty">書架還是空的。在任何書刊上按「＋」，就會收進這裡。' +
-            '<br>或者 <a href="#/scan">拍一張書架的照片</a>，自動逐本辨認。</p>'
+            '<br>或者 <a href="#/scan">拍一張書架的照片</a>，自動逐本辨認' +
+            (Shelf.remote() ? '，又或者 <a href="#/list">上載書單</a>' : '') + '。</p>'
           : '<p class="shelf-empty">這個分享連結沒有包含任何書刊。</p>'
       );
       out.push('</div>');
@@ -5142,7 +5150,9 @@
       '<div class="shelf-bar"><p class="shelf-count">共 <strong>' + fmt(ids.length) + '</strong> 本' +
         (priced ? ' · 已標價 <strong>' + fmt(priced) + '</strong> 本，合計 <strong>' + money(total, 'HKD') + '</strong>' : '') +
         '</p>' +
-        (mine ? '<label class="btn" for="shelf-import">批量新增<input id="shelf-import" type="file" accept="application/json" hidden></label>' : '') +
+        // With accounts it is a page of its own, for spreadsheets too: market.js renderList().
+        (mine && Shelf.remote() ? '<a class="btn" href="#/list">批量新增</a>' :
+          mine ? '<label class="btn" for="shelf-import">批量新增<input id="shelf-import" type="file" accept="application/json" hidden></label>' : '') +
         '</div>'
     );
     if (mine) {
@@ -5179,7 +5189,7 @@
     }).catch(function (err) {
       // Most often the catalogue file refusing this address (R2 CORS), which
       // used to leave an empty grid under a count that said 5.
-      grid.outerHTML = '<p class="shelf-empty">書架上的書暫時載入不到（' + esc(err && err.message || String(err)) +
+      grid.outerHTML = '<p class="shelf-empty">書架上的書暫時載入不到（' + escapeHtml(err && err.message || String(err)) +
         '）。書架本身沒有遺失，稍後再試。</p>';
     });
 
@@ -5284,7 +5294,8 @@
       note.hidden = false;
     }).catch(function () { /* the shelf itself works without it */ });
 
-    document.getElementById('shelf-import').addEventListener('change', function (e) {
+    var picker = document.getElementById('shelf-import');
+    if (picker) picker.addEventListener('change', function (e) {
       var file = e.target.files && e.target.files[0];
       if (!file) return;
       var reader = new FileReader();

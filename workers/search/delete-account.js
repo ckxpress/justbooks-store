@@ -100,6 +100,9 @@ export async function deleteAccount(ctx, expireUnpaid) {
     run("UPDATE messages SET body = '（訊息已刪除）' WHERE sender_uid = ?", uid),
     ...['shelves', 'private_shelves', 'payout_accounts', 'sf_points', 'avatars', 'photo_reads', 'outside_lookups', 'blocks', 'accepted_terms', 'devices', 'order_news', 'publisher_claims', 'author_claims']
       .map((table) => run('DELETE FROM ' + table + ' WHERE uid = ?', uid)),
+    // Books of theirs still waiting to be added are not. Those added stay.
+    run('DELETE FROM list_books WHERE list IN (SELECT id FROM member_lists WHERE uid = ?)', uid),
+    run('DELETE FROM member_lists WHERE uid = ?', uid),
     run('DELETE FROM blocks WHERE blocked_uid = ?', uid),
     // What they set on an author's page is about a person. A publisher's stays.
     run("UPDATE revisions SET before = NULL, after = NULL WHERE action = 'author.update' AND" +

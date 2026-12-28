@@ -23,7 +23,7 @@ export const LIST_ROWS = 25;
 export const LIST_BOOKS_DAILY = 2000;
 export const LIST_BODY = 256 * 1024;
 
-class BookError extends Error {
+export class BookError extends Error {
   constructor(status, message) {
     super(message);
     this.status = status;
@@ -71,7 +71,7 @@ function facetCounts(env, changes) {
 
 /* ------------------------------------------------------------------ adding */
 
-function recordOf(input) {
+export function recordOf(input) {
   let rec;
   try {
     rec = buildCommunityRecord(input);
@@ -83,13 +83,14 @@ function recordOf(input) {
   return rec;
 }
 
-/** Puts new records in the catalogue, live, and returns their rows of `books`. */
-async function save(ctx, write, newId, recs, action, target, after) {
-  const { env, user } = ctx;
+/** Puts new records in the catalogue, live, and returns their rows of `books`.
+ * They are `owner`'s, and what `also` makes of those rows is written with them. */
+export async function save(ctx, write, newId, recs, action, target, after, { owner = ctx.user, also = () => [] } = {}) {
+  const { env } = ctx;
   const at = now();
   for (const rec of recs) {
     rec.id = COMMUNITY + ':' + newId();
-    rec.contributor = { uid: user.uid, name: user.name };
+    rec.contributor = { uid: owner.uid, name: owner.name };
     rec.addedAt = at;
   }
   const rows = recs.map(bookRow);
@@ -103,12 +104,12 @@ async function save(ctx, write, newId, recs, action, target, after) {
         .bind(first + i, ...BOOK_COLUMNS.map((c) => row[c])),
       env.DB.prepare('INSERT INTO books_fts (rowid, search) VALUES (?, ?)').bind(first + i, searchText(row)),
       env.DB.prepare('INSERT INTO community_docs (id, uid, doc, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .bind(row.id, user.uid, JSON.stringify(recs[i]), 'live', at, at),
+        .bind(row.id, owner.uid, JSON.stringify(recs[i]), 'live', at, at),
       env.DB.prepare('INSERT OR IGNORE INTO book_numbers (id) VALUES (?)').bind(row.id),
     ]);
     try {
       await write(ctx, action, target(recs), null, after(recs), [
-        ...statements, ...communityCount(env, rows.length), ...facetCounts(env, rows.map((row) => [row, 1])),
+        ...statements, ...communityCount(env, rows.length), ...facetCounts(env, rows.map((row) => [row, 1])), ...also(rows),
       ]);
       return rows;
     } catch (err) {
@@ -136,6 +137,38 @@ export async function addBook(ctx, write, newId, input) {
 }
 
 /**
+ * What each line of a list is, from `look`, which says one of { have },
+ * { waiting }, or { rec, row, sure, similar }, or throws a BookError. Answers
+ * { results, fresh }: a result for each line, and [what look said, index] for
+ * those to add.
+ */
+export async function checkLines(given, look) {
+  const checked = await Promise.all(given.map(async (one) => {
+    try {
+      return await look(one);
+    } catch (err) {
+      if (!(err instanceof BookError)) throw err;
+      return { error: err.message };
+    }
+  }));
+  const results = [];
+  const fresh = [];
+  checked.forEach((c, i) => {
+    if (c.error) { results.push({ state: 'error', error: c.error }); return; }
+    if (c.have) { results.push({ state: 'have', book: c.have, ...(c.guess ? { guess: true } : {}) }); return; }
+    if (c.waiting) { results.push({ state: 'waiting' }); return; }
+    const repeats = checked.findIndex((other, j) => j < i && other.row && likely(c.row, other.row));
+    if (!c.sure && (c.similar.length || repeats !== -1)) {
+      results.push({ state: 'similar', similar: c.similar, ...(repeats === -1 ? {} : { repeats }) });
+      return;
+    }
+    results.push({ state: 'new' });
+    fresh.push([c, i]);
+  });
+  return { results, fresh };
+}
+
+/**
  * POST /api/publisher/books: up to LIST_ROWS books of a publisher, from its
  * page's admin. Without `save` it only says what would happen to each:
  *
@@ -155,28 +188,11 @@ export async function addList(ctx, write, newId, input) {
   const given = Array.isArray(input.books) ? input.books : [];
   if (!given.length || given.length > LIST_ROWS) throw new BookError(400, 'send 1 to ' + LIST_ROWS + ' books');
 
-  const checked = await Promise.all(given.map(async (one) => {
-    try {
-      const rec = recordOf({ ...one, publisher: page.publisher });
-      const row = bookRow(rec);
-      return { rec, row, sure: !!(one && one.new), ...(await findSimilar(env, row, page.names)) };
-    } catch (err) {
-      if (!(err instanceof BookError)) throw err;
-      return { error: err.message };
-    }
-  }));
-  const results = [];
-  const fresh = [];
-  checked.forEach((c, i) => {
-    if (c.error) { results.push({ state: 'error', error: c.error }); return; }
-    if (c.have) { results.push({ state: 'have', book: c.have }); return; }
-    const repeats = checked.findIndex((other, j) => j < i && other.row && likely(c.row, other.row));
-    if (!c.sure && (c.similar.length || repeats !== -1)) {
-      results.push({ state: 'similar', similar: c.similar, ...(repeats === -1 ? {} : { repeats }) });
-      return;
-    }
-    results.push({ state: 'new' });
-    fresh.push([c.rec, i]);
+  const { results, fresh } = await checkLines(given, async (one) => {
+    const rec = recordOf({ ...one, publisher: page.publisher });
+    const row = bookRow(rec);
+    const { have, similar } = await findSimilar(env, row, page.names);
+    return have ? { have } : { rec, row, sure: !!(one && one.new), similar };
   });
   if (!input.save || !fresh.length) return { list: input.list || '', results };
 
@@ -190,7 +206,7 @@ export async function addList(ctx, write, newId, input) {
     throw new BookError(404, 'no such list');
   }
   list = list || newId();
-  const rows = await save(ctx, write, newId, fresh.map(([rec]) => rec), 'book.list', () => 'list:' + list,
+  const rows = await save(ctx, write, newId, fresh.map(([c]) => c.rec), 'book.list', () => 'list:' + list,
     (recs) => ({ publisher: page.publisher, n: recs.length, ids: recs.map((r) => r.id) }));
   fresh.forEach(([, i], k) => { results[i] = { state: 'added', id: rows[k].id }; });
   return { list, results };

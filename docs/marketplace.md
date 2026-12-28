@@ -78,7 +78,8 @@ is such a number on the tab, it replaces the grey count of open orders.
 `workers/search/news.js` writes it in the same batch as the change;
 `GET /api/requests/:id` deletes it, and `GET /api/me/news` counts them. The
 site asks when it opens, and as the reader moves about or comes back to it, at
-most once a minute.
+most once a minute. The number on the picture also counts decisions on the
+member's lists of books ([adding-books.md](adding-books.md)).
 
 ## How it fits together
 

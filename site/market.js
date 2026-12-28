@@ -499,6 +499,8 @@
   /** What is wrong with a book someone typed, in words. */
   function bookError(msg) {
     if (/title is required/.test(msg)) return '請填寫書名。';
+    if (/publisher is required/.test(msg)) return '請填寫出版社。';
+    if (/author is required/.test(msg)) return '請填寫作者。';
     if (/not 10 or 13 digits/.test(msg)) return 'ISBN 應該是 10 或 13 位數字。';
     if (/wrong check digit/.test(msg)) return 'ISBN 不正確，請對照書上的號碼。';
     if (/year should be/.test(msg)) return '出版年份不正確。';
@@ -593,6 +595,8 @@
     else if (/no such author/.test(msg)) msg = '找不到這位作者。';
     else if (/too many claims waiting/.test(msg)) msg = '你有太多申請等待批核，請稍後再試。';
     else if (/claim was already dealt with/.test(msg)) msg = '這項申請已經處理過，請重新載入網頁。';
+    else if (/list was refused/.test(msg)) msg = '這份書單未獲批准，不能再加入書。';
+    else if (/list was already dealt with/.test(msg)) msg = '這份書單已經處理過，請重新載入網頁。';
     else if (/daily limit/.test(msg)) msg = '今天的操作次數已達上限，請明天再試。';
     else if (/suspended/.test(msg)) msg = '此帳戶已被暫停。';
     else msg = bookError(msg);
@@ -638,7 +642,7 @@
     }
     if (!member) {
       document.getElementById('my-tabs').hidden = true;
-      showNews(0);
+      showNews(0, {});
     }
     // Signing in or out decides whether the reader's own theme applies.
     if (window.Theme) Theme.apply();
@@ -646,7 +650,7 @@
 
   /* ---------------------------------------------------------------- views */
 
-  var ROUTES = ['/signin', '/signin-confirm', '/me', '/requests', '/add'];
+  var ROUTES = ['/signin', '/signin-confirm', '/me', '/requests', '/add', '/list'];
   var INVITE = 'market.invite'; // an invite code waiting to be spent on joining
   var refusedInvite = ''; // the one the API just turned down, see mayJoin
   var pendingCode = '';
@@ -669,6 +673,7 @@
     if (path === '/me') return renderMe(box);
     if (path === '/requests') return renderRequests(box);
     if (path === '/add') return renderAdd(box);
+    if (path === '/list') return renderList(box);
     var m = /^\/request\/(.+)$/.exec(path);
     if (m) return renderRequest(box, decodeURIComponent(m[1]));
     m = /^\/u\/(.+)$/.exec(path);
@@ -946,6 +951,7 @@
           '<p><a href="/member-terms">使用條款</a> · <a href="/privacy">私隱政策</a></p>' +
           '<h2 class="section-title">刪除帳戶</h2><div id="mk-delete"></div>' +
           (u.role === 'admin' ? '<h2 class="section-title">管理：舉報（' + (u.reports || 0) + '）</h2><div id="mk-reports"><p class="mk-faint">載入中…</p></div>' : '') +
+          (u.role === 'admin' ? '<h2 class="section-title">管理：書友的書單（' + (u.lists || 0) + '）</h2><div id="mk-admin-lists"><p class="mk-faint">載入中…</p></div>' : '') +
           (u.role === 'admin' ? '<h2 class="section-title">管理：出版社及作者申請（' + (u.claims || 0) + '）</h2><div id="mk-claims"><p class="mk-faint">載入中…</p></div>' : '') +
           (u.role === 'admin' && payOn ? '<h2 class="section-title">管理：待轉賬／退款</h2><div id="mk-payouts"><p class="mk-faint">載入中…</p></div>' : '') +
           (u.role === 'admin' ? '<h2 class="section-title">管理：最近新增</h2><div id="mk-admin"><p class="mk-faint">載入中…</p></div>' : '');
@@ -1029,6 +1035,7 @@
           withdraw(b, function () { renderMe(box); }, b.closest('li'));
         });
         if (u.role === 'admin') renderReports(box.querySelector('#mk-reports'));
+        if (u.role === 'admin') renderLists(box.querySelector('#mk-admin-lists'));
         if (u.role === 'admin') renderClaims(box.querySelector('#mk-claims'));
         renderMyPages(box.querySelector('#mk-publishers'), 'publisher');
         renderMyPages(box.querySelector('#mk-authors'), 'author');
@@ -1049,7 +1056,7 @@
       '<button class="btn" type="button">刪除帳戶…</button>';
     host.querySelector('button').addEventListener('click', function () {
       host.innerHTML = '<div class="mk-form mk-elsewhere"><p><strong>確定刪除帳戶？刪除後無法復原。</strong></p>' +
-        '<p>會刪除：電郵、名稱、頭像、簡介、手機號碼、自提點、收款資料、書架、放售的書、管理出版社或作者頁面的申請和身分、你為作者頁面設定的內容，以及你寫的訊息。</p>' +
+        '<p>會刪除：電郵、名稱、頭像、簡介、手機號碼、自提點、收款資料、書架、放售的書、等待批核的書單、管理出版社或作者頁面的申請和身分、你為作者頁面設定的內容，以及你寫的訊息。</p>' +
         '<p>會保留：已完成的訂單和付款紀錄，以及你新增到目錄的書，但不再顯示你的名稱。你的用戶名不會再給其他人使用。</p>' +
         '<p>想保留書單，請先按上面的「匯出書架」。日後想再加入，需要新的邀請。</p>' +
         '<div class="mk-actions"><button class="btn mk-delete" type="button">永久刪除</button>' +
@@ -1460,29 +1467,47 @@
     host.querySelector('[name=title]').focus();
   }
 
-  /* A publisher's list: pasted or from a file, checked against the catalogue
+  /* A list of books: pasted or from a file, checked against the catalogue
      line by line, and only then added. site/book-list.js reads it. */
   var LIST_CHUNK = 25; // workers/search/books.js LIST_ROWS
-  var LIST_MOST = 2000;
+  var LIST_MOST = 2000; // LIST_BOOKS_DAILY, and MEMBER_BOOKS_DAILY in lists.js
 
   function addList(host, kind, p, done) {
-    host.innerHTML = '<form class="mk-elsewhere mk-panel"><h2>上載書單</h2>' +
-      '<p>從 Excel 或 Google 試算表複製，貼在下面，或選擇 CSV 檔案。第一行要有欄名。</p>' +
-      '<p class="mk-faint">必須有「書名」，其他可選：副題、作者、出版年份、ISBN、叢書、語言、備註。多位作者以逗號分隔。所有書都會加到「' + esc(p.publisher) + '」。</p>' +
-      '<textarea name="text" rows="8" aria-label="書單" placeholder="書名&#9;作者&#9;出版年份&#9;ISBN"></textarea>' +
+    listEntry(host, {
+      intro: '<h2>上載書單</h2>' + LIST_HOW +
+        '<p class="mk-faint">必須有「書名」，其他可選：副題、作者、出版年份、ISBN、叢書、語言、備註。多位作者以逗號分隔。所有書都會加到「' + esc(p.publisher) + '」。</p>',
+      columns: ['書名', '作者', '出版年份', 'ISBN'],
+      send: function (books, save, list) { return call('POST', '/api/publisher/books', { publisher: p.publisher, list: list, save: save, books: books }); },
+      cancel: function () { done(p); },
+      done: function () { location.reload(); }
+    });
+  }
+
+  var LIST_HOW = '<p>從 Excel 或 Google 試算表複製，貼在下面，或選擇 CSV 檔案。第一行要有欄名。</p>';
+
+  /* A list to paste or pick, then reviewList() of it. `to` is whose list it is:
+     { intro, extra, columns, send(books, save, list), own(), file(name, text), cancel, done }. */
+  function listEntry(host, to) {
+    host.innerHTML = '<form class="mk-elsewhere mk-panel">' + to.intro +
+      '<textarea name="text" rows="8" aria-label="書單" placeholder="' + esc(to.columns.join('\t')) + '"></textarea>' + (to.extra || '') +
       '<div class="mk-actions"><button class="btn primary" type="submit">檢查書單</button>' +
-      '<button class="btn" type="button" data-pick>選擇 CSV 檔案</button><button class="btn ghost" type="button" data-cancel>取消</button>' +
-      '<input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden></div></form>';
+      '<button class="btn" type="button" data-pick>選擇' + (to.file ? '檔案' : ' CSV 檔案') + '</button>' +
+      (to.cancel ? '<button class="btn ghost" type="button" data-cancel>取消</button>' : '') +
+      '<input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain' + (to.file ? ',.json,application/json' : '') + '" hidden></div></form>';
     var form = host.firstChild;
     var file = form.querySelector('input[type=file]');
-    form.querySelector('[data-cancel]').addEventListener('click', function () { done(p); });
+    if (to.cancel) form.querySelector('[data-cancel]').addEventListener('click', to.cancel);
     form.querySelector('[data-pick]').addEventListener('click', function () { file.click(); });
     file.addEventListener('change', function () {
-      if (!file.files[0]) return;
-      if (/\.(xlsx?|numbers|ods)$/i.test(file.files[0].name)) {
+      var picked = file.files[0];
+      if (!picked) return;
+      if (/\.(xlsx?|numbers|ods)$/i.test(picked.name)) {
         handle(new Error('請先在試算表軟件把檔案另存為 CSV，或直接複製儲存格貼在這裏。'), form);
       } else {
-        file.files[0].arrayBuffer().then(function (b) { form.text.value = BookList.decode(b); }, function (err) { handle(err, form); });
+        picked.arrayBuffer().then(function (b) {
+          var text = BookList.decode(b);
+          if (!to.file || !to.file(picked.name, text, form)) form.text.value = text;
+        }).catch(function (err) { handle(err, form); });
       }
       file.value = '';
     });
@@ -1496,12 +1521,15 @@
       form.hidden = true;
       var review = document.createElement('div');
       review.className = 'mk-elsewhere mk-panel';
-      host.appendChild(review);
-      reviewList(review, p, list, function () { review.remove(); form.hidden = false; }, function () { done(p); });
+      form.after(review);
+      reviewList(review, to, list, function () { review.remove(); form.hidden = false; }, form);
     });
   }
 
-  function reviewList(box, p, list, back, cancel) {
+  /* What became of each line: `state` as the API says it (workers/search/books.js
+     addList, lists.js addMemberList), and for a line already sent, `sent`. */
+  function reviewList(box, to, list, back, form) {
+    var own = !!(to.own && to.own());
     var rows = list.books.map(function (book) {
       var row = { book: book };
       if (BookList.isbnLost(book.isbn)) {
@@ -1511,7 +1539,11 @@
       return row;
     });
     var listId = '';
+    var waits = false; // for the shop to approve
     var added = 0;
+    var submitted = 0;
+    var shelved = 0;
+    var full = false;
 
     /* The rows a chunk at a time, `save` or only look. Stops at a failure,
        with what was done before it kept. */
@@ -1521,75 +1553,229 @@
         var chunk = some.slice(at, at + LIST_CHUNK);
         if (!chunk.length) return Promise.resolve();
         box.innerHTML = '<p role="status">' + saying + ' ' + at + ' / ' + some.length + '</p><progress max="' + some.length + '" value="' + at + '"></progress>';
-        return call('POST', '/api/publisher/books', {
-          publisher: p.publisher, list: listId, save: save,
-          books: chunk.map(function (r) { return Object.assign({}, r.book, r.sure ? { new: true } : {}); })
-        }).then(function (d) {
+        return to.send(chunk.map(function (r) {
+          return Object.assign({}, r.book, r.sure ? { new: true } : r.same ? { same: r.same } : {});
+        }), save, listId).then(function (d) {
           listId = d.list;
+          waits = d.status ? d.status === 'open' : waits;
+          shelved += d.shelved || 0;
+          full = full || !!d.full;
           d.results.forEach(function (result, i) {
             var row = chunk[i];
             row.state = result.state;
             row.error = result.error;
             row.match = result.book ? [result.book] : result.similar;
+            row.guess = !!result.guess;
             row.repeats = result.repeats === undefined ? 0 : chunk[result.repeats].book.line;
+            row.sent = save && (!!result.sent || /^(added|have)$/.test(row.state));
             if (row.state === 'added') added++;
+            if (result.sent) submitted++;
           });
           at += chunk.length;
           return next();
         });
       }
-      return next();
+      return next().then(function () { if (shelved && window.Analytics) Analytics.step('book_shelved'); });
     }
 
     var of = function (state) { return rows.filter(function (r) { return r.state === state; }); };
-    var chosen = function () { return rows.filter(function (r) { return r.state === 'new' || (r.state === 'similar' && r.sure); }); };
+    var fresh = function () { return rows.filter(function (r) { return r.state === 'new' || (r.sure && (r.state === 'similar' || r.state === 'have')); }); };
+    // Those the catalogue has, to put on the member's shelf.
+    var held = function () { return own ? rows.filter(function (r) { return !r.sent && !r.sure && (r.state === 'have' || (r.state === 'similar' && r.same)); }) : []; };
 
     function line(r, more) {
       var b = r.book;
       return '<li><strong>' + esc(b.title || '（沒有書名）') + '</strong>' + (b.subtitle ? ' ' + esc(b.subtitle) : '') +
-        ' <span class="mk-faint">第 ' + b.line + ' 行' + [b.authors, b.year, b.isbn].filter(Boolean).map(function (x) { return ' · ' + esc(x); }).join('') + '</span>' + (more || '') + '</li>';
+        ' <span class="mk-faint">第 ' + b.line + ' 行' + [b.authors, to.own && b.publisher, b.year, b.isbn].filter(Boolean).map(function (x) { return ' · ' + esc(x); }).join('') + '</span>' + (more || '') + '</li>';
     }
     function section(title, some, more, open) {
       return some.length ? '<details' + (open ? ' open' : '') + '><summary>' + title + '（' + some.length + '）</summary><ul class="mk-list">' + some.map(function (r) { return line(r, more && more(r)); }).join('') + '</ul></details>' : '';
     }
+    function sureBox(r, label) {
+      return '<label class="mk-switch"><input type="checkbox" data-sure="' + rows.indexOf(r) + '"' + (r.sure ? ' checked' : '') + '> ' + label + '</label>';
+    }
+    /* Which of them it is matters only for the shelf. */
+    function answer(r) {
+      if (!own || !r.match || !r.match.length) return sureBox(r, '不是同一本，照樣加入');
+      return '<label class="mk-which"><span class="sr-only">是哪一本</span><select data-which="' + rows.indexOf(r) + '"><option value="">未決定，暫不加入</option>' +
+        r.match.map(function (b, i) {
+          return '<option value="' + i + '"' + (r.same === b.id ? ' selected' : '') + '>就是' + (r.match.length > 1 ? '第 ' + (i + 1) + ' 本' : '這本') + '</option>';
+        }).join('') + '<option value="new"' + (r.sure ? ' selected' : '') + '>都不是，加入新書</option></select></label>';
+    }
 
     function draw(err) {
-      var similar = of('similar');
-      var left = chosen().length;
-      box.innerHTML = '<h2>' + (added ? '已加入 ' + added + ' 本' : '檢查結果') + '</h2>' +
+      var said = [added && '已加入 ' + added + ' 本', submitted && '已提交 ' + submitted + ' 本，等待批核', shelved && '已把 ' + shelved + ' 本放上書架'].filter(Boolean);
+      box.innerHTML = '<h2>' + (said.join('，') || '檢查結果') + '</h2>' +
+        (submitted ? '<p>批核後，這些書才會出現在目錄' + (own ? '和你的書架' : '') + '。有結果時，你的頭像會有提示。</p>' : '') +
+        (full ? '<p class="mk-wrong">書架最多放 3,000 本，其餘的沒有放上。</p>' : '') +
         (list.ignored.length ? '<p class="mk-faint">不會使用這些欄：' + esc(list.ignored.join('、')) + '。</p>' : '') +
-        section('可能已有，請核對', similar, function (r) {
+        section('可能已有，請核對', of('similar'), function (r) {
           return (r.match && r.match.length ? '<div class="mk-faint">目錄裡的：</div>' + similarHtml(r.match) : '') +
-            (r.repeats ? '<div class="mk-faint">與第 ' + r.repeats + ' 行很相似。</div>' : '') +
-            '<label class="mk-switch"><input type="checkbox" data-sure="' + rows.indexOf(r) + '"' + (r.sure ? ' checked' : '') + '> 不是同一本，照樣加入</label>';
+            (r.repeats ? '<div class="mk-faint">與第 ' + r.repeats + ' 行很相似。</div>' : '') + answer(r);
         }, true) +
-        section('有問題，不會加入', of('error'), function (r) { return '<div class="mk-wrong">' + esc(bookError(r.error)) + '</div>'; }, true) +
+        section('有問題，不會加入', of('error'), function (r) { return '<div class="mk-wrong">' + esc(bookError(r.error)) + '</div>'; }, !said.length) +
         section('可以加入', of('new'), null, false) +
-        section('目錄已有，不會重複加入', of('have'), function (r) { return similarHtml(r.match); }, false) +
+        section('目錄已有，不會重複加入', of('have'), function (r) { return similarHtml(r.match) + (r.guess && !r.sent ? sureBox(r, '不是同一本，加入新書') : ''); }, false) +
+        section('已在等待批核，不會重複提交', of('waiting').filter(function (r) { return !r.sent; }), null, false) +
+        (waits && !submitted ? '<p class="mk-faint" data-waits>這些新書要由義守書店批核後才會加入目錄。</p>' : '') +
         '<div class="mk-actions"><button class="btn primary" type="button" data-add></button>' +
-        (added ? '<button class="btn" type="button" data-done>完成</button>'
-          : '<button class="btn" type="button" data-back>返回修改</button><button class="btn ghost" type="button" data-cancel>取消</button>') + '</div>';
+        (said.length ? '<button class="btn" type="button" data-done>完成</button>'
+          : '<button class="btn" type="button" data-back>返回修改</button>' + (to.cancel ? '<button class="btn ghost" type="button" data-cancel>取消</button>' : '')) + '</div>';
       drawCovers(box);
       var add = box.querySelector('[data-add]');
       function count() {
-        left = chosen().length;
-        add.hidden = !left;
-        add.textContent = '加入 ' + left + ' 本';
+        var n = fresh().length;
+        var m = held().length;
+        add.hidden = !n && !m;
+        add.textContent = [n && (waits ? '提交 ' : '加入 ') + n + ' 本', m && '把' + (n ? '另外 ' : ' ') + m + ' 本放上書架'].filter(Boolean).join('，');
       }
       count();
       box.querySelectorAll('[data-sure]').forEach(function (c) {
         c.addEventListener('change', function () { rows[c.dataset.sure].sure = c.checked; count(); });
       });
-      add.addEventListener('click', function () { send(chosen(), true, '加入中…').then(function () { draw(); }, draw); });
-      if (added) box.querySelector('[data-done]').addEventListener('click', function () { location.reload(); });
+      box.querySelectorAll('[data-which]').forEach(function (c) {
+        c.addEventListener('change', function () {
+          var r = rows[c.dataset.which];
+          r.sure = c.value === 'new';
+          r.same = c.value && !r.sure ? r.match[c.value].id : '';
+          count();
+        });
+      });
+      add.addEventListener('click', function () {
+        var some = fresh().concat(held());
+        send(some, true, waits ? '提交中…' : '加入中…').then(function () { draw(); }, draw);
+      });
+      if (said.length) box.querySelector('[data-done]').addEventListener('click', to.done);
       else {
         box.querySelector('[data-back]').addEventListener('click', back);
-        box.querySelector('[data-cancel]').addEventListener('click', cancel);
+        if (to.cancel) box.querySelector('[data-cancel]').addEventListener('click', to.cancel);
       }
       if (err) handle(err, box);
     }
 
-    send(rows.filter(function (r) { return !r.state; }), false, '檢查中…').then(function () { draw(); }, function (err) { back(); handle(err, box.parentNode || document.querySelector('#page-admin form')); });
+    send(rows.filter(function (r) { return !r.state; }), false, '檢查中…').then(function () { draw(); }, function (err) { back(); handle(err, form); });
+  }
+
+  /* #/list, 批量新增 on 我的書架: a member's own list of books, or the file that
+     匯出書架 saves. The API is workers/search/lists.js. */
+  function renderList(box) {
+    if (!signedIn()) { sessionStorage.setItem('market.after', '#/list'); location.hash = '#/signin'; return; }
+    document.title = '批量新增 — 義守書店';
+    function shelf() { location.hash = '#/shelf'; location.reload(); } // the shelf is read once a page
+    box.innerHTML = '<a class="backlink" href="#/shelf">← 返回我的書架</a><h1>批量新增</h1><div></div><div id="mk-lists"></div>';
+    listEntry(box.querySelector('h1 + div'), {
+      intro: LIST_HOW +
+        '<p class="mk-faint">每本書都要有書名、作者和出版社。其他可選：副題、出版年份、ISBN、叢書、語言、備註。多位作者以頓號或逗號分隔。每天最多 ' + LIST_MOST.toLocaleString('en-US') + ' 本。</p>' +
+        '<p class="mk-faint">目錄已有的書不會重複加入。你的第一份書單要由義守書店批核，管理員會看到你的登入電郵；批准後，之後的書單會即時加入。</p>' +
+        '<p class="mk-faint">「匯出書架」存下的 JSON 檔案也可以在這裏選擇。</p>',
+      extra: '<label class="mk-switch"><input type="checkbox" name="own" checked> 我有這些書，放上我的書架</label>',
+      columns: ['書名', '作者', '出版社', '出版年份', 'ISBN'],
+      own: function () { return box.querySelector('[name=own]').checked; },
+      send: function (books, save, list) {
+        return call('POST', '/api/lists', { list: list, save: save, own: box.querySelector('[name=own]').checked, books: books });
+      },
+      file: function (name, text, form) {
+        if (!/\.json$/i.test(name)) return false;
+        var owned = shelfFile(text);
+        if (!owned) { handle(new Error('這不是「匯出書架」存下的檔案。'), form); return true; }
+        shelfMerge(owned).then(function () {
+          if (window.Analytics) Analytics.step('book_shelved');
+          shelf();
+        }, function (err) { handle(err, form); });
+        return true;
+      },
+      done: shelf
+    });
+    renderMyLists(box.querySelector('#mk-lists'));
+  }
+
+  /** What saveShelf() wrote, as the API takes a shelf, or null. */
+  function shelfFile(text) {
+    var data;
+    try { data = JSON.parse(text); } catch (e) { return null; }
+    var owned = Array.isArray(data) ? data : data && data.owned;
+    if (!Array.isArray(owned)) return null;
+    var items = {};
+    owned.forEach(function (entry) {
+      var id = typeof entry === 'string' ? entry : entry && entry.id;
+      if (id) items[id] = { p: typeof entry.price === 'number' ? entry.price : null, at: new Date().toISOString() };
+    });
+    return items;
+  }
+
+  function renderMyLists(host, data) {
+    if (!data) {
+      call('GET', '/api/me/lists').then(function (d) {
+        renderMyLists(host, d);
+        if (d.lists.some(function (l) { return l.news; })) call('POST', '/api/me/lists/seen').then(function () { checkNews(true); }, function () { /* shown again next time */ });
+      }, function () { /* the form works without it */ });
+      return;
+    }
+    host.innerHTML = !data.lists.length ? '' : '<h2 class="section-title">我上載的書單</h2><ul class="mk-list">' + data.lists.map(function (l) {
+      var rest = l.n - l.added;
+      return '<li>' + esc(when(l.created_at)) + ' · ' + l.n + ' 本 <span class="mk-tag">' + ({ open: '等待批核', approved: '已批准', refused: '未獲批准', hidden: '已移除' }[l.status]) + '</span>' +
+        (l.status === 'approved' ? '<div class="mk-faint">已加入 ' + l.added + ' 本' + (l.left ? '，' + l.left + ' 本正在加入' : rest > 0 ? '，其餘 ' + rest + ' 本目錄已有' : '') + '。</div>' : '') +
+        (l.note ? '<div class="mk-quote">' + esc(l.note) + '</div>' : '') +
+        (l.status === 'open' ? '<div><button class="linkish" type="button" data-withdraw="' + esc(l.id) + '">撤回</button></div>' : '') + '</li>';
+    }).join('') + '</ul>';
+    host.querySelectorAll('[data-withdraw]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (!confirm('撤回這份書單？')) return;
+        call('DELETE', '/api/me/lists/' + encodeURIComponent(b.dataset.withdraw)).then(function (d) { renderMyLists(host, d); }, function (err) { handle(err, host); });
+      });
+    });
+  }
+
+  /* For the shop's admins: members' lists that wait. */
+  function renderLists(host) {
+    call('GET', '/api/admin/lists').then(function (d) {
+      host.innerHTML = !d.lists.length ? '<p class="mk-faint">沒有等待批核的書單。</p>' : '<ul class="mk-list">' + d.lists.map(function (l) {
+        return '<li data-list="' + esc(l.id) + '" data-left="' + l.left + '"><strong>' + l.left + ' 本</strong>' + (l.own ? ' <span class="mk-tag">會放上書架</span>' : '') +
+          '<div>' + userLink({ uid: l.uid, username: l.username, name: l.name }) + ' · ' + esc(l.email) + (l.by_status === 'suspended' ? '（已停用）' : '') +
+          ' <span class="mk-faint">' + esc(when(l.created_at)) + '</span></div>' +
+          '<details><summary>查看書單</summary><div>載入中…</div></details>' +
+          '<div class="mk-actions">' + (l.status === 'approved' ? '<button class="btn primary" type="button" data-to="approved">繼續加入</button>'
+            : '<button class="btn primary" type="button" data-to="approved">批准</button><button class="btn ghost" type="button" data-to="refused">拒絕</button>') +
+          ' <span class="mk-faint" role="status"></span></div></li>';
+      }).join('') + '</ul>';
+      host.querySelectorAll('details').forEach(function (el) {
+        el.addEventListener('toggle', function () {
+          if (!el.open || el.dataset.asked) return;
+          el.dataset.asked = 1;
+          call('GET', '/api/admin/lists/' + encodeURIComponent(el.closest('[data-list]').dataset.list)).then(function (d) {
+            el.lastChild.innerHTML = '<ol class="mk-books">' + d.books.map(function (b) {
+              return '<li>' + esc(b.title) + (b.subtitle ? ' ' + esc(b.subtitle) : '') + ' <span class="mk-faint">' + [b.authors, b.publisher, b.year, b.isbn].filter(Boolean).map(esc).join(' · ') + '</span></li>';
+            }).join('') + '</ol>';
+          }, function (err) { delete el.dataset.asked; el.open = false; handle(err, el.parentNode); });
+        });
+      });
+      host.querySelectorAll('[data-to]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var li = b.closest('[data-list]');
+          var path = '/api/admin/lists/' + encodeURIComponent(li.dataset.list);
+          var status = li.querySelector('[role=status]');
+          var buttons = li.querySelectorAll('[data-to]');
+          var disable = function (on) { buttons.forEach(function (x) { x.disabled = on; }); };
+          var finish = function () { renderLists(host); checkNews(true); };
+          var fail = function (err) { disable(false); status.textContent = ''; handle(err, li); };
+          if (b.dataset.to === 'refused') {
+            var note = prompt('拒絕這份書單，所有書都不會加入。可以寫下原因給這位書友（可留空）：', '');
+            if (note === null) return;
+            disable(true);
+            call('POST', path, { status: 'refused', note: note }).then(finish, fail);
+            return;
+          }
+          if (!confirm('批准後，這些書會加入目錄，這位書友之後的書單也會即時加入，不用再批核。確定？')) return;
+          var total = Number(li.dataset.left);
+          disable(true);
+          (function next(left) {
+            status.textContent = '加入中… ' + (total - left) + ' / ' + total;
+            // A few dozen books a request: workers/search/lists.js.
+            return call('POST', path, { status: 'approved' }).then(function (d) { return d.left ? next(d.left) : finish(); });
+          })(total).catch(fail);
+        });
+      });
+    }, function (err) { handle(err, host); });
   }
 
   function pageLink(p) {
@@ -1660,7 +1846,7 @@
         var id = target.slice(kind.length + 1);
         var before = {};
         try { before = JSON.parse(r.before || '{}') || {}; } catch (e) { /* ignore */ }
-        var label = r.action === 'book.list' ? '上載書單：' + after.publisher + '，' + after.n + ' 本'
+        var label = r.action === 'book.list' ? '上載書單：' + (after.publisher ? after.publisher + '，' : '') + r.n + ' 本'
           : r.action === 'book.correct' ? '更正《' + after.of + '》：' + Object.keys(before).map(function (k) {
             return (COLUMN[k] || k) + '「' + (before[k] === null ? '' : before[k]) + '」改為「' + (after[k] === null ? '' : after[k]) + '」';
           }).join('，')
@@ -1804,18 +1990,31 @@
   var newsAsked = 0; // when
   var newsTurn = 0; // the latest question or answer; an older answer is dropped
 
-  function showNews(n) {
+  function showNews(orders, lists) {
     newsTurn++;
+    showListNews(lists);
+    var n = orders + (lists.lists || 0) + (lists.waiting || 0);
     var account = document.getElementById('account-link');
-    var label = '我的書架及帳戶' + (n ? '（' + n + ' 項交易有更新）' : '');
+    var label = '我的書架及帳戶' + (n ? '（' + n + ' 項更新）' : '');
     var few = n > 9 ? '9+' : String(n || '');
     if (n) account.dataset.news = few; // the style sheet draws it
     else delete account.dataset.news;
     account.title = label;
     account.setAttribute('aria-label', label);
     var tab = document.getElementById('trades-news');
-    tab.innerHTML = n ? few + '<span class="sr-only"> 項有更新</span>' : '';
-    tab.hidden = !n;
+    tab.innerHTML = orders ? (orders > 9 ? '9+' : orders) + '<span class="sr-only"> 項有更新</span>' : '';
+    tab.hidden = !orders;
+  }
+
+  /* Under the tabs: a list of books the member uploaded has been decided, or
+     for an admin, some wait for that. */
+  function showListNews(d) {
+    var at = document.getElementById('lists-news');
+    at.innerHTML = [
+      d.lists && '<a href="#/list">你上載的書單有結果了</a>',
+      d.waiting && '<a href="#/me">有 ' + d.waiting + ' 份書友的書單等待批核</a>',
+    ].filter(Boolean).join(' · ');
+    at.hidden = !at.innerHTML;
   }
 
   /* Asked as the reader moves about and comes back to the page, at most once a
@@ -1825,7 +2024,7 @@
     newsAsked = Date.now();
     var turn = ++newsTurn;
     call('GET', '/api/me/news').then(function (d) {
-      if (turn === newsTurn && signedIn()) showNews(d.orders);
+      if (turn === newsTurn && signedIn()) showNews(d.orders, d);
     }, function () { /* no dot is no harm; asked again later */ });
   }
 
@@ -1843,7 +2042,7 @@
     var turn = ++newsTurn;
     return call('GET', '/api/requests').then(function (d) {
       showTradeCount(d.requests);
-      if (turn === newsTurn) showNews(d.requests.filter(function (q) { return q.news; }).length);
+      if (turn === newsTurn) showNews(d.requests.filter(function (q) { return q.news; }).length, d);
       return d;
     });
   }
@@ -2914,7 +3113,7 @@
     return call('GET', '/api/me/shelf').then(function (d) { return d.items || {}; });
   }
 
-  /** Downloads the shelf as the file that 批量新增 on 我的書架 reads. */
+  /** Downloads the shelf as the file that 批量新增 (renderList) reads. */
   function saveShelf(items) {
     var owned = Object.keys(items).map(function (id) {
       var p = items[id] && items[id].p;

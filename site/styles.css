@@ -2567,6 +2567,31 @@ label ~ .scan-sell {
   background: var(--bg-sunken);
   color: var(--text-faint);
 }
+/* The books of a list, for the admin who approves it. */
+.mk-books {
+  max-height: 60vh;
+  margin: 8px 0;
+  padding-left: 3em;
+  overflow-y: auto;
+}
+.mk-which select {
+  max-width: 100%;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.lists-news {
+  max-width: 1360px; /* as .my-tabs */
+  margin: 0 auto;
+  padding: 12px 20px 0;
+}
+.my-tabs[hidden] + .lists-news {
+  display: none;
+}
 /* Books the catalogue has that may be the one being added. */
 .mk-similar,
 .mk-sheet .mk-similar {

@@ -1,17 +1,18 @@
 /**
- * A publisher's list of books, as it comes out of a spreadsheet: cells pasted
+ * A list of books, a publisher's or a collector's, as it comes out of a spreadsheet: cells pasted
  * from Excel or Google Sheets, or a CSV file. Turned into what
- * POST /api/publisher/books takes. Shared with Node for its test.
+ * POST /api/publisher/books and POST /api/lists take. Shared with Node for its test.
  */
 (function (root) {
   'use strict';
 
   /* What the first line may call each column, folded as in key() below. */
   var COLUMNS = {
-    title: ['書名', '題名', '正題名', '書刊名', '名稱', 'title', 'booktitle'],
+    title: ['書名', '題名', '正題名', '書刊名', '名稱', '書籍名稱', '中文書名', 'title', 'booktitle'],
     subtitle: ['副題', '副書名', '副題名', '副標題', 'subtitle'],
-    authors: ['作者', '著者', '作者譯者', '著譯者', 'author', 'authors'],
-    year: ['出版年份', '年份', '出版年', '出版日期', '出版日', 'year', 'date', 'publicationdate', 'pubdate'],
+    authors: ['作者', '著者', '作者譯者', '著譯者', '作者編者', '編者', '作者名稱', 'author', 'authors', 'authoreditor'],
+    publisher: ['出版社', '出版者', '出版商', '出版', '出版單位', '出版機構', 'publisher'],
+    year: ['出版年份', '年份', '出版年', '出版年月', '出版日期', '出版日', '出版時間', 'year', 'date', 'publicationdate', 'pubdate'],
     isbn: ['isbn', 'isbn13', '國際書號', '書號', '國際標準書號'],
     series: ['叢書', '系列', '叢書名', 'series'],
     language: ['語言', '語文', 'language'],

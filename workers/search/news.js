@@ -7,6 +7,8 @@
  * the other.
  */
 
+import { listNews } from './lists.js';
+
 const SIDES = { buyer: 'buyer_uid', seller: 'seller_uid' };
 
 /**
@@ -27,10 +29,10 @@ export function paymentNews(env, side, at, paymentId, status, column) {
     'id = (SELECT request_id FROM payments WHERE id = ? AND status = ? AND ' + column + ' = ?)', paymentId, status, at);
 }
 
-/** GET /api/me/news: how many orders have something new. */
+/** GET /api/me/news: how many orders have something new, and lists (lists.js). */
 export async function countNews(ctx) {
   const n = await ctx.env.DB.prepare('SELECT COUNT(*) AS n FROM order_news WHERE uid = ?').bind(ctx.user.uid).first('n');
-  return { orders: n || 0 };
+  return { orders: n || 0, ...await listNews(ctx) };
 }
 
 /** They are looking at it now. */

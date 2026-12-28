@@ -116,6 +116,8 @@ function matching(env, match) {
  * { have, similar } for a row about to be added: `have` is the record that is
  * this very book, or null, and `similar` up to three books it may be, as cards
  * of a search. `spellings` are the recorded names of its publisher, if known.
+ * `same` is the one of those with the very same title, and a publisher or
+ * author in common, unless their years differ; null for none.
  */
 export async function findSimilar(env, row, spellings) {
   const names = spellings || (row.publisher && (await publisherNamed(env, row.publisher) || {}).names) || [row.publisher];
@@ -133,7 +135,7 @@ export async function findSimilar(env, row, spellings) {
   ]);
   // The rule since before this file: that book, whoever is said to have made it.
   const have = shared.find((r) => fold(r.title) === fold(row.title) || fold(r.title_display) === fold(row.title)) || null;
-  if (have) return { have, similar: [] };
+  if (have) return { have, similar: [], same: null };
 
   const named = naming.length
     ? await all(env, 'SELECT ' + COLUMNS + ' FROM books b WHERE b.id IN (' + naming.map(() => '?').join(',') + ')', ...naming.map((r) => r.id)) : [];
@@ -143,6 +145,12 @@ export async function findSimilar(env, row, spellings) {
     const score = scores.has(r.id) ? 0 : likely(row, r, publishers);
     if (score) scores.set(r.id, [r, score]);
   }
-  const best = [...scores.values()].sort((a, b) => b[1] - a[1]).slice(0, SHOWN * 3).map(([r]) => r);
-  return { have: null, similar: best.length ? (await asBooks(env, best)).slice(0, SHOWN) : [] };
+  const ranked = [...scores.values()].sort((a, b) => b[1] - a[1]);
+  const best = ranked.slice(0, SHOWN * 3).map(([r]) => r);
+  const twin = ranked.find(([r, score]) => score === 3 && (!row.year || !r.year || Number(row.year) === Number(r.year)));
+  return {
+    have: null,
+    similar: best.length ? (await asBooks(env, best)).slice(0, SHOWN) : [],
+    same: twin ? (await asBooks(env, [twin[0]]))[0] : null,
+  };
 }

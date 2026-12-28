@@ -1,9 +1,9 @@
 # Adding and correcting books
 
-Members add books the catalogue lacks, and the admins of publishers' and
+Members add books the catalogue lacks, one at a time or as a list, and the admins of publishers' and
 authors' pages ([publisher-pages.md](publisher-pages.md),
 [author-pages.md](author-pages.md)) add and correct the books on them. The code
-is `workers/search/books.js`, `workers/search/similar.js` and `site/market.js`.
+is `workers/search/books.js`, `lists.js` and `similar.js` beside it, and `site/market.js`.
 
 ## The same book twice
 
@@ -31,6 +31,30 @@ the columns; only 書名 is needed. Every line is checked as above, 25 at a time
 and shown as new, already there, perhaps there, or wrong, before anything is
 added. All books go under the publisher of the page, whatever the list says. A
 list has up to 2,000 books, and so has a day.
+
+## A member's list
+
+批量新增, on 我的書架 (`#/list`, `workers/search/lists.js`), takes the same from
+any member: a collector's spreadsheet, mostly of books the catalogue lacks. The
+file that 匯出書架 saves goes in there too. It differs from a publisher's list:
+
+- 書名, 作者 and 出版社 are needed for a book that is added. One the catalogue
+  has needs only enough to be found.
+- Old books have no ISBN. A line with the very title, and the publisher or an
+  author, of a book in the catalogue counts as that book, unless the years
+  differ. The member can say it is not.
+- A member's first list waits for the shop's admins, under 我的帳戶 →
+  管理：書友的書單, in `list_books`, not in the catalogue. After one is approved
+  their next lists go straight in, until the shop hides one of them.
+- Approving adds 25 books a request, for as long as the admin's page is open;
+  繼續加入 goes on with a list that was left halfway. What the catalogue got
+  while the list waited is not added again.
+- With 我有這些書, on by default, the whole list goes on the member's shelf:
+  what the catalogue has at once, new books when they are added.
+- 2,000 books a day. A refused or withdrawn list does not count.
+- The member sees each list, and why one was refused, on `#/list`. A decision
+  counts in the dot on their picture until they look, and so do waiting lists
+  for the admins.
 
 ## Corrections
 

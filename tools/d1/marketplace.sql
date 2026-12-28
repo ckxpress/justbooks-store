@@ -440,3 +440,33 @@ CREATE VIEW IF NOT EXISTS people AS
     (SELECT MAX(n.seq) FROM usernames n WHERE n.uid = u.uid) AS renamed,
     (SELECT a.id FROM avatars a WHERE a.uid = u.uid) AS avatar
   FROM users u;
+
+-- Lists of books from members (workers/search/lists.js). A member's first waits
+-- for one of the shop's admins.
+CREATE TABLE IF NOT EXISTS member_lists (
+  id TEXT PRIMARY KEY,
+  uid TEXT NOT NULL,
+  status TEXT NOT NULL,                   -- 'open' | 'approved' | 'refused' | 'hidden'
+  own INTEGER NOT NULL DEFAULT 0,         -- 1: its books go on their shelf too
+  n INTEGER NOT NULL DEFAULT 0,           -- books sent
+  added INTEGER NOT NULL DEFAULT 0,       -- and in the catalogue
+  note TEXT NOT NULL DEFAULT '',          -- why it was refused, for the member
+  news INTEGER NOT NULL DEFAULT 0,        -- 1: decided, and they have not seen it
+  created_at TEXT NOT NULL,
+  decided_at TEXT,
+  decided_by TEXT                         -- NULL if it went straight in
+);
+CREATE INDEX IF NOT EXISTS idx_member_lists_uid ON member_lists(uid, created_at);
+CREATE INDEX IF NOT EXISTS idx_member_lists_status ON member_lists(status, created_at);
+
+-- The books of a list that are not in the catalogue yet. Deleted once they are,
+-- or once the list is refused.
+CREATE TABLE IF NOT EXISTS list_books (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  list TEXT NOT NULL,
+  title TEXT NOT NULL,
+  sure INTEGER NOT NULL,                  -- 1: the member said it is none of those like it
+  doc TEXT NOT NULL                       -- JSON, as in community_docs
+);
+CREATE INDEX IF NOT EXISTS idx_list_books_list ON list_books(list, id);
+CREATE INDEX IF NOT EXISTS idx_list_books_title ON list_books(title);

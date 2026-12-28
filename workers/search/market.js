@@ -16,6 +16,9 @@
 import { verifyIdToken, bearer, AuthError } from './auth.js';
 import { BOOK_COLUMNS, COMMUNITY } from './record.js';
 import { addBook, addList, bookToCorrect, correctBook, hideBooks, listed, undoCorrection, LIST_BODY } from './books.js';
+import {
+  addMemberList, decideList, hideList, listBooks, myLists, seenLists, waitingLists, withdrawList, SHELF_MAX, listNews,
+} from './lists.js';
 import { randomDisplayName } from './display-name.js';
 import { COLUMNS, coversByBook, sameBookIds, withPaths } from './book.js';
 import SF_POINTS from '../../site/data/sf-points.json' with { type: 'json' };
@@ -98,7 +101,7 @@ export async function handleMarket(request, env, respond, later) {
     // Asked before the sign-in email is sent, so there is no token yet.
     if (method === 'POST' && path === '/api/signin-check') return respond(await signinCheck(ctx, await body(request)), 200, noStore);
 
-    const owned = ['me', 'books', 'copies', 'requests', 'recognize', 'lookup', 'reports', 'publisher', 'author', 'covers', 'admin'];
+    const owned = ['me', 'books', 'copies', 'requests', 'recognize', 'lookup', 'reports', 'publisher', 'author', 'covers', 'lists', 'admin'];
     if (!owned.includes(seg[0])) return null;
 
     ctx.user = await authenticate(ctx);
@@ -127,6 +130,10 @@ export async function handleMarket(request, env, respond, later) {
     else if (seg[0] === 'books' && seg[1] && seg[2] === 'cover' && !seg[3] && method === 'PUT') out = await putCover(ctx, write, newId, decodeURIComponent(seg[1]), await body(request, COVER_BODY));
     else if (seg[0] === 'covers' && seg[1] && !seg[2] && method === 'DELETE') out = await dropCover(ctx, write, seg[1]);
     else if (path === '/api/publisher/books' && method === 'POST') out = await addList(ctx, write, newId, await body(request, LIST_BODY));
+    else if (path === '/api/lists' && method === 'POST') out = await addMemberList(ctx, write, newId, await body(request, LIST_BODY));
+    else if (path === '/api/me/lists' && method === 'GET') out = await myLists(ctx);
+    else if (path === '/api/me/lists/seen' && method === 'POST') out = await seenLists(ctx);
+    else if (seg[0] === 'me' && seg[1] === 'lists' && seg[2] && method === 'DELETE') out = await withdrawList(ctx, seg[2]);
     else if (path === '/api/copies' && method === 'POST') out = await addCopy(ctx, await body(request));
     else if (seg[0] === 'copies' && seg[1] && method === 'PATCH') out = await patchCopy(ctx, seg[1], await body(request));
     else if (seg[0] === 'copies' && seg[1] && method === 'DELETE') out = await patchCopy(ctx, seg[1], { status: 'gone' });
@@ -158,6 +165,9 @@ export async function handleMarket(request, env, respond, later) {
     else if (seg[0] === 'admin' && seg[1] === 'reports' && seg[2] && method === 'POST') { adminOnly(ctx); out = await closeReport(ctx, write, seg[2]); }
     else if (path === '/api/admin/claims' && method === 'GET') { adminOnly(ctx); out = await listClaims(ctx); }
     else if (seg[0] === 'admin' && seg[1] === 'claims' && seg[2] && method === 'POST') { adminOnly(ctx); out = await decideClaim(ctx, write, seg[2], await body(request)); }
+    else if (path === '/api/admin/lists' && method === 'GET') { adminOnly(ctx); out = await waitingLists(ctx); }
+    else if (seg[0] === 'admin' && seg[1] === 'lists' && seg[2] && method === 'GET') { adminOnly(ctx); out = await listBooks(ctx, seg[2]); }
+    else if (seg[0] === 'admin' && seg[1] === 'lists' && seg[2] && method === 'POST') { adminOnly(ctx); out = await decideList(ctx, write, newId, seg[2], await body(request)); }
     else if (path === '/api/admin/payouts' && method === 'GET') out = await adminPayouts(ctx);
     else if (seg[0] === 'admin' && seg[1] === 'payouts' && seg[2] && seg[3] === 'auto' && method === 'POST') out = await retryPayout(ctx, seg[2]);
     else if (seg[0] === 'admin' && seg[1] === 'payouts' && seg[2] && method === 'POST') out = await settlePayment(ctx, seg[2], await body(request));
@@ -372,7 +382,7 @@ async function getMe(ctx) {
       terms_due: (await termsAccepted(ctx.env, u.uid)) ? '' : TERMS,
       // Whether to offer to correct books: any page they run, or all of them.
       corrects: isAdmin(u) || (await runsAny(ctx.env, u.uid)),
-      ...(isAdmin(u) ? { reports: await openReports(ctx.env), claims: await openClaims(ctx.env) } : {}),
+      ...(isAdmin(u) ? { reports: await openReports(ctx.env), claims: await openClaims(ctx.env), lists: (await listNews(ctx)).waiting } : {}),
     },
     payments: paymentsEnabled(ctx.env),
   };
@@ -974,7 +984,6 @@ async function myCopies(ctx) {
  * revisions and no daily write cap: it is the reader's own list, and every
  * tap on ＋ 我有 writes it.
  */
-export const SHELF_MAX = 3000;
 const SHELF_BODY_MAX = 512 * 1024;
 
 function shelfId(id) {
@@ -1310,6 +1319,7 @@ async function myRequests(ctx) {
   const covers = bare.length ? await coversByBook(ctx.env, bare) : new Map();
   return {
     requests: rows.map((r) => ({ ...r, news: !!r.news, cover: r.cover || covers.get(r.book_id) || '', role: r.buyer_uid === ctx.user.uid ? 'buyer' : 'seller' })),
+    ...await listNews(ctx),
   };
 }
 
@@ -1588,7 +1598,7 @@ async function adminHide(ctx, input) {
   } else if (kind === 'list') {
     const ids = await listed(env, id);
     if (!ids.length) throw new HttpError(404, 'no such list');
-    await write(ctx, 'admin.hide', 'list:' + id, null, null, await hideBooks(env, ids));
+    await write(ctx, 'admin.hide', 'list:' + id, null, null, [...await hideBooks(env, ids), ...hideList(env, id)]);
   } else if (kind === 'user') {
     await write(ctx, 'admin.suspend', 'user:' + id, null, null, [
       env.DB.prepare("UPDATE users SET status = 'suspended', updated_at = ? WHERE uid = ?").bind(at, id),
@@ -1608,11 +1618,14 @@ async function adminRecent(ctx) {
     "SELECT r.seq, r.uid, u.name, u.username, r.action, r.target, r.after, r.at," +
     " CASE r.action WHEN 'book.correct' THEN r.before END AS before," +
     // A publisher's covers come by the hundred: the latest speaks for its day.
-    " CASE r.action WHEN 'cover.page' THEN (SELECT COUNT(*) FROM revisions x WHERE x.uid = r.uid AND x.action = r.action AND substr(x.at, 1, 10) = substr(r.at, 1, 10)) END AS n," +
+    " CASE r.action WHEN 'cover.page' THEN (SELECT COUNT(*) FROM revisions x WHERE x.uid = r.uid AND x.action = r.action AND substr(x.at, 1, 10) = substr(r.at, 1, 10))" +
+    // A list comes 25 books at a time.
+    " WHEN 'book.list' THEN (SELECT SUM(json_extract(x.after, '$.n')) FROM revisions x WHERE x.target = r.target AND x.action = r.action) END AS n," +
     " CASE WHEN r.action IN ('cover.add', 'cover.page') THEN EXISTS (SELECT 1 FROM covers c WHERE c.id = json_extract(r.after, '$.cover') AND c.small <> '') END AS there" +
     ' FROM revisions r LEFT JOIN people u ON u.uid = r.uid' +
-    " WHERE r.action IN ('book.add', 'book.list', 'book.correct', 'copy.add', 'user.update', 'user.username', 'user.avatar', 'publisher.update', 'author.update', 'cover.add')" +
-    " OR r.seq IN (SELECT MAX(seq) FROM revisions WHERE action = 'cover.page' GROUP BY uid, substr(at, 1, 10)) ORDER BY r.seq DESC LIMIT 200"
+    " WHERE r.action IN ('book.add', 'book.correct', 'copy.add', 'user.update', 'user.username', 'user.avatar', 'publisher.update', 'author.update', 'cover.add')" +
+    " OR r.seq IN (SELECT MAX(seq) FROM revisions WHERE action = 'cover.page' GROUP BY uid, substr(at, 1, 10))" +
+    " OR r.seq IN (SELECT MAX(seq) FROM revisions WHERE action = 'book.list' GROUP BY target) ORDER BY r.seq DESC LIMIT 200"
   ).all();
   return { recent: res.results || [] };
 }
