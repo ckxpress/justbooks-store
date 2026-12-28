@@ -17,7 +17,7 @@ import BookUrl from '../../site/book-url.js';
 import UserUrl from '../../site/user-url.js';
 import { findBook } from './book.js';
 import { findPerson, publicPage } from './market.js';
-import { findPublisher } from './publisher.js';
+import { findPublisher, publisherBooks } from './publisher.js';
 import { authorBooks, findAuthor } from './author.js';
 import AuthorNames from '../../site/author-names.js';
 import ScopePath from '../../site/scope-path.js';
@@ -70,12 +70,12 @@ export async function bookPage(request, env, shell = siteShell) {
 
 /**
  * /publisher/<name>/. Another spelling of the name moves to the publisher's
- * own address. `booksOf(names, limit)` answers the first books under any of
- * the names, as { rows, total }.
+ * own address. ?page=2 and on are the rest of the books.
  */
-export function publisherPage(request, env, booksOf, shell = siteShell) {
+export function publisherPage(request, env, shell = siteShell) {
+  const n = pageIn(request);
   return namePage('publisher', request, shell, (key) => findPublisher(env, key),
-    async (found) => ({ names: found.names, near: found.near, ...(await booksOf(found.names)), ...setByAdmin(found) }));
+    async (found) => ({ names: found.names, near: found.near, ...(await publisherBooks(env, found, n)), ...setByAdmin(found) }));
 }
 
 /** What the page's own admin set (page-admin.js), as ScopePage.page() takes it. */
@@ -88,9 +88,11 @@ function setByAdmin({ main, page }) {
   };
 }
 
-/** /author/<name>/, the same, with ?page=2 and on for the rest of the books. */
+const pageIn = (request) => Number(new URL(request.url).searchParams.get('page')) || 1;
+
+/** /author/<name>/, the same. */
 export function authorPage(request, env, shell = siteShell) {
-  const n = Number(new URL(request.url).searchParams.get('page')) || 1;
+  const n = pageIn(request);
   return namePage('author', request, shell, (key) => findAuthor(env, key),
     async (found) => ({ ...(await authorBooks(env, found, n)), ...setByAdmin(found) }));
 }

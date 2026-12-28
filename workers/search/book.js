@@ -198,6 +198,53 @@ export async function asBooks(env, rows) {
   return [...out.values()];
 }
 
+const PAGE = 60;
+
+/**
+ * Page `n` of the books that `rows` are records of, each once whichever formats
+ * it is in: { books, slice, pages }. The rows need what site/book-url.js reads,
+ * `cover`, `zh_first` and `title_display`.
+ */
+export async function numberedPage(env, rows, n) {
+  const books = await distinct(env, rows);
+  const text = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  // As a search lists them: books with a cover first, then Chinese, by title.
+  books.sort((a, b) => !a.cover - !b.cover || a.zh_first - b.zh_first || text(a.title_display, b.title_display) || text(a.id, b.id));
+  return {
+    books,
+    slice: Number.isInteger(n) && n > 0 ? books.slice((n - 1) * PAGE, n * PAGE) : [],
+    pages: Math.ceil(books.length / PAGE),
+  };
+}
+
+/** One row for each book: records that share an ISBN, or are its formats, are one. */
+async function distinct(env, rows) {
+  const byIsbn = new Map();
+  const units = [];
+  for (const row of rows) {
+    const isbn = BookUrl.isbnOf(row);
+    if (!isbn) units.push(row);
+    else if (byIsbn.has(isbn)) byIsbn.get(isbn).push(row);
+    else byIsbn.set(isbn, [row]);
+  }
+  for (const same of byIsbn.values()) units.push(...BookUrl.books(same).map((book) => BookUrl.combine(book)));
+
+  const leads = new Map();
+  try {
+    // One parameter: the largest publishers have ten thousand books.
+    const found = await all(env, 'SELECT id, lead FROM editions WHERE id IN (SELECT value FROM json_each(?))', [JSON.stringify(units.map((r) => r.id))]);
+    for (const r of found) leads.set(r.id, r.lead);
+  } catch (err) {
+    if (!missingTable(err)) throw err;
+  }
+  const out = new Map();
+  for (const row of units) {
+    const book = leads.get(row.id) || row.id;
+    if (!out.has(book) || row.id === book) out.set(book, row);
+  }
+  return [...out.values()];
+}
+
 /** id -> the ids of every record of the same book, itself included. */
 export async function sameBookIds(env, ids) {
   const rows = await inChunks(env, [...new Set(ids)], (holes) =>

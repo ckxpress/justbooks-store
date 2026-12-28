@@ -170,8 +170,8 @@ const VIEW_TOGGLE = '<div class="viewtoggle" role="group" aria-label="版面">' 
   '<button type="button" data-view="grid" class="active" title="格狀">▦</button>' +
   '<button type="button" data-view="list" title="列表">☰</button></div>';
 
-/* An author's books are on numbered pages, `scope.page` of `scope.pages`. The
- * rest are a filter in the app, which has none for authors. */
+/* A publisher's and an author's books are on numbered pages, `scope.page` of
+ * `scope.pages`. The rest are the first books and a filter in the app. */
 function page(shell, scope, name, siblings) {
   // What the admin of a publisher's or an author's page set on it
   // (workers/search/page-admin.js). `admin` is the place where site/market.js
@@ -181,7 +181,8 @@ function page(shell, scope, name, siblings) {
   const at = (n) => href(scope.dir) + (n > 1 ? '?page=' + n : '');
   const url = ORIGIN + at(scope.page || 1);
   const all = esc(scope.facet === 'author' ? '/#/?q=' + encodeURIComponent(about.main || name) : appLink(scope.facet, scope.names || scope.value));
-  const shown = Math.min(scope.rows.length, scope.total);
+  // Only the scopes without pages leave some out.
+  const shown = scope.pages ? scope.total : Math.min(scope.rows.length, scope.total);
   const turn = (n, text) => (n >= 1 && n <= scope.pages ? '<a class="btn" href="' + esc(at(n)) + '">' + text + '</a>' : '');
   const which = numbered ? '，第 ' + scope.page + ' 頁，共 ' + scope.pages + ' 頁' : shown < scope.total ? '，以下為首 ' + shown + ' 筆' : '';
   const more = numbered

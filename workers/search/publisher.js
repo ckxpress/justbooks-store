@@ -3,6 +3,7 @@
  * made by tools/d1/publishers.js; the rules are tools/publishers/names.js.
  */
 import ScopePath from '../../site/scope-path.js';
+import { asBooks, COLUMNS, numberedPage } from './book.js';
 import { addressOf, all, chosenNames, holes, orNone, pageOf } from './chosen.js';
 
 // Bindings D1 takes in one query, less those the rest of it needs. The most
@@ -58,6 +59,28 @@ async function described(env, { main, total }) {
     total,
     near: near.map((n) => chosen.get(n) || n),
     page,
+  };
+}
+
+/**
+ * Page `n` of a publisher's books, each once whichever formats it is in, as
+ * { rows, total, page, pages }.
+ */
+export async function publisherBooks(env, { names }, n) {
+  // Only what it takes to tell books apart and sort them. The largest
+  // publishers have ten thousand, of which a page shows sixty.
+  const records = await all(env,
+    "SELECT id, dataset, title, parallel_title, subtitle, isbn, CASE cover WHEN '' THEN '' ELSE '1' END AS cover, zh_first, title_display" +
+    ' FROM books WHERE publisher IN (' + holes(names) + ')', ...names);
+  const { books, slice, pages } = await numberedPage(env, records, n);
+  const ids = slice.map((r) => r.id);
+  const found = ids.length ? await all(env, 'SELECT ' + COLUMNS + ' FROM books b WHERE b.id IN (' + holes(ids) + ')', ...ids) : [];
+  const byId = new Map(found.map((r) => [r.id, r]));
+  return {
+    rows: await asBooks(env, ids.filter((id) => byId.has(id)).map((id) => byId.get(id))),
+    total: books.length,
+    page: n,
+    pages,
   };
 }
 

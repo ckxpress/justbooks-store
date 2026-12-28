@@ -64,7 +64,10 @@ and each load of English titles. A publisher added in between has a page at once
 but is not merged until then.
 
 The Worker draws the page (`publisherPage` in `workers/search/page.js`) with the
-layout `tools/build-pages.js` uses for categories, years and languages.
+layout `tools/build-pages.js` uses for categories, years and languages. The books
+are 60 a page (`?page=2`), each once however many records or formats it has, and
+the total counts them the same way. 瀏覽 and the search count records, so their
+number for a publisher can be a little higher.
 
 This needs one route, set once in the Cloudflare dashboard:
 

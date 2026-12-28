@@ -7,13 +7,11 @@
  * table, made by tools/d1/authors.js, only says which names are one author.
  */
 import AuthorNames from '../../site/author-names.js';
-import BookUrl from '../../site/book-url.js';
 import ScopePath from '../../site/scope-path.js';
 import Tokenize from '../../site/tokenize.js';
-import { asBooks, COLUMNS } from './book.js';
+import { asBooks, COLUMNS, numberedPage } from './book.js';
 import { addressOf, all, chosenNames, orNone, pageOf } from './chosen.js';
 
-const PAGE = 60;
 // The most spellings one name has is under ten.
 const NAMES_MAX = 30;
 // The most books one name has is about a thousand.
@@ -85,13 +83,7 @@ export async function authorBooks(env, { names }, n) {
   const lines = (await linesWith(env, names, COLUMNS + ', b.title_display, b.zh_first'))
     .filter((row) => AuthorNames.names(row.authors).some((name) => wanted.has(name)));
 
-  const books = await distinct(env, lines);
-  const text = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-  // As a search lists them: books with a cover first, then Chinese, by title.
-  books.sort((a, b) => !a.cover - !b.cover || a.zh_first - b.zh_first || text(a.title_display, b.title_display) || text(a.id, b.id));
-
-  const pages = Math.ceil(books.length / PAGE);
-  const slice = Number.isInteger(n) && n > 0 ? books.slice((n - 1) * PAGE, n * PAGE) : [];
+  const { books, slice, pages } = await numberedPage(env, lines, n);
   const counts = new Map();
   for (const row of books) {
     for (const name of AuthorNames.names(row.authors)) {
@@ -107,32 +99,6 @@ export async function authorBooks(env, { names }, n) {
     pages,
     near: [...new Set(near.map((name) => chosen.get(name) || name))],
   };
-}
-
-/** One row for each book: records that share an ISBN, or are its formats, are one. */
-async function distinct(env, rows) {
-  const byIsbn = new Map();
-  const units = [];
-  for (const row of rows) {
-    const isbn = BookUrl.isbnOf(row);
-    if (!isbn) units.push(row);
-    else if (byIsbn.has(isbn)) byIsbn.get(isbn).push(row);
-    else byIsbn.set(isbn, [row]);
-  }
-  for (const same of byIsbn.values()) units.push(...BookUrl.books(same).map((book) => BookUrl.combine(book)));
-
-  const leads = new Map();
-  for (let i = 0; i < units.length; i += 90) {
-    const ids = units.slice(i, i + 90).map((r) => r.id);
-    const found = await all(env, 'SELECT id, lead FROM editions WHERE id IN (' + ids.map(() => '?').join(',') + ')', ...ids).catch(orNone);
-    for (const r of found) leads.set(r.id, r.lead);
-  }
-  const out = new Map();
-  for (const row of units) {
-    const book = leads.get(row.id) || row.id;
-    if (!out.has(book) || row.id === book) out.set(book, row);
-  }
-  return [...out.values()];
 }
 
 /** Every author with at least `min` books, as [name, total]. The name is the
