@@ -1975,7 +1975,12 @@
      may be an old address, so it is changed to the person's current one. */
   function renderUser(box, key) {
     var from = location.href;
-    knowMe().then(function () { return call('GET', '/api/users/' + encodeURIComponent(key), null, false); }).then(function (d) {
+    var firstBooks; // of the shelf, asked for at the same time: each takes seconds
+    knowMe().then(function () {
+      firstBooks = shelfFrom(key, 0);
+      firstBooks.catch(function () { /* private, or said by renderUserShelf() */ });
+      return call('GET', '/api/users/' + encodeURIComponent(key), null, false);
+    }).then(function (d) {
       if (location.href !== from) return; // gone elsewhere since
       var u = d.user;
       document.title = u.name + ' — 義守書店';
@@ -2006,7 +2011,7 @@
       safetyLinks(box, function () { renderUser(box, key); });
       var host = box.querySelector('#mk-shelf');
       if (!host) return;
-      renderUserShelf(box, u.uid, books, rest);
+      renderUserShelf(box, u.uid, books, rest, firstBooks);
       var tabs = box.querySelectorAll('.mk-shelf-tabs .tab');
       function show(what) {
         // The style sheet hides the others, so books still to load follow it too.
@@ -2046,28 +2051,36 @@
     return books;
   }
 
-  /** The books for sale, then the others on the shelf. */
-  function renderUserShelf(box, uid, books, rest) {
+  /** A page of the books on someone's shelf that are not for sale. */
+  function shelfFrom(key, offset) {
+    return call('GET', '/api/users/' + encodeURIComponent(key) + '/shelf?unlisted=1&offset=' + offset, null, false);
+  }
+
+  /** The books for sale, then the others on the shelf, whose first page is on its way. */
+  function renderUserShelf(box, uid, books, rest, firstBooks) {
     var host = box.querySelector('#mk-shelf');
     var more = box.querySelector('#mk-shelf-more');
     var add = window.BookGrid(host);
     var shown = 0;
     add(books);
-    function load() {
+    function load(page) {
+      more.textContent = '載入中…';
+      more.hidden = false;
       more.disabled = true;
-      call('GET', '/api/users/' + encodeURIComponent(uid) + '/shelf?unlisted=1&offset=' + shown, null, false).then(function (d) {
+      page.then(function (d) {
         add(d.rows);
         shown += d.rows.length;
+        more.textContent = '顯示更多';
         more.hidden = !d.rows.length || shown >= d.total;
         more.disabled = false;
       }, function () {
         // Below everything else on the page, so say it here.
         more.textContent = '載入不到，再試一次';
-        more.hidden = more.disabled = false;
+        more.disabled = false;
       });
     }
-    more.addEventListener('click', function () { more.textContent = '顯示更多'; load(); });
-    if (rest) load();
+    more.addEventListener('click', function () { load(shelfFrom(uid, shown)); });
+    if (rest) load(firstBooks);
   }
 
   function renderAdd(box) {
