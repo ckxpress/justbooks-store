@@ -90,6 +90,7 @@ npm run test:market     # accounts, listings, orders and payments
 npm run test:books      # book pages and addresses
 npm run test:worker     # what a search costs in database reads
 npm run test:sf         # SF pickup points
+npm run test:list       # reading a publisher's list of books
 npm run test:english    # which English titles are loaded, and their counts
 npm run test:scan       # photo and barcode matching
 npm run test:covers     # cover lookup

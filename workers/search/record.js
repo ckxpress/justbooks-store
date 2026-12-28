@@ -11,6 +11,8 @@
  */
 import N from '../../tools/lib/normalize.js';
 import tokenize from '../../site/tokenize.js';
+import AuthorNames from '../../site/author-names.js';
+import Corrections from '../../tools/lib/corrections.js';
 
 export const COMMUNITY = 'community';
 
@@ -21,7 +23,7 @@ export const COMMUNITY = 'community';
  * same rowid and overwrite it with INSERT OR REPLACE. */
 export const COMMUNITY_ROWID_BASE = 1000000000000;
 
-const CJK = /[㐀-䶿一-鿿豈-﫿぀-ヿ가-힯]/;
+const { CJK } = Corrections;
 
 const LIMITS = {
   title: 300, subtitle: 300, parallelTitle: 300, author: 120, authors: 10,
@@ -65,26 +67,9 @@ export function buildCommunityRecord(input) {
       return display === name ? { name } : { name, display };
     });
 
-  let isbns = [];
-  if (input.isbn) {
-    isbns = N.parseIsbns(String(input.isbn));
-    if (!isbns.length) throw new InputError('that ISBN is not 10 or 13 digits');
-    for (const i of isbns) {
-      if (!validIsbn13(i.isbn13)) throw new InputError('that ISBN has a wrong check digit');
-    }
-  }
-
-  let year = null;
-  if (input.year !== undefined && input.year !== null && input.year !== '') {
-    year = parseInt(input.year, 10);
-    const max = new Date().getUTCFullYear() + 2;
-    if (!Number.isFinite(year) || year < 1400 || year > max) throw new InputError('year should be between 1400 and ' + max);
-  }
-
-  const language = String(input.language || '').trim().toLowerCase().slice(0, LIMITS.language) ||
-    (CJK.test(title) ? 'zh' : 'und');
-  if (!LANGS.has(language)) throw new InputError('unknown language code');
-
+  const isbns = isbnsOf(input.isbn);
+  const year = yearOf(input.year);
+  const language = languageOf(input.language, title);
   const seriesTitle = text(input.series, LIMITS.series);
 
   const rec = {
@@ -105,10 +90,79 @@ export function buildCommunityRecord(input) {
   };
   // The Open Library edition its details came from, when they did (lookup.js).
   if (/^OL\d+M$/.test(input.openlibrary || '')) rec.openlibrary = input.openlibrary;
+  return describe(rec);
+}
+
+function describe(rec) {
   // The generated one says a book was published in Hong Kong; these were not.
   rec.description = rec.openlibrary ? null : N.buildDescription(rec);
   rec.copyright = N.buildCopyright(rec);
   return rec;
+}
+
+function isbnsOf(given) {
+  if (!given) return [];
+  const isbns = N.parseIsbns(String(given));
+  if (!isbns.length) throw new InputError('that ISBN is not 10 or 13 digits');
+  for (const i of isbns) {
+    if (!validIsbn13(i.isbn13)) throw new InputError('that ISBN has a wrong check digit');
+  }
+  return isbns;
+}
+
+function yearOf(given) {
+  if (given === undefined || given === null || given === '') return null;
+  const year = parseInt(given, 10);
+  const max = new Date().getUTCFullYear() + 2;
+  if (!Number.isFinite(year) || year < 1400 || year > max) throw new InputError('year should be between 1400 and ' + max);
+  return year;
+}
+
+function languageOf(given, title) {
+  const language = String(given || '').trim().toLowerCase().slice(0, LIMITS.language) || (CJK.test(title) ? 'zh' : 'und');
+  if (!LANGS.has(language)) throw new InputError('unknown language code');
+  return language;
+}
+
+/* A corrected column from what was typed. Authors stay one line, as `books`
+ * has them, so that "Beethoven, Ludwig van" is not taken apart. */
+const CORRECTED = {
+  title: (v) => text(v, LIMITS.title),
+  subtitle: (v) => text(v, LIMITS.subtitle),
+  parallel_title: (v) => text(v, LIMITS.parallelTitle),
+  authors: (v) => text(v, 1200).split(/[,，、;；]/).map((a) => a.trim()).filter(Boolean).join(', '),
+  publisher: (v) => text(v, LIMITS.publisher),
+  year: yearOf,
+  isbn: (v) => (isbnsOf(v)[0] || { isbn13: '' }).isbn13,
+  series: (v) => text(v, LIMITS.series),
+  language: (v, title) => languageOf(v, title),
+};
+
+/** What `input` changes in `row`, by column. What is left out, or is as it
+ * was, is not in it, so an old value this form would refuse can stay. */
+export function correctedFields(input, row) {
+  const same = (a, b) => N.clean(a === null ? '' : a) === N.clean(b === null ? '' : b);
+  const out = {};
+  for (const column of Corrections.COLUMNS) {
+    if (!(column in input) || same(input[column], row[column])) continue;
+    const value = CORRECTED[column](input[column], input.title || row.title);
+    if (!same(value, row[column])) out[column] = value;
+  }
+  if ('title' in out && !out.title) throw new InputError('a title is required');
+  return out;
+}
+
+/** A member's record with corrected columns in it. */
+export function correctedRecord(rec, fields) {
+  const out = { ...rec };
+  for (const [column, value] of Object.entries(fields)) {
+    if (column === 'parallel_title') out.parallelTitle = value;
+    else if (column === 'series') out.series = value ? { title: value } : null;
+    else if (column === 'authors') out.authors = AuthorNames.split(value).map((name) => ({ name }));
+    else if (column === 'isbn') Object.assign(out, { isbn: value, isbns: isbnsOf(value) });
+    else out[column] = value;
+  }
+  return describe(out);
 }
 
 function validIsbn13(d) {
@@ -118,15 +172,10 @@ function validIsbn13(d) {
   return (10 - (sum % 10)) % 10 === Number(d[12]);
 }
 
-function displayTitleOf(rec) {
-  if (!CJK.test(rec.title || '') && CJK.test(rec.parallelTitle || '')) return rec.parallelTitle;
-  return rec.title || '';
-}
-
 /** The `books` row, column for column as tools/build-sqlite.js insertBook() writes it. */
 export function bookRow(rec) {
   const authors = (rec.authors || []).map((a) => a.display || a.name).join(', ');
-  const display = displayTitleOf(rec);
+  const display = Corrections.displayTitle(rec.title, rec.parallelTitle);
   return {
     id: rec.id,
     dataset: COMMUNITY,

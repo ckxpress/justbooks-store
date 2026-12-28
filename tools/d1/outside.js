@@ -5,7 +5,8 @@
  * only in D1: they are not in git, in site/data/books.db or in the sitemap.
  *
  * What the tools that do handle those three need to know about them: which
- * rows they are, and what they add to the counts in `facet_counts`.
+ * rows they are, and what they add to the counts in `facet_counts`, where the
+ * books members add count the same way.
  */
 
 const { FACET_LIMIT } = require('../../site/schema.js');
@@ -18,19 +19,20 @@ const ROWID_BASE = 500000000000;
 const ROWID_END = 1000000000000;
 
 /* What these rows can hold of each facet; classification and availability are
- * always empty. The keys are those of SQL_FACET in site/schema.js. */
+ * always empty. The keys are those of SQL_FACET in site/schema.js. A row that
+ * does not say whose it is comes from Open Library, where all have an ISBN. */
 const VALUES = {
-  dataset: () => DATASET,
-  source: () => DATASET + '#0',
+  dataset: (r) => r.dataset || DATASET,
+  source: (r) => (r.dataset || DATASET) + '#0',
   language: (r) => r.language || '',
   publisher: (r) => r.publisher || '',
   year: (r) => (r.year === null || r.year === undefined ? '' : String(r.year)),
-  identifier: () => 'isbn',
+  identifier: (r) => (r.isbn === '' || r.isbn === null ? '' : 'isbn'),
 };
 
 const keyOf = (scope, facet, value) => JSON.stringify([scope, facet, value]);
 
-/** What rows of { publisher, year, language } add to facet_counts: key -> n. */
+/** What rows of { dataset, isbn, publisher, year, language } add to facet_counts: key -> n. */
 function countFacets(rows) {
   const facets = Object.keys(VALUES);
   const counts = new Map();

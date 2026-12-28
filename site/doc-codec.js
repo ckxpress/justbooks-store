@@ -75,10 +75,33 @@ function decodeDoc(value) {
   return out;
 }
 
+/* Fields that repeat a column of `books` in the source's own words. */
+var DOC_REPEATS = {
+  title: ['titleFull'],
+  subtitle: ['titleFull'],
+  authors: ['authors', 'statementOfResponsibility'],
+  publisher: ['copyright'],
+  year: ['dateRaw', 'copyright'],
+  series: ['series'],
+};
+
+/** The record without what a correction of these columns made out of date
+ * (tools/lib/corrections.js). The row then speaks for them. */
+function dropCorrected(rec, columns) {
+  if (!columns || !columns.length) return rec;
+  var out = Object.assign({}, rec);
+  columns.forEach(function (column) {
+    (DOC_REPEATS[column] || []).forEach(function (field) { delete out[field]; });
+  });
+  if (out.description && out.description.source === 'derived') delete out.description;
+  return out;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { DOC_FIELDS: DOC_FIELDS, encodeDoc: encodeDoc, decodeDoc: decodeDoc };
+  module.exports = { DOC_FIELDS: DOC_FIELDS, encodeDoc: encodeDoc, decodeDoc: decodeDoc, dropCorrected: dropCorrected };
 }
 
 if (typeof window !== 'undefined') {
   window.decodeDoc = decodeDoc;
+  window.dropCorrected = dropCorrected;
 }

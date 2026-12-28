@@ -76,6 +76,9 @@ const outside = Outside.countFacets([
 check('counted whole and within each other', outside.get(k('', 'publisher', 'Penguin')) === 2 &&
   outside.get(k('language:en', 'year', '2020')) === 2 && outside.get(k('publisher:Penguin', 'language', 'en')) === 2 &&
   !outside.has(k('', 'publisher', '')), [...outside]);
+const theirs = Outside.countFacets([{ dataset: 'community', isbn: '', publisher: '東立', year: 2020, language: 'zh' }]);
+check('a book a member added counts as its own', theirs.get(k('', 'publisher', '東立')) === 1 && theirs.get(k('', 'dataset', 'community')) === 1 &&
+  !theirs.has(k('', 'identifier', 'isbn')), [...theirs]);
 const asked = [];
 const merged = Outside.mergeFacets(
   new Map([[k('', 'language', 'en'), 10], [k('language:en', 'year', '2020'), 5], [k('', 'publisher', '東立'), 7]]),

@@ -11,6 +11,7 @@
  * `kind` is 'publisher' or 'author' throughout (chosen.js). It is part of table
  * and column names, so it never comes from a request unchecked.
  */
+import AuthorNames from '../../site/author-names.js';
 import ScopePath from '../../site/scope-path.js';
 import { authorNamed, findAuthor } from './author.js';
 import { all, holes, orNone } from './chosen.js';
@@ -94,6 +95,34 @@ async function shown(env, kind, recorded) {
   return found
     ? { [kind]: recorded, name: found.name, href: ScopePath.scopeHref(kind, found.name), total: found.total }
     : { [kind]: recorded, name: recorded, href: '', total: 0 };
+}
+
+/** Whether this member runs any page: only then are they offered to correct books. */
+export async function runsAny(env, uid) {
+  return !!(await env.DB.prepare(
+    KINDS.map((kind) => `SELECT 1 AS yes FROM ${kind}_claims WHERE uid = ?1 AND status = 'approved'`).join(' UNION ALL ') + ' LIMIT 1'
+  ).bind(uid).first());
+}
+
+/**
+ * Whether a book with this publisher and these authors is on a page this
+ * member runs. Every page is, for the shop's admins. An author's page is that
+ * of everyone with the name, so its admin reaches the books of all of them.
+ */
+export async function runsPageOf(ctx, { publisher, authors }) {
+  const { env, user } = ctx;
+  if (user.role === 'admin') return true;
+  const recorded = { publisher: [publisher], author: AuthorNames.names(authors) };
+  for (const kind of KINDS) {
+    const claims = rows(await env.DB.prepare(`SELECT ${kind} AS recorded FROM ${kind}_claims WHERE uid = ? AND status = 'approved'`).bind(user.uid).all());
+    for (const claim of claims) {
+      const found = await NAMED[kind](env, claim.recorded);
+      if (!found || !recorded[kind].some((name) => found.names.includes(name))) continue;
+      const admin = await adminOf(env, kind, found);
+      if (admin && admin.uid === user.uid) return true;
+    }
+  }
+  return false;
 }
 
 export async function addClaim(ctx, write, kind, id, input) {

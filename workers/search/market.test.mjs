@@ -9,6 +9,7 @@ import worker from './index.js';
 import { resetKeyCache, JWKS_URL } from './auth.js';
 import { fpsRouting } from './pay.js';
 import { COMMUNITY_ROWID_BASE } from './record.js';
+import Corrections from '../../tools/lib/corrections.js';
 import UserUrl from '../../site/user-url.js';
 import Tokenize from '../../site/tokenize.js';
 
@@ -1534,6 +1535,140 @@ env.OPEN_SIGNUP = '';
   check('and leaves other pages alone', (await page('Dorothy-Tse')).status === 200);
   await decide('author-y', 'ended');
   check('a role that is ended is gone, and the page stays', (await edit(Y, { name: '' }, '謝曉虹')).status === 403 && (await page('Dorothy-Tse')).status === 200);
+  env.OPEN_SIGNUP = '';
+}
+
+/* ------------------------------------------------ adding and correcting books */
+{
+  env.OPEN_SIGNUP = '1';
+  let n = 9800;
+  const put = (id, title, authors, publisher, isbn = '', subtitle = '', year = 2020) => {
+    db.prepare("INSERT INTO books (rowid, id, dataset, title, title_display, zh_first, subtitle, parallel_title, authors, publisher, year, isbn, language, series, classification, ref, cover) VALUES (?, ?, ?, ?, ?, 0, ?, '', ?, ?, ?, ?, 'zh', '', '', '', '')")
+      .run(++n, id, id.split(':')[0], title, title, subtitle, authors, publisher, year, isbn);
+    db.prepare('INSERT INTO books_fts (rowid, search) VALUES (?, ?)').run(n, Tokenize.indexTokens([title, subtitle, authors, publisher, isbn].join(' ')).join(' '));
+  };
+  const listed = (name, main, total) => db.prepare('INSERT INTO publishers (name, slug, main, total) VALUES (?, ?, ?, ?)').run(name, name, main, total);
+  listed('海角出版社有限公司', '海角出版社有限公司', 4);
+  listed('海角出版社', '海角出版社有限公司', 4);
+  put('hkpl-2025:w1', '山中來信', '周行', '海角出版社', '9789881000019');
+  put('ncl-2025:w1', '山中來信', '周行', '海角出版社', '9789881000019');
+  put('hkpl-2025:w2', '小學數學練習', '林一', '海角出版社有限公司', '', '第一冊');
+  put('hkpl-2025:w3', '島上的燈塔與看守人', '何立', '遠岸書屋');
+  put('hkpl-2025:w4', '無人署名的詩', '', '');
+  put('hkpl-2025:w5', '夜航', '周行', '遠岸書屋', '9789881000026');
+  db.exec("INSERT INTO facet_counts VALUES ('', 'publisher', '海角出版社', 2), ('', 'year', '2020', 6)");
+  const E = await token('cape-e', 'e@cape.example');
+  const F = await token('writer-f', 'f@example.com');
+  const M = await token('member-m', 'm@example.com');
+  const count = (facet, value) => db.prepare("SELECT n FROM facet_counts WHERE scope = '' AND facet = ? AND value = ?").get(facet, value).n;
+  const total = () => db.prepare('SELECT COUNT(*) AS n FROM books').get().n;
+  const finds = (words) => db.prepare('SELECT b.id FROM books_fts f JOIN books b ON b.rowid = f.rowid WHERE books_fts MATCH ?').all(Tokenize.indexTokens(words).map((w) => '"' + w + '"').join(' AND ')).map((x) => x.id).sort().join(' ');
+
+  /* The question before a similar book is added. */
+  const ask = async (book) => (await call('POST', '/api/books', M, { ...book, ask: true })).json;
+  const like = async (book) => { const j = await ask(book); return (j.similar || []).map((b) => b.id).join(' ') || (j.duplicate ? 'have' : 'added'); };
+  const before = total();
+  check('the same title and publisher is asked about', await like({ title: '山中來信', publisher: '海角出版社有限公司' }) === 'hkpl-2025:w1');
+  check('and with a subtitle it lacks', await like({ title: '山中來信：周行散文集', authors: '周行' }) === 'hkpl-2025:w1');
+  check('and with its subtitle after a dash', await like({ title: '山中來信──周行散文集', authors: '周行' }) === 'hkpl-2025:w1');
+  check('and much the same title', await like({ title: '島上的燈塔和看守人', publisher: '遠岸書屋' }) === 'hkpl-2025:w3');
+  check('and one that does not say whose it is', await like({ title: '無人署名的詩', authors: '某某' }) === 'hkpl-2025:w4');
+  check('and one with its ISBN and another title', await like({ title: '山中來信 增訂本', isbn: '9789881000019', publisher: '別家' }) === 'hkpl-2025:w1');
+  check('nothing was saved by asking', total() === before, total());
+  check('the very same is not asked about', (await ask({ title: '山中來信', isbn: '9789881000019' })).duplicate === true);
+  const others = [
+    { title: '山中來信', publisher: '海角出版社', isbn: '9789881000033' },
+    { title: '小學數學練習', subtitle: '第二冊', publisher: '海角出版社' },
+    { title: '山中來信', authors: '陳某', publisher: '北風社' },
+  ];
+  for (const b of others) check('another edition, volume or author is not: ' + b.title + (b.subtitle || b.isbn || b.authors), await like(b) === 'added');
+  check('the person has the last word', (await call('POST', '/api/books', M, { title: '山中來信', publisher: '海角出版社' })).json.duplicate === false);
+  check('and the publisher count follows', count('publisher', '海角出版社') === 5, count('publisher', '海角出版社'));
+
+  /* A publisher's list. */
+  const list = (tok, books, more = {}) => call('POST', '/api/publisher/books', tok, { publisher: '海角出版社', books, ...more });
+  check('only the page\'s admin can send a list', (await list(E, [{ title: '甲' }])).status === 403 && (await list(null, [{ title: '甲' }])).status === 401);
+  await call('POST', '/api/publisher/claim', E, { publisher: '海角出版社', note: '編輯' });
+  await call('POST', '/api/author/claim', F, { author: '周行', note: '我' });
+  check('nobody is offered to correct yet', (await call('GET', '/api/me', E)).json.user.corrects === false);
+  for (const c of (await call('GET', '/api/admin/claims', K)).json.claims.filter((c) => c.status === 'open')) await call('POST', '/api/admin/claims/' + c.id, K, { status: 'approved' });
+  check('an admin of a page is', (await call('GET', '/api/me', E)).json.user.corrects === true && (await call('GET', '/api/me', M)).json.user.corrects === false);
+  const books = [
+    { title: '潮汐表', authors: '周行、何立', year: '2024', isbn: '9789881000101', publisher: '冒充者' },
+    { title: '山中來信', isbn: '9789881000019' },
+    { title: '小學數學練習 第一冊' },
+    { title: '潮汐表', isbn: '9789881000101' },
+    { title: '壞的', isbn: '9789881000102' },
+    { title: '' },
+  ];
+  let size = total();
+  let r = await list(E, books);
+  const states = (r) => r.json.results.map((x) => x.state).join(' ');
+  check('each line is checked', states(r) === 'new have similar similar error error' && r.json.results[3].repeats === 0 &&
+    r.json.results[2].similar[0].id === 'hkpl-2025:w2' && total() === size, r);
+  r = await list(E, books, { save: true });
+  check('and only the new are added', states(r) === 'added have similar similar error error' && total() === size + 1 && r.json.list, r);
+  const added = db.prepare('SELECT * FROM books WHERE id = ?').get(r.json.results[0].id);
+  check('under the page\'s own publisher', added.publisher === '海角出版社有限公司' && added.authors === '周行, 何立' && finds('潮汐表') === added.id, added);
+  const first = r.json.list;
+  r = await list(E, [{ title: '小學數學練習 第一冊', new: true }, { title: '無關的一本' }], { save: true, list: first });
+  check('one said to be new is', states(r) === 'added added' && r.json.list === first && total() === size + 3, r);
+  check('nobody adds to another\'s list', (await list(K, [{ title: '第四本' }], { save: true, list: first })).status === 404);
+  check('a list too long is refused', (await list(E, Array(26).fill({ title: '甲' }))).status === 400);
+  r = await call('GET', '/api/admin/recent', K);
+  check('the shop sees the list', r.json.recent.some((x) => x.action === 'book.list' && x.target === 'list:' + first), r.json);
+  check('members cannot take it down', (await call('POST', '/api/admin/hide', E, { kind: 'list', id: first })).status === 403);
+  const cape = count('publisher', '海角出版社');
+  r = await call('POST', '/api/admin/hide', K, { kind: 'list', id: first });
+  check('the shop takes all of it down at once', r.status === 200 && total() === size && finds('潮汐表') === '' && count('publisher', '海角出版社') === cape, r);
+
+  /* Correcting. */
+  const at = (id) => '/api/books/' + encodeURIComponent(id);
+  const fix = (tok, id, change) => call('PATCH', at(id), tok, change);
+  r = await call('GET', at('9789881000019'), E);
+  check('the form starts from the book', r.status === 200 && r.json.fields.title === '山中來信' && r.json.fields.year === 2020 && r.json.fields.isbn === '9789881000019' && r.json.isbn_fixed === true, r);
+  check('only on a page they run', (await call('GET', at('9789881000019'), M)).status === 403 && (await fix(E, 'hkpl-2025:w3', { title: '某' })).status === 403 && (await fix(E, 'nothing', {})).status === 404);
+  r = await fix(E, '9789881000019', { title: '山中來信集', year: '2021', authors: '周行、何立', publisher: '海角出版社' });
+  const row = (id) => db.prepare('SELECT * FROM books WHERE id = ?').get(id);
+  check('every record of the page is corrected', r.status === 200 && r.json.fields.title === '山中來信集' && row('hkpl-2025:w1').title_display === '山中來信集' &&
+    row('ncl-2025:w1').title === '山中來信集' && row('ncl-2025:w1').year === 2021 && row('ncl-2025:w1').authors === '周行, 何立', r);
+  check('search finds the new words', finds('山中來信集') === 'hkpl-2025:w1 ncl-2025:w1', finds('山中來信集'));
+  check('the counts follow', count('year', '2020') === 4, count('year', '2020'));
+  r = (await call('GET', '/api/record?key=9789881000019')).json;
+  check('the page says which details are out of date', JSON.stringify((r.corrected || []).slice().sort()) === '["authors","title","year"]', r);
+  check('the builder is told', JSON.stringify((await call('GET', '/api/corrections?after=')).json.corrections.find(([id]) => id === 'ncl-2025:w1')) ===
+    JSON.stringify(['ncl-2025:w1', { title: '山中來信集', authors: '周行, 何立', year: 2021 }]));
+  const told = await Corrections.fetchAll('https://api.test', (url) => worker.fetch(new Request(url), env, {}));
+  check('and lays it over the source\'s own row', told.size === 2 &&
+    Corrections.apply({ title: '山中來信', title_display: '山中來信', year: 2020 }, told.get('hkpl-2025:w1')).title_display === '山中來信集', [...told]);
+  check('an author can, on theirs', (await fix(F, '9789881000026', { subtitle: '長篇小說' })).status === 200 && row('hkpl-2025:w5').subtitle === '長篇小說');
+  check('but not give the book away', (await fix(F, '9789881000026', { authors: '別人' })).status === 400);
+  check('nor take one', (await fix(E, 'hkpl-2025:w2', { publisher: '遠岸書屋' })).status === 400);
+  check('an ISBN is not changed', (await fix(E, '9789881000019', { isbn: '9789881000101' })).status === 400);
+  check('nor taken from another book', (await fix(E, 'hkpl-2025:w2', { isbn: '9789881000026' })).status === 409);
+  check('nor wrong', (await fix(E, 'hkpl-2025:w2', { isbn: '9789881000102' })).status === 400);
+  r = await fix(E, 'hkpl-2025:w2', { isbn: '978-988-100-010-1' });
+  check('one that was missing is the new address', r.status === 200 && r.json.path === '9789881000101' && row('hkpl-2025:w2').isbn === '9789881000101', r);
+  await call('POST', '/api/books', M, { title: '會員加的書', publisher: '海角出版社' });
+  const theirs = db.prepare("SELECT id FROM books WHERE title = '會員加的書'").get().id;
+  r = await fix(E, theirs, { title: '會員加的書（修訂）', authors: '周行' });
+  const doc = JSON.parse(db.prepare('SELECT doc FROM community_docs WHERE id = ?').get(theirs).doc);
+  check('so is a book a member added', r.status === 200 && doc.title === '會員加的書（修訂）' && doc.authors[0].name === '周行', doc);
+  await fix(E, '9789881000019', { title: '山中來信全集' });
+  r = await call('GET', '/api/admin/recent', K);
+  check('the shop sees what it was and is', r.json.recent.some((x) => x.action === 'book.correct' && x.target === 'book:hkpl-2025:w1'), r.json.recent.slice(0, 3));
+  check('only the shop undoes it', (await call('POST', '/api/admin/uncorrect', E, { id: 'hkpl-2025:w1' })).status === 403);
+  r = await call('POST', '/api/admin/uncorrect', K, { id: 'hkpl-2025:w1' });
+  check('and all of it, back to the source', r.status === 200 && row('hkpl-2025:w1').title === '山中來信' && row('ncl-2025:w1').year === 2020 && row('ncl-2025:w1').authors === '周行' &&
+    finds('山中來信全集') === '' && !db.prepare("SELECT 1 FROM corrections WHERE book = 'hkpl-2025:w1'").get(), r);
+  check('once', (await call('POST', '/api/admin/uncorrect', K, { id: 'hkpl-2025:w1' })).status === 404);
+
+  const signIns = env.__authOpts.fetch;
+  env.__authOpts.fetch = async (url, init) => (/accounts:delete/.test(url) ? new Response('{}') : signIns(url, init));
+  r = await call('DELETE', '/api/me', E);
+  env.__authOpts.fetch = signIns;
+  check('a correction outlives the account, without its name', r.status === 200 && row('hkpl-2025:w2').isbn === '9789881000101' &&
+    db.prepare("SELECT uid FROM corrections WHERE id = 'hkpl-2025:w2'").get().uid === 'deleted', r);
   env.OPEN_SIGNUP = '';
 }
 

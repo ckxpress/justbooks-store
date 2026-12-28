@@ -208,7 +208,7 @@ export async function isbnSearch(env, match) {
 }
 
 /** Records that give this ISBN only among their details. */
-async function recordsNaming(env, isbn) {
+export async function recordsNaming(env, isbn) {
   try {
     return await all(env, 'SELECT b.id, b.isbn FROM other_isbns o JOIN books b ON b.id = o.id WHERE o.isbn = ? LIMIT 40', [isbn]);
   } catch (err) {
@@ -223,6 +223,7 @@ async function recordsNaming(env, isbn) {
  *
  *   row      the book: tools/lib/card.js, led by the paperback
  *   doc      its deflated details as hex, or `full` for one a reader added
+ *   corrected  the columns a page's admin corrected (books.js), over `doc`
  *   path     its own key; differs from the key when the page has moved, or
  *            the key names another of its formats
  *   same     the records combined into it, itself first
@@ -273,11 +274,14 @@ async function details(env, row) {
     const d = await all(env, "SELECT doc FROM community_docs WHERE id = ? AND status = 'live'", [id]);
     return { doc: null, full: d.length ? JSON.parse(d[0].doc) : null };
   }
+  const corrected = await all(env, 'SELECT fields FROM corrections WHERE id = ?', [id])
+    .catch((err) => { if (missingTable(err)) return []; throw err; });
+  const over = corrected.length ? { corrected: Object.keys(JSON.parse(corrected[0].fields)) } : {};
   try {
     const d = await all(env, 'SELECT hex(d.doc) AS doc FROM books b JOIN docs d ON d.rowid = b.rowid WHERE b.id = ?', [id]);
-    return { doc: d.length ? d[0].doc : null };
+    return { doc: d.length ? d[0].doc : null, ...over };
   } catch (err) {
-    if (missingTable(err)) return { doc: null };
+    if (missingTable(err)) return { doc: null, ...over };
     throw err;
   }
 }

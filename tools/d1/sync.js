@@ -43,6 +43,7 @@ const crypto = require('crypto');
 const zlib = require('zlib');
 const { makeReader, PAGE } = require('./remote.js');
 const Outside = require('./outside.js');
+const Corrections = require('../lib/corrections.js');
 const { SQL_FACET } = require('../../site/schema.js');
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -135,7 +136,7 @@ async function main() {
     remote.reads.toLocaleString() + ' rows read, max rowid ' + remote.maxRowid.toLocaleString());
 
   console.log('Reading what this build produced…');
-  const local = readLocalBooks();
+  const local = readLocalBooks(readCorrections());
   console.log('  ' + local.size.toLocaleString() + ' rows');
 
   const plan = diffBooks(local, remote);
@@ -183,7 +184,23 @@ function readRemoteBooks() {
   return { byId: byId, reads: seen.reads, maxRowid: maxRowid };
 }
 
-function readLocalBooks() {
+/* What page admins corrected since this build read the corrections, or all of
+ * them if it could not. Without this the plan would undo each one. One undone
+ * in between comes back until the next rebuild. */
+function readCorrections() {
+  const byId = new Map();
+  if (!reader.query("SELECT name FROM sqlite_master WHERE name = 'corrections'").rows.length) return byId;
+  for (let after = '';;) {
+    const rows = reader.query('SELECT id, fields FROM corrections WHERE id > ' + lit(after) + ' ORDER BY id LIMIT ' + PAGE).rows;
+    if (!rows.length) break;
+    for (const r of rows) byId.set(r.id, JSON.parse(r.fields));
+    after = rows[rows.length - 1].id;
+  }
+  if (byId.size) console.log('  ' + byId.size.toLocaleString() + ' corrected by page admins, kept');
+  return byId;
+}
+
+function readLocalBooks(corrections) {
   const byId = new Map();
   let after = -1;
   for (;;) {
@@ -193,7 +210,8 @@ function readLocalBooks() {
     );
     if (!rows.length) break;
     for (const r of rows) {
-      byId.set(r.id, { hash: hashRow(r), row: r });
+      const row = Corrections.apply(r, corrections.get(r.id));
+      byId.set(r.id, { hash: hashRow(row), row });
       after = r.rowid;
     }
   }
@@ -231,21 +249,21 @@ function readLocalFacets() {
   return map;
 }
 
-/** This build's counts, with the English titles D1 holds added to them. */
+/** This build's counts, with the books that live only in D1 added to them. */
 function wantedFacets() {
   const rows = [];
   let after = Outside.ROWID_BASE - 1;
   for (;;) {
-    // Four short columns, so a page can be far larger than one of `books`.
+    // A few short columns, so a page can be far larger than one of `books`.
     const page = reader.query(
-      'SELECT rowid, publisher, year, language FROM books WHERE rowid > ' + after +
-      ' AND rowid < ' + Outside.ROWID_END + ' ORDER BY rowid LIMIT 50000'
+      'SELECT rowid, dataset, isbn, publisher, year, language FROM books WHERE rowid > ' + after +
+      ' ORDER BY rowid LIMIT 50000'
     ).rows;
     if (!page.length) break;
     for (const r of page) rows.push(r);
     after = page[page.length - 1].rowid;
   }
-  if (rows.length) console.log('  ' + rows.length.toLocaleString() + ' titles from Open Library counted in');
+  if (rows.length) console.log('  ' + rows.length.toLocaleString() + ' books from outside the build counted in');
   return Outside.mergeFacets(readLocalFacets(), Outside.countFacets(rows), countOwn);
 }
 

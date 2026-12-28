@@ -32,7 +32,8 @@ const { execFileSync, spawnSync } = require('child_process');
 const crypto = require('crypto');
 
 const { indexTokens } = require('./lib/tokenize');
-const { encodeDoc } = require('./lib/doc-codec');
+const { encodeDoc, dropCorrected } = require('./lib/doc-codec');
+const Corrections = require('./lib/corrections.js');
 const { editions, readCatalogue } = require('./lib/editions.js');
 const zlib = require('zlib');
 const { SQL_FACET, FACET_LIMIT, FACET_FULL_LIST } = require('../site/schema.js');
@@ -207,6 +208,8 @@ async function main() {
 
   fs.writeSync(fd, schema());
 
+  const corrections = await readCorrections(manifest);
+
   let rowid = 0;
   let total = 0;
 
@@ -218,7 +221,7 @@ async function main() {
       for (const rec of records) {
         rowid++;
         count++;
-        batch += insertBook(rowid, rec, ds);
+        batch += insertBook(rowid, rec, ds, corrections.get(rec.id));
         if (batch.length > 1 << 20) {
           fs.writeSync(fd, batch);
           batch = '';
@@ -357,9 +360,35 @@ function schema() {
   ].join('\n');
 }
 
-function insertBook(rowid, rec, ds) {
-  const authors = (rec.authors || []).map((a) => a.display || a.name).join(', ');
-  const series = rec.series ? rec.series.title : '';
+/** What page admins corrected on the live site, by record. A build without
+ * them still works: tools/d1/sync.js lays them over its rows as well. */
+async function readCorrections(manifest) {
+  if (!manifest.api) return new Map();
+  try {
+    const corrections = await Corrections.fetchAll(manifest.api);
+    console.log('  ' + corrections.size + ' records corrected on the site');
+    return corrections;
+  } catch (err) {
+    console.warn('  ! corrections made on the site left out: ' + err.message);
+    return new Map();
+  }
+}
+
+function insertBook(rowid, rec, ds, corrected) {
+  const display = displayTitleOf(rec);
+  const row = Corrections.apply({
+    title: rec.title,
+    parallel_title: rec.parallelTitle,
+    title_display: display,
+    zh_first: hasCjk(display) ? 0 : 1,
+    subtitle: rec.subtitle,
+    authors: (rec.authors || []).map((a) => a.display || a.name).join(', '),
+    publisher: rec.publisher,
+    year: rec.year,
+    isbn: rec.isbn,
+    language: rec.language,
+    series: rec.series ? rec.series.title : '',
+  }, corrected);
   const price = rec.price && typeof rec.price.amount === 'number' ? rec.price.amount : null;
   const forsale = rec.price && typeof rec.price.forSale === 'boolean' ? (rec.price.forSale ? 1 : 0) : null;
 
@@ -367,18 +396,18 @@ function insertBook(rowid, rec, ds) {
     rowid,
     str(rec.id),
     str(rec.dataset || ds.id),
-    str(rec.title),
-    str(rec.parallelTitle),
-    str(displayTitleOf(rec)),
-    hasCjk(displayTitleOf(rec)) ? 0 : 1,
-    str(rec.subtitle),
-    str(authors),
-    str(rec.publisher),
-    rec.year ? Number(rec.year) : 'NULL',
-    str(rec.isbn),
+    str(row.title),
+    str(row.parallel_title),
+    str(row.title_display),
+    row.zh_first,
+    str(row.subtitle),
+    str(row.authors),
+    str(row.publisher),
+    row.year ? Number(row.year) : 'NULL',
+    str(row.isbn),
     str(rec.classification),
-    str(rec.language),
-    str(series),
+    str(row.language),
+    str(row.series),
     str(rec.ref),
     Number(rec.sourceIndex || indexOfSource(rec, ds)),
     price === null ? 'NULL' : price,
@@ -388,14 +417,15 @@ function insertBook(rowid, rec, ds) {
   ];
 
   const tokens = indexTokens(
-    [rec.title, rec.subtitle, rec.parallelTitle, authors, rec.publisher, series, rec.classification, rec.isbn, rec.ref, rec.year]
+    [row.title, row.subtitle, row.parallel_title, row.authors, row.publisher, row.series, rec.classification, row.isbn, rec.ref, row.year]
       .filter(Boolean)
       .join(' ')
   ).join(' ');
+  const doc = dropCorrected(thinDoc(rec), corrected && Object.keys(corrected));
 
   return (
     'INSERT INTO books VALUES (' + values.join(',') + ');\n' +
-    'INSERT INTO docs VALUES (' + rowid + ',' + blob(thinDoc(rec)) + ');\n' +
+    'INSERT INTO docs VALUES (' + rowid + ',' + blob(doc) + ');\n' +
     'INSERT INTO books_fts(rowid, search) VALUES (' + rowid + ',' + str(tokens) + ');\n'
   );
 }

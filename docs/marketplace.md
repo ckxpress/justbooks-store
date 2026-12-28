@@ -77,7 +77,8 @@ browser ── Firebase Auth REST (email link) ──► ID token
   `books` and `books_fts` with dataset `community` and a rowid from 10^12, so
   it is searchable the moment it is saved. `tools/d1/sync.js` leaves those
   rows alone, and `tools/d1/import.sh` refuses a full re-import that would
-  drop them.
+  drop them. [adding-books.md](adding-books.md) has the rules: the same book
+  twice, publishers' lists, and corrections.
 - Every write is logged in `revisions`: the moderation trail, and the
   per-account limit of 400 writes a day.
 

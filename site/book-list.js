@@ -1,0 +1,101 @@
+/**
+ * A publisher's list of books, as it comes out of a spreadsheet: cells pasted
+ * from Excel or Google Sheets, or a CSV file. Turned into what
+ * POST /api/publisher/books takes. Shared with Node for its test.
+ */
+(function (root) {
+  'use strict';
+
+  /* What the first line may call each column, folded as in key() below. */
+  var COLUMNS = {
+    title: ['書名', '題名', '正題名', '書刊名', '名稱', 'title', 'booktitle'],
+    subtitle: ['副題', '副書名', '副題名', '副標題', 'subtitle'],
+    authors: ['作者', '著者', '作者譯者', '著譯者', 'author', 'authors'],
+    year: ['出版年份', '年份', '出版年', '出版日期', '出版日', 'year', 'date', 'publicationdate', 'pubdate'],
+    isbn: ['isbn', 'isbn13', '國際書號', '書號', '國際標準書號'],
+    series: ['叢書', '系列', '叢書名', 'series'],
+    language: ['語言', '語文', 'language'],
+    notes: ['備註', '簡介', '內容簡介', 'notes', 'description']
+  };
+  var LANGUAGES = {
+    中文: 'zh', 繁體中文: 'zh', 簡體中文: 'zh', 英文: 'en', 日文: 'ja', 韓文: 'ko', 法文: 'fr', 德文: 'de',
+    chinese: 'zh', english: 'en', japanese: 'ja', korean: 'ko', french: 'fr', german: 'de'
+  };
+
+  function key(text) { return String(text).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''); }
+
+  function columnOf(cell) {
+    var name = key(cell);
+    return Object.keys(COLUMNS).filter(function (c) { return COLUMNS[c].indexOf(name) !== -1; })[0] || '';
+  }
+
+  /** The text of a file. Excel in Hong Kong and Taiwan saves "CSV" as Big5. */
+  function decode(buffer) {
+    var b = new Uint8Array(buffer);
+    if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
+    if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b);
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { return new TextDecoder('big5').decode(b); }
+  }
+
+  /** Lines of cells. A quoted cell may hold separators, line breaks and "". */
+  function cells(text) {
+    text = text.replace(/^\uFEFF/, '');
+    var first = text.split(/\r?\n|\r/, 1)[0];
+    var by = first.indexOf('\t') !== -1 ? '\t' : first.indexOf(',') === -1 && first.indexOf(';') !== -1 ? ';' : ',';
+    var lines = [];
+    var line = [];
+    var cell = '';
+    var quoted = false;
+    for (var i = 0; i < text.length; i++) {
+      var c = text[i];
+      if (quoted) {
+        if (c !== '"') cell += c;
+        else if (text[i + 1] === '"') { cell += '"'; i++; }
+        else quoted = false;
+      } else if (c === '"' && !cell) quoted = true;
+      else if (c === by) { line.push(cell); cell = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && text[i + 1] === '\n') i++;
+        lines.push(line.concat(cell));
+        line = [];
+        cell = '';
+      } else cell += c;
+    }
+    lines.push(line.concat(cell));
+    return lines;
+  }
+
+  /**
+   * { books, ignored, error }: the books, each with the `line` it came from,
+   * and the headings of columns that mean nothing here. `error` is 'empty', or
+   * 'headings' when no column is said to be the title.
+   */
+  function parse(text) {
+    var lines = cells(text).map(function (line, i) {
+      return { n: i + 1, cells: line.map(function (c) { return c.trim(); }) };
+    }).filter(function (line) { return line.cells.some(Boolean); });
+    if (!lines.length) return { books: [], ignored: [], error: 'empty' };
+    var columns = lines[0].cells.map(columnOf);
+    if (columns.indexOf('title') === -1) return { books: [], ignored: [], error: 'headings' };
+    var ignored = lines[0].cells.filter(function (c, i) { return c && !columns[i]; });
+    var books = lines.slice(1).map(function (line) {
+      var book = { line: line.n };
+      columns.forEach(function (column, i) {
+        var value = line.cells[i];
+        if (!column || !value || book[column]) return;
+        if (column === 'year') value = (value.match(/(?:^|\D)(1[4-9]\d\d|20\d\d)(?!\d)/) || [0, value])[1];
+        if (column === 'language') value = LANGUAGES[key(value)] || value.toLowerCase();
+        book[column] = value;
+      });
+      return book;
+    });
+    return { books: books, ignored: ignored, error: books.length ? '' : 'empty' };
+  }
+
+  /** Whether a spreadsheet has shown an ISBN as 9.78988E+12, its end lost. */
+  function isbnLost(isbn) { return /^\d(\.\d+)?E\+?\d+$/i.test(isbn || ''); }
+
+  var BookList = { decode: decode, parse: parse, isbnLost: isbnLost };
+  if (typeof module !== 'undefined' && module.exports) module.exports = BookList;
+  else root.BookList = BookList;
+})(this);

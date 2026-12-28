@@ -1299,7 +1299,7 @@
         var record = data.full
           ? Object.assign({}, data.full, { format: data.row.format, editions: data.row.isbns, cover: data.row.cover ? { url: data.row.cover } : data.full.cover })
           : data.doc
-            ? inflateDoc(hexBytes(data.doc)).then(function (doc) { return mergeRecord(data.row, doc); })
+            ? inflateDoc(hexBytes(data.doc)).then(function (doc) { return mergeRecord(data.row, window.dropCorrected(doc, data.corrected)); })
             : ensureFile().then(function () { return SqliteSource.record(data.row.id); });
         return Promise.resolve(record).then(function (book) {
           return book && {
@@ -4187,6 +4187,7 @@
     book.state = 'saving';
     renderFound();
     Market.addBook(given).then(function (row) {
+      if (!row) { book.state = ''; return; }
       book.rows = [mapSqlRow(row)];
       book.pick = 0;
       book.on = book.sure = true;

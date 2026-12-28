@@ -20,6 +20,7 @@
     "test:editions": "node tools/editions.test.js",
     "test:publishers": "node --no-warnings tools/publishers/names.test.mjs && node --no-warnings workers/search/publisher.test.mjs",
     "test:authors": "node --no-warnings tools/authors/names.test.mjs && node --no-warnings workers/search/author.test.mjs",
+    "test:list": "node tools/book-list.test.js",
     "test:analytics": "node tools/analytics.test.js",
     "test:sf": "node tools/sf-points.test.js",
     "test:scan": "node tools/spine-split.test.js && node tools/scan-match.test.js && node tools/ean13.test.js",

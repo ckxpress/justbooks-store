@@ -470,6 +470,22 @@
     return !!err && /(phone number|FPS ID|SF pickup point) to your profile/.test(err.message || '');
   }
 
+  /** What is wrong with a book someone typed, in words. */
+  function bookError(msg) {
+    if (/title is required/.test(msg)) return '請填寫書名。';
+    if (/not 10 or 13 digits/.test(msg)) return 'ISBN 應該是 10 或 13 位數字。';
+    if (/wrong check digit/.test(msg)) return 'ISBN 不正確，請對照書上的號碼。';
+    if (/year should be/.test(msg)) return '出版年份不正確。';
+    if (/unknown language/.test(msg)) return '語言不正確，請填寫中文、英文、日文或韓文等。';
+    if (/^too long/.test(msg)) return '內容太長：' + msg.replace(/^too long: /, '');
+    if (/offensive words/.test(msg)) return '內容含有冒犯字眼，請修改後再試。';
+    if (/not on a page you run/.test(msg)) return '這本書不在你管理的頁面。';
+    if (/must stay on a page you run/.test(msg)) return '這樣更改後，這本書便不再屬於你管理的頁面。請保留你管理的出版社或作者名稱。';
+    if (/another book has that ISBN/.test(msg)) return '目錄已有另一本書使用這個 ISBN。';
+    if (/another volume has that title/.test(msg)) return '同一個 ISBN 下已有另一冊使用這個書名，請加上冊次以作區分。';
+    return msg;
+  }
+
   /* Errors the reader can act on get said in words; a signed-out error
      sends them to sign in and back again. */
   function handle(err, host) {
@@ -547,6 +563,7 @@
     else if (/claim was already dealt with/.test(msg)) msg = '這項申請已經處理過，請重新載入網頁。';
     else if (/daily limit/.test(msg)) msg = '今天的操作次數已達上限，請明天再試。';
     else if (/suspended/.test(msg)) msg = '此帳戶已被暫停。';
+    else msg = bookError(msg);
     if (host) {
       var p = document.createElement('p');
       p.className = 'mk-error';
@@ -1310,8 +1327,12 @@
     function draw(p) {
       host.toggleAttribute('data-claimed', p.claimed); // since the page was drawn
       if (p.can_edit) {
-        host.innerHTML = '<button class="linkish mk-quiet" type="button">' + PAGES[kind].edit + '</button>';
-        host.querySelector('button').addEventListener('click', function () { editPage(host, kind, p, draw); });
+        host.innerHTML = '<span class="mk-links"><button class="linkish mk-quiet" type="button" data-do="edit">' + PAGES[kind].edit + '</button>' +
+          '<button class="linkish mk-quiet" type="button" data-do="add">新增書目</button>' +
+          (kind === 'publisher' ? '<button class="linkish mk-quiet" type="button" data-do="list">上載書單</button>' : '') + '</span>';
+        host.querySelectorAll('[data-do]').forEach(function (b) {
+          b.addEventListener('click', function () { ({ edit: editPage, add: addToPage, list: addList })[b.dataset.do](host, kind, p, draw); });
+        });
       } else if (p.claim === 'open') {
         host.innerHTML = '<span class="mk-quiet">已申請，等待批核</span> <button class="linkish mk-quiet" type="button">撤回申請</button>';
         host.querySelector('button').addEventListener('click', function () {
@@ -1329,7 +1350,7 @@
     var words = PAGES[kind];
     var form;
     sheet('<h3>' + words.title + '</h3>' +
-      '<p>批准後，你可以設定「' + esc(name) + '」的名稱、' + words.picture + '和簡介。我們會先核實你的身分。</p>' +
+      '<p>批准後，你可以設定「' + esc(name) + '」的名稱、' + words.picture + '和簡介，並新增和更正這一頁的書目。我們會先核實你的身分。</p>' +
       '<label><span>你和' + words.this + '的關係</span><textarea name="note" rows="4" maxlength="1000" required' +
       ' placeholder="' + words.hint + '"></textarea></label>' +
       '<p class="mk-faint">只有義守書店的管理員會看到以上內容和你的登入電郵。' + words.note + '</p>' +
@@ -1389,6 +1410,148 @@
     });
   }
 
+  /** One more book on this page. */
+  function addToPage(host, kind, p, done) {
+    host.innerHTML = '<div class="mk-elsewhere mk-panel"><h2>新增書目</h2><div></div><button class="linkish" type="button">取消</button></div>';
+    var given = {};
+    given[kind === 'author' ? 'authors' : 'publisher'] = p[kind];
+    addForm(host.querySelector('.mk-panel > div'), given);
+    host.querySelector('.mk-panel > button').addEventListener('click', function () { done(p); });
+    host.querySelector('[name=title]').focus();
+  }
+
+  /* A publisher's list: pasted or from a file, checked against the catalogue
+     line by line, and only then added. site/book-list.js reads it. */
+  var LIST_CHUNK = 25; // workers/search/books.js LIST_ROWS
+  var LIST_MOST = 2000;
+
+  function addList(host, kind, p, done) {
+    host.innerHTML = '<form class="mk-elsewhere mk-panel"><h2>上載書單</h2>' +
+      '<p>從 Excel 或 Google 試算表複製，貼在下面，或選擇 CSV 檔案。第一行要有欄名。</p>' +
+      '<p class="mk-faint">必須有「書名」，其他可選：副題、作者、出版年份、ISBN、叢書、語言、備註。多位作者以逗號分隔。所有書都會加到「' + esc(p.publisher) + '」。</p>' +
+      '<textarea name="text" rows="8" aria-label="書單" placeholder="書名&#9;作者&#9;出版年份&#9;ISBN"></textarea>' +
+      '<div class="mk-actions"><button class="btn primary" type="submit">檢查書單</button>' +
+      '<button class="btn" type="button" data-pick>選擇 CSV 檔案</button><button class="btn ghost" type="button" data-cancel>取消</button>' +
+      '<input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden></div></form>';
+    var form = host.firstChild;
+    var file = form.querySelector('input[type=file]');
+    form.querySelector('[data-cancel]').addEventListener('click', function () { done(p); });
+    form.querySelector('[data-pick]').addEventListener('click', function () { file.click(); });
+    file.addEventListener('change', function () {
+      if (!file.files[0]) return;
+      if (/\.(xlsx?|numbers|ods)$/i.test(file.files[0].name)) {
+        handle(new Error('請先在試算表軟件把檔案另存為 CSV，或直接複製儲存格貼在這裏。'), form);
+      } else {
+        file.files[0].arrayBuffer().then(function (b) { form.text.value = BookList.decode(b); }, function (err) { handle(err, form); });
+      }
+      file.value = '';
+    });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var list = BookList.parse(form.text.value);
+      var wrong = list.error === 'empty' ? '書單是空的。'
+        : list.error ? '第一行找不到「書名」這一欄。請在書單最上面加一行欄名。'
+        : list.books.length > LIST_MOST ? '每次最多 ' + LIST_MOST.toLocaleString('en-US') + ' 本，請分開上載。' : '';
+      if (wrong) { handle(new Error(wrong), form); return; }
+      form.hidden = true;
+      var review = document.createElement('div');
+      review.className = 'mk-elsewhere mk-panel';
+      host.appendChild(review);
+      reviewList(review, p, list, function () { review.remove(); form.hidden = false; }, function () { done(p); });
+    });
+  }
+
+  function reviewList(box, p, list, back, cancel) {
+    var rows = list.books.map(function (book) {
+      var row = { book: book };
+      if (BookList.isbnLost(book.isbn)) {
+        row.state = 'error';
+        row.error = '試算表把 ISBN 顯示成 ' + book.isbn + '，失去了後面的數字。請把該欄設為「文字」或「數字」格式再試。';
+      }
+      return row;
+    });
+    var listId = '';
+    var added = 0;
+
+    /* The rows a chunk at a time, `save` or only look. Stops at a failure,
+       with what was done before it kept. */
+    function send(some, save, saying) {
+      var at = 0;
+      function next() {
+        var chunk = some.slice(at, at + LIST_CHUNK);
+        if (!chunk.length) return Promise.resolve();
+        box.innerHTML = '<p role="status">' + saying + ' ' + at + ' / ' + some.length + '</p><progress max="' + some.length + '" value="' + at + '"></progress>';
+        return call('POST', '/api/publisher/books', {
+          publisher: p.publisher, list: listId, save: save,
+          books: chunk.map(function (r) { return Object.assign({}, r.book, r.sure ? { new: true } : {}); })
+        }).then(function (d) {
+          listId = d.list;
+          d.results.forEach(function (result, i) {
+            var row = chunk[i];
+            row.state = result.state;
+            row.error = result.error;
+            row.match = result.book ? [result.book] : result.similar;
+            row.repeats = result.repeats === undefined ? 0 : chunk[result.repeats].book.line;
+            if (row.state === 'added') added++;
+          });
+          at += chunk.length;
+          return next();
+        });
+      }
+      return next();
+    }
+
+    var of = function (state) { return rows.filter(function (r) { return r.state === state; }); };
+    var chosen = function () { return rows.filter(function (r) { return r.state === 'new' || (r.state === 'similar' && r.sure); }); };
+
+    function line(r, more) {
+      var b = r.book;
+      return '<li><strong>' + esc(b.title || '（沒有書名）') + '</strong>' + (b.subtitle ? ' ' + esc(b.subtitle) : '') +
+        ' <span class="mk-faint">第 ' + b.line + ' 行' + [b.authors, b.year, b.isbn].filter(Boolean).map(function (x) { return ' · ' + esc(x); }).join('') + '</span>' + (more || '') + '</li>';
+    }
+    function section(title, some, more, open) {
+      return some.length ? '<details' + (open ? ' open' : '') + '><summary>' + title + '（' + some.length + '）</summary><ul class="mk-list">' + some.map(function (r) { return line(r, more && more(r)); }).join('') + '</ul></details>' : '';
+    }
+
+    function draw(err) {
+      var similar = of('similar');
+      var left = chosen().length;
+      box.innerHTML = '<h2>' + (added ? '已加入 ' + added + ' 本' : '檢查結果') + '</h2>' +
+        (list.ignored.length ? '<p class="mk-faint">不會使用這些欄：' + esc(list.ignored.join('、')) + '。</p>' : '') +
+        section('可能已有，請核對', similar, function (r) {
+          return (r.match && r.match.length ? '<div class="mk-faint">目錄裡的：</div>' + similarHtml(r.match) : '') +
+            (r.repeats ? '<div class="mk-faint">與第 ' + r.repeats + ' 行很相似。</div>' : '') +
+            '<label class="mk-switch"><input type="checkbox" data-sure="' + rows.indexOf(r) + '"' + (r.sure ? ' checked' : '') + '> 不是同一本，照樣加入</label>';
+        }, true) +
+        section('有問題，不會加入', of('error'), function (r) { return '<div class="mk-wrong">' + esc(bookError(r.error)) + '</div>'; }, true) +
+        section('可以加入', of('new'), null, false) +
+        section('目錄已有，不會重複加入', of('have'), function (r) { return similarHtml(r.match); }, false) +
+        '<div class="mk-actions"><button class="btn primary" type="button" data-add></button>' +
+        (added ? '<button class="btn" type="button" data-done>完成</button>'
+          : '<button class="btn" type="button" data-back>返回修改</button><button class="btn ghost" type="button" data-cancel>取消</button>') + '</div>';
+      drawCovers(box);
+      var add = box.querySelector('[data-add]');
+      function count() {
+        left = chosen().length;
+        add.hidden = !left;
+        add.textContent = '加入 ' + left + ' 本';
+      }
+      count();
+      box.querySelectorAll('[data-sure]').forEach(function (c) {
+        c.addEventListener('change', function () { rows[c.dataset.sure].sure = c.checked; count(); });
+      });
+      add.addEventListener('click', function () { send(chosen(), true, '加入中…').then(function () { draw(); }, draw); });
+      if (added) box.querySelector('[data-done]').addEventListener('click', function () { location.reload(); });
+      else {
+        box.querySelector('[data-back]').addEventListener('click', back);
+        box.querySelector('[data-cancel]').addEventListener('click', cancel);
+      }
+      if (err) handle(err, box);
+    }
+
+    send(rows.filter(function (r) { return !r.state; }), false, '檢查中…').then(function () { draw(); }, function (err) { back(); handle(err, box.parentNode || document.querySelector('#page-admin form')); });
+  }
+
   function pageLink(p) {
     return p.href ? '<a href="' + esc(p.href) + '">' + esc(p.name) + '</a>' : esc(p.name);
   }
@@ -1436,7 +1599,7 @@
         var to = b.dataset.to;
         var li = b.closest('[data-claim]');
         var words = PAGES[li.dataset.page.split(':')[0]];
-        if (!confirm({ approved: '批准後，這位書友會成為' + words.this + '唯一的頁面管理員，可以更改此頁的名稱、' + words.picture + '和簡介。' +
+        if (!confirm({ approved: '批准後，這位書友會成為' + words.this + '唯一的頁面管理員，可以更改此頁的名稱、' + words.picture + '和簡介，並新增和更正此頁的書目' + (words === PAGES.author ? '（包括同名作者的書）' : '') + '。' +
           (waiting.filter(function (c) { return c.kind + ':' + c.page.name === li.dataset.page; }).length > 1 ? '其他人對' + words.this + '的申請會同時被拒絕。' : '') + '確定？', refused: '拒絕這項申請？', ended: '取消這位書友的管理權？頁面內容會保留。' }[to])) return;
         b.disabled = true;
         call('POST', '/api/admin/claims/' + encodeURIComponent(li.dataset.claim), { status: to })
@@ -1444,6 +1607,8 @@
       });
     });
   }
+
+  var COLUMN = { title: '書名', subtitle: '副題', parallel_title: '並列書名', authors: '作者', publisher: '出版社', year: '年份', isbn: 'ISBN', series: '叢書', language: '語言' };
 
   function renderAdmin(host) {
     call('GET', '/api/admin/recent').then(function (d) {
@@ -1453,18 +1618,33 @@
         var target = String(r.target || '');
         var kind = target.split(':')[0];
         var id = target.slice(kind.length + 1);
-        var label = r.action === 'book.add' ? '新增書目：' + (after.title || id)
+        var before = {};
+        try { before = JSON.parse(r.before || '{}') || {}; } catch (e) { /* ignore */ }
+        var label = r.action === 'book.list' ? '上載書單：' + after.publisher + '，' + after.n + ' 本'
+          : r.action === 'book.correct' ? '更正《' + after.of + '》：' + Object.keys(before).map(function (k) {
+            return (COLUMN[k] || k) + '「' + (before[k] === null ? '' : before[k]) + '」改為「' + (after[k] === null ? '' : after[k]) + '」';
+          }).join('，')
+          : r.action === 'book.add' ? '新增書目：' + (after.title || id)
           : r.action === 'copy.add' ? '放售：' + (after.book_id || '')
           : r.action === 'user.avatar' ? (after.avatar ? '更換頭像' : '移除頭像')
           : r.action === 'publisher.update' ? '更新出版社頁面：' + (after.name || id)
           : r.action === 'author.update' ? '更新作者頁面：' + (after.name || id)
           : r.action === 'user.username' ? '更改用戶名：@' + (after.username || '') : '更新資料';
-        var hideKind = kind === 'book' ? 'book' : kind === 'copy' ? 'copy' : '';
+        var hideKind = r.action === 'book.correct' ? '' : /^(book|copy|list)$/.test(kind) ? kind : '';
         return '<li><span class="mk-faint">' + esc(when(r.at)) + '</span> ' +
           userLink({ uid: r.uid, username: r.username, name: r.name || r.uid }) + ' · ' + esc(label) +
-          (hideKind ? ' <button class="linkish" data-hide="' + esc(hideKind) + '" data-id="' + esc(id) + '">隱藏</button>' : '') +
+          (hideKind ? ' <button class="linkish" data-hide="' + esc(hideKind) + '" data-id="' + esc(id) + '">' + (hideKind === 'list' ? '隱藏全部' : '隱藏') + '</button>' : '') +
+          (r.action === 'book.correct' ? ' ' + bookLink(id, '查看') + ' <button class="linkish" data-undo="' + esc(id) + '">還原</button>' : '') +
           ' <button class="linkish" data-hide="user" data-id="' + esc(r.uid) + '">停用帳戶</button></li>';
       }).join('') + '</ul>';
+      host.querySelectorAll('[data-undo]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (!confirm('還原這本書所有更正，回復到原本的書目資料？')) return;
+          call('POST', '/api/admin/uncorrect', { id: b.dataset.undo }).then(function () {
+            b.replaceWith(document.createTextNode('已還原'));
+          }, function (err) { handle(/no correction/.test(err.message) ? new Error('這本書的更正已經還原。') : err, host); });
+        });
+      });
       host.querySelectorAll('[data-hide]').forEach(function (b) {
         b.addEventListener('click', function () {
           if (!confirm('確定？')) return;
@@ -1822,45 +2002,100 @@
      `opened` shows the new book, for a caller that minds the history. */
   function addForm(host, given, opened) {
     host.innerHTML = (given.openlibrary ? '<p class="scan-lead">以下資料來自 Open Library。請對照手上的書，有錯就改，然後加入目錄。</p>' : '') + '<form class="mk-form" id="mk-add">' +
-      '<label><span>書名 *</span><input name="title" required maxlength="300"></label>' +
-      '<label><span>副題</span><input name="subtitle" maxlength="300"></label>' +
-      '<label><span>作者</span><input name="authors" maxlength="600" placeholder="多位作者以逗號分隔"></label>' +
-      '<label><span>出版社</span><input name="publisher" maxlength="200"></label>' +
-      '<label><span>出版年份</span><input name="year" type="number" min="1400" max="2100" inputmode="numeric"></label>' +
-      '<label><span>ISBN</span><input name="isbn" inputmode="numeric" maxlength="20"></label>' +
-      '<label><span>叢書</span><input name="series" maxlength="200"></label>' +
-      '<label><span>語言</span><select name="language"><option value="">自動判斷</option><option value="zh">中文</option>' +
-      '<option value="en">英文</option><option value="ja">日文</option><option value="ko">韓文</option><option value="und">其他</option></select></label>' +
+      bookFields(given) +
       '<label><span>備註</span><textarea name="notes" rows="2" maxlength="2000"></textarea></label>' +
       '<button class="btn primary" type="submit">加入目錄</button></form><div id="mk-add-result"></div>';
     var form = host.querySelector('#mk-add');
-    ['title', 'subtitle', 'authors', 'publisher', 'year', 'isbn', 'language'].forEach(function (key) {
-      if (given[key]) form[key].value = given[key];
-    });
+    var out = host.querySelector('#mk-add-result');
+    var btn = form.querySelector('[type=submit]');
+    function show(book) {
+      // As with a photo of a book the catalogue has: its page, where it
+      // can go on the shelf or be listed.
+      if (opened) opened({ id: book.id });
+      else Nav.go(BookUrl.href({ id: book.id }));
+    }
+    function send(body) {
+      btn.disabled = true;
+      out.innerHTML = '';
+      return call('POST', '/api/books', body).then(function (d) {
+        btn.disabled = false;
+        if (d.similar) {
+          form.hidden = true;
+          out.innerHTML = askSimilarHtml(d.similar) +
+            '<div class="mk-actions"><button class="btn" type="button" data-new>都不是，加入新書</button><button class="btn ghost" type="button" data-back>返回修改</button></div>';
+          drawCovers(out);
+          out.querySelector('[data-new]').addEventListener('click', function (e) {
+            e.currentTarget.disabled = true;
+            delete body.ask;
+            send(body);
+          });
+          out.querySelector('[data-back]').addEventListener('click', function () { form.hidden = false; out.innerHTML = ''; });
+          out.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        } else if (d.duplicate) {
+          form.hidden = false;
+          out.innerHTML = '<p>目錄已有這本書：' + bookLink(d.book.id, d.book.title_display || d.book.title) + '。</p>';
+        } else show(d.book);
+      }, function (err) { btn.disabled = false; form.hidden = false; handle(err, form); });
+    }
     form.addEventListener('submit', function (e) {
       e.preventDefault();
-      var body = {};
-      ['title', 'subtitle', 'authors', 'publisher', 'year', 'isbn', 'series', 'language', 'notes'].forEach(function (k) {
+      var body = { ask: true };
+      BOOK_FIELDS.concat('notes').forEach(function (k) {
         if (form[k].value.trim()) body[k] = form[k].value.trim();
       });
       if (given.openlibrary && body.isbn === given.isbn) body.openlibrary = given.openlibrary;
-      var btn = form.querySelector('button');
-      btn.disabled = true;
-      call('POST', '/api/books', body).then(function (d) {
-        var out = host.querySelector('#mk-add-result');
-        if (d.duplicate) {
-          out.innerHTML = '<p>目錄已有這本書：' + bookLink(d.book.id, d.book.title_display || d.book.title) +
-            '。</p>';
-          btn.disabled = false;
-        } else {
-          // As with a photo of a book the catalogue has: its page, where it
-          // can go on the shelf or be listed.
-          var added = { id: d.book.id };
-          if (opened) opened(added);
-          else Nav.go(BookUrl.href(added));
-        }
-      }, function (err) { btn.disabled = false; handle(err, form); });
+      send(body);
     });
+  }
+
+  var BOOK_FIELDS = ['title', 'subtitle', 'authors', 'publisher', 'year', 'isbn', 'series', 'language'];
+  var LANGUAGE = { zh: '中文', en: '英文', ja: '日文', ko: '韓文', und: '其他' };
+
+  /** The fields of a book, to add one or correct it. */
+  function bookFields(given) {
+    function field(key, label, more) {
+      var value = given[key];
+      return '<label><span>' + label + '</span><input name="' + key + '" ' + more + ' value="' + esc(value === undefined || value === null ? '' : value) + '"></label>';
+    }
+    var languages = Object.keys(LANGUAGE);
+    // A record may be in a language this short list lacks.
+    if (given.language && languages.indexOf(given.language) === -1) languages.push(given.language);
+    return field('title', '書名 *', 'required maxlength="300"') +
+      field('subtitle', '副題', 'maxlength="300"') +
+      field('authors', '作者', 'maxlength="600" placeholder="多位作者以逗號分隔"') +
+      field('publisher', '出版社', 'maxlength="200"') +
+      field('year', '出版年份', 'type="number" min="1400" max="2100" inputmode="numeric"') +
+      field('isbn', 'ISBN', 'inputmode="numeric" maxlength="20"') +
+      field('series', '叢書', 'maxlength="200"') +
+      '<label><span>語言</span><select name="language"><option value="">自動判斷</option>' + languages.map(function (l) {
+        return '<option value="' + esc(l) + '"' + (l === given.language ? ' selected' : '') + '>' + esc(LANGUAGE[l] || l) + '</option>';
+      }).join('') + '</select></label>';
+  }
+
+  /** Books of the catalogue, each opening beside what the member was doing. */
+  function similarHtml(books) {
+    return '<ul class="mk-similar">' + books.map(function (b) {
+      return '<li><a href="' + esc(BookUrl.href(b)) + '" target="_blank" rel="noopener"><span class="mk-cover" data-cover="' + esc(JSON.stringify({ id: b.id, title: b.title_display || b.title, isbn: b.isbn, cover: b.cover })) + '"></span>' +
+        '<span><strong>' + esc(b.title_display || b.title) + '</strong>' + (b.subtitle ? ' ' + esc(b.subtitle) : '') +
+        '<span class="mk-faint">' + [b.authors, b.publisher, b.year, b.isbn].filter(Boolean).map(esc).join(' · ') + '</span></span></a></li>';
+    }).join('') + '</ul>';
+  }
+
+  function drawCovers(root) {
+    root.querySelectorAll('[data-cover]').forEach(function (at) {
+      at.appendChild(window.BookCover(JSON.parse(at.dataset.cover)));
+    });
+  }
+
+  function askSimilarHtml(books) {
+    return '<h3>是否其中一本？</h3><p>目錄已有很相似的書。如果就是這本，按它打開，不用再加。</p>' + similarHtml(books);
+  }
+
+  /** The same question over a page that has no room for it. @returns Promise of whether to add the book anyway */
+  function askSimilar(books) {
+    return sheet(askSimilarHtml(books) +
+      '<menu><button value="cancel" class="btn ghost">取消</button><button value="ok" class="btn primary">都不是，加入新書</button></menu>', drawCovers)
+      .then(function (answer) { return answer === 'ok'; });
   }
 
   /* ---------------------------------------------------------------- book page */
@@ -1880,6 +2115,7 @@
     host.className = 'mk mk-book';
     host.innerHTML = '<h2 class="section-title">書友手上的這本書</h2><p class="mk-faint">載入中…</p>';
     head.after(host);
+    knowMe().then(function () { if (me && me.corrects) offerToCorrect(book.id, root, head); });
 
     var id = book.id;
     knowMe().then(function () { return call('GET', '/api/book?id=' + encodeURIComponent(id), null, false); }).then(function (d) {
@@ -1927,6 +2163,47 @@
     }, function () {
       host.remove(); // the record still stands on its own
     });
+  }
+
+  /* For the admin of the page of its publisher or author, and the shop's. */
+  function offerToCorrect(id, root, head) {
+    var url = '/api/books/' + encodeURIComponent(id);
+    call('GET', url).then(function (d) {
+      var links = root.querySelector('.linkrow');
+      if (!links) return;
+      links.insertAdjacentHTML('beforeend', '<button class="btn" type="button">更正書目資料</button>');
+      var open = links.lastChild;
+      open.addEventListener('click', function () {
+        open.hidden = true;
+        head.insertAdjacentHTML('afterend', '<form class="mk mk-form mk-elsewhere mk-correct"><h2>更正書目資料</h2>' + bookFields(d.fields) +
+          (d.isbn_fixed ? '<p class="mk-faint">ISBN 是這本書的網址，不能更改。如有錯誤，請寫信到 justbooks.852@gmail.com。</p>' : '') +
+          '<p class="mk-faint">更正會即時顯示，所有人都會看到。</p>' +
+          '<div class="mk-actions"><button class="btn primary" type="submit">儲存</button><button class="btn ghost" type="button">取消</button></div></form>');
+        var form = head.nextElementSibling;
+        var submit = form.querySelector('[type=submit]');
+        form.isbn.disabled = d.isbn_fixed;
+        form.querySelector('[type=button]').addEventListener('click', function () { form.remove(); open.hidden = false; });
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var change = {};
+          BOOK_FIELDS.forEach(function (k) {
+            if (!form[k].disabled && form[k].value.trim() !== String(d.fields[k])) change[k] = form[k].value.trim();
+          });
+          submit.disabled = true;
+          call('PATCH', url, change).then(function (now) {
+            // Both are kept by the browser for some minutes.
+            var href = BookUrl.at(now.path);
+            return Promise.all([api + '/api/record?key=' + encodeURIComponent(now.path), href].map(function (u) {
+              return fetch(u, { cache: 'reload' }).catch(function () {});
+            })).then(function () {
+              if (location.pathname.replace(/\/$/, '') === href) location.reload();
+              else location.replace(href);
+            });
+          }).catch(function (err) { submit.disabled = false; handle(err, form); });
+        });
+        form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }, function () { /* not a book of theirs */ });
   }
 
   /* Buying is direct: the order is placed at once, then paid on its page. */
@@ -2119,9 +2396,15 @@
     return answer;
   }
 
-  /** Saves a new book as given. @returns Promise of its catalogue row */
+  /** Saves a new book as given, once the member has said it is none of those
+   * like it. @returns Promise of its catalogue row, or null if they did not */
   function addBook(given) {
-    return call('POST', '/api/books', given).then(function (d) { return d.book; });
+    return call('POST', '/api/books', Object.assign({ ask: true }, given)).then(function (d) {
+      if (!d.similar) return d.book;
+      return askSimilar(d.similar).then(function (add) {
+        return add ? call('POST', '/api/books', given).then(function (saved) { return saved.book; }) : null;
+      });
+    });
   }
 
   window.Market = {

@@ -24,6 +24,7 @@ import { listAuthors } from './author.js';
 import { listPublishers } from './publisher.js';
 import { picture } from './page-admin.js';
 import { PICTURES } from './chosen.js';
+import { listCorrections } from './books.js';
 import Outside from '../../tools/d1/outside.js';
 
 export { asBooks, COLUMNS, findBook, isbnSearch, withPaths };
@@ -33,7 +34,7 @@ export { asBooks, COLUMNS, findBook, isbnSearch, withPaths };
  * repository. Deploys now go through .github/workflows/worker.yml (wrangler
  * bundles market.js, auth.js and record.js with the shared site and tools
  * modules), so pasting this one file into the dashboard no longer works. */
-const VERSION = '2026-12-27d';
+const VERSION = '2026-12-28a';
 
 const PAGE_MAX = 60;
 
@@ -181,6 +182,13 @@ export default {
       try {
         const after = clampInt(url.searchParams.get('after'), 0, 0, Number.MAX_SAFE_INTEGER);
         return json(await listNumbers(env, after), 200, { 'cache-control': 'no-store' });
+      } catch (err) {
+        return json({ error: String(err && err.message || err), v: VERSION }, 500);
+      }
+    }
+    if (url.pathname === '/api/corrections') {
+      try {
+        return json(await listCorrections(env, url.searchParams.get('after') || ''), 200, { 'cache-control': 'no-store' });
       } catch (err) {
         return json({ error: String(err && err.message || err), v: VERSION }, 500);
       }

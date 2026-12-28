@@ -42,6 +42,9 @@ A publisher's admin sets:
 - **A description** of up to 1,000 characters, which is also what search engines
   and shared links show.
 
+They can also add books to the page, one or a list at a time, and correct those
+on it: [adding-books.md](adding-books.md).
+
 Authors' pages work the same way ([author-pages.md](author-pages.md)). The API
 of both is `workers/search/page-admin.js`; the tables are
 `publisher_claims`, `publisher_pages` and `publisher_addresses` in

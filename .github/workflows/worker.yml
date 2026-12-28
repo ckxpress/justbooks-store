@@ -55,6 +55,7 @@ on:
       - 'tools/lib/normalize.js'
       - 'tools/lib/format.js'
       - 'tools/lib/card.js'
+      - 'tools/lib/corrections.js'
       - 'tools/lib/editions.js'
       - 'site/doc-codec.js'
       - 'tools/lib/scope-page.js'
@@ -72,6 +73,8 @@ on:
       - 'site/data/sf-points.json'
       - 'site/sf-points.js'
       - 'site/book-url.js'
+      - 'site/book-list.js'
+      - 'tools/book-list.test.js'
       - 'site/user-url.js'
       - 'site/tokenize.js'
       - 'site/derive.js'
@@ -80,6 +83,7 @@ on:
       - 'tools/lib/normalize.js'
       - 'tools/lib/format.js'
       - 'tools/lib/card.js'
+      - 'tools/lib/corrections.js'
       - 'tools/lib/editions.js'
       - 'site/doc-codec.js'
       - 'tools/lib/scope-page.js'
@@ -115,6 +119,7 @@ jobs:
           npm run test:authors
           npm run test:editions
           npm run test:sf
+          npm run test:list
           npm run test:english
 
       - name: Apply marketplace tables and deploy

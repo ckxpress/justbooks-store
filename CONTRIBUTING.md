@@ -61,6 +61,7 @@ Run `git sparse-checkout disable` to fetch them later. `npm run build:db` and
 | Book pages and addresses | `npm run test:books` |
 | Search in the Worker | `npm run test:worker` |
 | SF pickup points | `npm run test:sf` |
+| Publishers' book lists | `npm run test:list` |
 | Photo and barcode matching | `npm run test:scan` |
 | Cover lookup | `npm run test:covers` |
 | The published manifest | `npm run test:manifest` |

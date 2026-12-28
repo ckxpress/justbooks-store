@@ -14,10 +14,8 @@
  * Every route but the public reads needs a Firebase ID token (auth.js).
  */
 import { verifyIdToken, bearer, AuthError } from './auth.js';
-import {
-  buildCommunityRecord, bookRow, searchText, BOOK_COLUMNS,
-  COMMUNITY, COMMUNITY_ROWID_BASE, InputError,
-} from './record.js';
+import { BOOK_COLUMNS, COMMUNITY } from './record.js';
+import { addBook, addList, bookToCorrect, correctBook, hideBooks, listed, undoCorrection, LIST_BODY } from './books.js';
 import { randomDisplayName } from './display-name.js';
 import { COLUMNS, sameBookIds, withPaths } from './book.js';
 import SF_POINTS from '../../site/data/sf-points.json' with { type: 'json' };
@@ -33,7 +31,7 @@ import {
   addReport, openReports, listReports, closeReport,
 } from './safety.js';
 import {
-  pageFor, myPages, addClaim, dropClaim, editPage, openClaims, listClaims, decideClaim, LOGO_CHARS,
+  pageFor, myPages, runsAny, addClaim, dropClaim, editPage, openClaims, listClaims, decideClaim, LOGO_CHARS,
 } from './page-admin.js';
 import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError, STATEMENT_NAME } from './pay.js';
 
@@ -120,7 +118,10 @@ export async function handleMarket(request, env, respond, later) {
     else if (path === '/api/me/avatar' && method === 'DELETE') out = await dropAvatar(ctx);
     else if (path === '/api/recognize' && method === 'POST') out = await recognize(ctx, await body(request, PHOTO_CHARS));
     else if (path === '/api/lookup' && method === 'GET') out = await lookup(ctx, env.__lookupFetch);
-    else if (path === '/api/books' && method === 'POST') out = await addBook(ctx, await body(request));
+    else if (path === '/api/books' && method === 'POST') out = await addBook(ctx, write, newId, await body(request));
+    else if (seg[0] === 'books' && seg[1] && !seg[2] && method === 'GET') out = await bookToCorrect(ctx, decodeURIComponent(seg[1]));
+    else if (seg[0] === 'books' && seg[1] && !seg[2] && method === 'PATCH') out = await correctBook(ctx, write, decodeURIComponent(seg[1]), await body(request));
+    else if (path === '/api/publisher/books' && method === 'POST') out = await addList(ctx, write, newId, await body(request, LIST_BODY));
     else if (path === '/api/copies' && method === 'POST') out = await addCopy(ctx, await body(request));
     else if (seg[0] === 'copies' && seg[1] && method === 'PATCH') out = await patchCopy(ctx, seg[1], await body(request));
     else if (seg[0] === 'copies' && seg[1] && method === 'DELETE') out = await patchCopy(ctx, seg[1], { status: 'gone' });
@@ -145,6 +146,7 @@ export async function handleMarket(request, env, respond, later) {
     else if (seg[0] === 'requests' && seg[1] && seg[2] === 'messages' && method === 'POST') out = await addMessage(ctx, seg[1], await body(request));
     else if (seg[0] === 'requests' && seg[1] && seg[2] && method === 'POST') out = await moveRequest(ctx, seg[1], seg[2]);
     else if (path === '/api/admin/hide' && method === 'POST') out = await adminHide(ctx, await body(request));
+    else if (path === '/api/admin/uncorrect' && method === 'POST') { adminOnly(ctx); out = await undoCorrection(ctx, write, String((await body(request)).id || '')); }
     else if (path === '/api/admin/recent' && method === 'GET') out = await adminRecent(ctx);
     else if (path === '/api/admin/reports' && method === 'GET') { adminOnly(ctx); out = await listReports(ctx); }
     else if (seg[0] === 'admin' && seg[1] === 'reports' && seg[2] && method === 'POST') { adminOnly(ctx); out = await closeReport(ctx, write, seg[2]); }
@@ -362,6 +364,8 @@ async function getMe(ctx) {
       blocked: await blockedList(ctx.env, u.uid),
       // The version still to agree to, or '' when that is done.
       terms_due: (await termsAccepted(ctx.env, u.uid)) ? '' : TERMS,
+      // Whether to offer to correct books: any page they run, or all of them.
+      corrects: isAdmin(u) || (await runsAny(ctx.env, u.uid)),
       ...(isAdmin(u) ? { reports: await openReports(ctx.env), claims: await openClaims(ctx.env) } : {}),
     },
     payments: paymentsEnabled(ctx.env),
@@ -662,75 +666,6 @@ function pick(obj, keys) {
 }
 
 /* ------------------------------------------------------------------ books */
-
-/**
- * Adds a book to the catalogue, live. If the ISBN is already catalogued
- * under the same title, that record is returned instead of a duplicate —
- * the reader almost always wants to list a copy of it, not a second card.
- */
-async function addBook(ctx, input) {
-  const { env } = ctx;
-  let rec;
-  try {
-    rec = buildCommunityRecord(input);
-  } catch (err) {
-    if (err instanceof InputError) throw new HttpError(400, err.message);
-    throw err;
-  }
-  mustBeCivil(String(input.notes || ''));
-
-  if (rec.isbn && !input.force) {
-    const same = await env.DB.prepare(
-      'SELECT ' + BOOK_COLUMNS.join(', ') + ' FROM books WHERE isbn = ? LIMIT 20'
-    ).bind(rec.isbn).all();
-    const norm = (s) => String(s || '').replace(/[\s　.．。,，、:：;；=＝/／\-－–—]+/g, '').toLowerCase();
-    const hit = (same.results || []).find((r) =>
-      norm(r.title) === norm(rec.title) || norm(r.title_display) === norm(rec.title));
-    if (hit) return { duplicate: true, book: hit };
-  }
-
-  rec.id = COMMUNITY + ':' + newId();
-  rec.contributor = { uid: ctx.user.uid, name: ctx.user.name };
-  rec.addedAt = nowIso();
-  const row = bookRow(rec);
-
-  // The next rowid in the community range. Two people adding a book in the
-  // same instant race here; the loser's INSERT fails on the primary key and
-  // the client retries, which is cheaper than a counter row every add touches.
-  const max = await env.DB.prepare('SELECT MAX(rowid) AS m FROM books WHERE rowid >= ?')
-    .bind(COMMUNITY_ROWID_BASE).first('m');
-  const rowid = Math.max(COMMUNITY_ROWID_BASE, Number(max || 0) + 1);
-
-  const at = rec.addedAt;
-  await write(ctx, 'book.add', 'book:' + rec.id, null, rec, [
-    env.DB.prepare(
-      'INSERT INTO books (rowid, ' + BOOK_COLUMNS.join(', ') + ') VALUES (?, ' +
-      BOOK_COLUMNS.map(() => '?').join(', ') + ')'
-    ).bind(rowid, ...BOOK_COLUMNS.map((c) => row[c])),
-    env.DB.prepare('INSERT INTO books_fts (rowid, search) VALUES (?, ?)').bind(rowid, searchText(row)),
-    env.DB.prepare('INSERT INTO community_docs (id, uid, doc, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .bind(rec.id, ctx.user.uid, JSON.stringify(rec), 'live', at, at),
-    env.DB.prepare('INSERT OR IGNORE INTO book_numbers (id) VALUES (?)').bind(rec.id),
-    ...bumpCommunityCount(env, 1),
-  ]);
-  return { duplicate: false, book: row };
-}
-
-/* The whole-catalogue total is the sum of facet_counts' dataset rows (see
- * count() in index.js), so the community row has to move with every add and
- * hide or the total printed above the grid drifts. tools/d1/sync.js leaves
- * this one row alone. */
-function bumpCommunityCount(env, delta) {
-  return [
-    env.DB.prepare(
-      "INSERT INTO facet_counts (scope, facet, value, n) SELECT '', 'dataset', ?, 0" +
-      " WHERE NOT EXISTS (SELECT 1 FROM facet_counts WHERE scope = '' AND facet = 'dataset' AND value = ?)"
-    ).bind(COMMUNITY, COMMUNITY),
-    env.DB.prepare(
-      "UPDATE facet_counts SET n = MAX(0, n + ?) WHERE scope = '' AND facet = 'dataset' AND value = ?"
-    ).bind(delta, COMMUNITY),
-  ];
-}
 
 /**
  * One book, for the book page. Registry records are read from R2 by the
@@ -1580,7 +1515,7 @@ async function settlePayment(ctx, id, input) {
 /* ------------------------------------------------------------------ admin */
 
 /**
- * Hide a community book, a copy, or a whole account and everything it
+ * Hide a community book, a list of them, a copy, or a whole account and everything it
  * listed. Hiding, not deleting: the revisions trail keeps what was there,
  * and a wrong call can be put back by hand.
  */
@@ -1596,26 +1531,18 @@ async function adminHide(ctx, input) {
     ]);
   } else if (kind === 'book') {
     if (!id.startsWith(COMMUNITY + ':')) throw new HttpError(400, 'only community records can be hidden here');
-    const row = await env.DB.prepare('SELECT rowid FROM books WHERE id = ?').bind(id).first();
-    const statements = [
-      env.DB.prepare("UPDATE community_docs SET status = 'hidden', updated_at = ? WHERE id = ?").bind(at, id),
-      env.DB.prepare("UPDATE copies SET status = 'hidden', updated_at = ? WHERE book_id = ?").bind(at, id),
-    ];
-    if (row) {
-      statements.push(
-        env.DB.prepare('DELETE FROM books_fts WHERE rowid = ?').bind(row.rowid),
-        env.DB.prepare('DELETE FROM books WHERE rowid = ?').bind(row.rowid),
-        ...bumpCommunityCount(env, -1)
-      );
-    }
-    await write(ctx, 'admin.hide', 'book:' + id, null, null, statements);
+    await write(ctx, 'admin.hide', 'book:' + id, null, null, await hideBooks(env, [id]));
+  } else if (kind === 'list') {
+    const ids = await listed(env, id);
+    if (!ids.length) throw new HttpError(404, 'no such list');
+    await write(ctx, 'admin.hide', 'list:' + id, null, null, await hideBooks(env, ids));
   } else if (kind === 'user') {
     await write(ctx, 'admin.suspend', 'user:' + id, null, null, [
       env.DB.prepare("UPDATE users SET status = 'suspended', updated_at = ? WHERE uid = ?").bind(at, id),
       env.DB.prepare("UPDATE copies SET status = 'hidden', updated_at = ? WHERE uid = ? AND status IN ('available', 'reserved')").bind(at, id),
     ]);
   } else {
-    throw new HttpError(400, 'kind is copy, book or user');
+    throw new HttpError(400, 'kind is copy, book, list or user');
   }
   return { ok: true };
 }
@@ -1624,8 +1551,9 @@ async function adminHide(ctx, input) {
 async function adminRecent(ctx) {
   if (!isAdmin(ctx.user)) throw new HttpError(403, 'admins only');
   const res = await ctx.env.DB.prepare(
-    "SELECT r.seq, r.uid, u.name, u.username, r.action, r.target, r.after, r.at FROM revisions r LEFT JOIN people u ON u.uid = r.uid" +
-    " WHERE r.action IN ('book.add', 'copy.add', 'user.update', 'user.username', 'user.avatar', 'publisher.update', 'author.update') ORDER BY r.seq DESC LIMIT 200"
+    "SELECT r.seq, r.uid, u.name, u.username, r.action, r.target, r.after, r.at," +
+    " CASE r.action WHEN 'book.correct' THEN r.before END AS before FROM revisions r LEFT JOIN people u ON u.uid = r.uid" +
+    " WHERE r.action IN ('book.add', 'book.list', 'book.correct', 'copy.add', 'user.update', 'user.username', 'user.avatar', 'publisher.update', 'author.update') ORDER BY r.seq DESC LIMIT 200"
   ).all();
   return { recent: res.results || [] };
 }
