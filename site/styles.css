@@ -1686,14 +1686,26 @@ a.tag-link:focus-visible {
 }
 /* The address of the reader's page. On a phone it takes the line above the logos. */
 .shelf-share .shelf-address {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   width: auto;
   height: auto;
   margin-right: 6px;
   border: 0;
   border-radius: 0;
   color: var(--accent-ink);
+  text-decoration: none;
   overflow-wrap: anywhere;
+}
+.shelf-share .shelf-address span {
+  min-width: 0;
+  text-decoration: underline;
+}
+.shelf-share .shelf-address svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
 }
 @media (max-width: 520px) {
   .shelf-share .shelf-address {
@@ -1758,6 +1770,10 @@ a.tag-link:focus-visible {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+/* In the grid, 放售 ends at the right edge under the tick, whether or not 影封面 is there. */
+.grid:not(.list) .card-acts {
+  flex-direction: row-reverse;
 }
 .card-foot .card-acts {
   flex: none;

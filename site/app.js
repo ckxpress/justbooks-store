@@ -5343,7 +5343,9 @@
       var page = document.createElement('a');
       page.className = 'shelf-address';
       page.href = url;
-      page.textContent = url;
+      page.innerHTML = '<svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true">' +
+        '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>' +
+        '<span>' + escapeHtml(url.replace(/^https?:\/\//, '')) + '</span>';
       share.insertBefore(page, share.firstChild);
     }).catch(function () { /* the shelf itself works without it */ });
 
