@@ -815,6 +815,7 @@ button.tab {
 }
 .card-meta a,
 .price-tag,
+.card-act,
 .tagrow,
 .own {
   position: relative;
@@ -1714,7 +1715,7 @@ a.tag-link:focus-visible {
   padding: 40px 0;
 }
 
-/* ---------- under a book on a shelf: 放售, or a shared price ---------- */
+/* ---------- under a book on a shared shelf: its price ---------- */
 .price-tag {
   display: flex;
   align-items: baseline;
@@ -1727,19 +1728,53 @@ a.tag-link:focus-visible {
   color: var(--accent-ink);
   font-variant-numeric: tabular-nums;
 }
-.price-edit {
-  font: inherit;
-  font-size: 12px;
-  color: var(--text-faint);
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+
+/* ---------- 放售 and 影封面 on the reader's own shelf ---------- */
+
+/* Pills like the tick, which they sit beside in the list (.own-inline). */
+.card-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
-.price-edit:hover {
-  color: var(--accent-ink);
+.card-foot .card-acts {
+  flex: none;
+  max-width: 100%;
+  margin-left: auto;
+}
+.card-foot .card-acts .own-inline {
+  margin-left: 0;
+}
+.card-act {
+  box-sizing: border-box;
+  min-height: 27px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--text);
+  background: var(--bg-elev);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  padding: 3px 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* Room for a finger above and below. */
+.card-act::after {
+  content: '';
+  position: absolute;
+  inset: -9px 0;
+}
+@media (hover: hover) {
+  .card-act:hover {
+    border-color: var(--accent-ink);
+    color: var(--accent-ink);
+  }
+}
+@media (min-width: 901px) {
+  .card-foot .card-acts {
+    margin-left: 0;
+  }
 }
 
 /* ---------- install to home screen / dock ---------- */

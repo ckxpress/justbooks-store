@@ -5217,7 +5217,14 @@
       rows.forEach(function (row) {
         var el2 = card(row, []);
         var foot = mine ? sellTag(row) : priceTag(sharedPrices[row.id]);
-        if (foot) el2.appendChild(foot);
+        var own = foot && mine && el2.querySelector('.own-inline');
+        if (own) {
+          // In the list, one group with the tick, so that they stay together.
+          own.parentNode.appendChild(foot);
+          foot.insertBefore(own, foot.firstChild);
+        } else if (foot) {
+          el2.appendChild(foot);
+        }
         frag.appendChild(el2);
       });
       grid.appendChild(frag);
@@ -5243,15 +5250,16 @@
     return wrap;
   }
 
-  /** 「放售」 under a book on the reader's own shelf; its form asks the price.
+  /** 「放售」 on a book on the reader's own shelf, beside the tick in the list and
+   * under the book in the grid; its form asks the price.
    * Beside it 「影封面」, while the book has no cover. */
   function sellTag(row) {
     if (!canList()) return null;
     var wrap = document.createElement('div');
-    wrap.className = 'price-tag';
+    wrap.className = 'card-acts';
     var list = document.createElement('button');
     list.type = 'button';
-    list.className = 'price-edit';
+    list.className = 'card-act';
     list.textContent = '放售';
     list.addEventListener('click', function (e) {
       e.preventDefault();
@@ -5262,14 +5270,15 @@
     if (!row.cover && !newCovers[row.id]) {
       var photo = document.createElement('button');
       photo.type = 'button';
-      photo.className = 'price-edit';
+      photo.className = 'card-act';
       photo.textContent = '影封面';
       photo.addEventListener('click', function (e) {
         e.preventDefault();
         e.stopPropagation();
         Market.photographCover(row.id, function (cover) {
           newCovers[row.id] = cover;
-          var old = wrap.parentNode && wrap.parentNode.querySelector('.cover');
+          var book = wrap.closest('.card');
+          var old = book && book.querySelector('.cover');
           if (old) old.replaceWith(coverEl(row));
           photo.remove();
         });
