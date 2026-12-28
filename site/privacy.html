@@ -14,7 +14,8 @@
          app stores link to this address, so keep it.
 
          Cloudflare adds its Web Analytics script to every page, by a setting in
-         its dashboard and not in this repository: 瀏覽統計 below is about that.
+         its dashboard and not in this repository: 瀏覽統計 below is about that and about PostHog, which
+         is in analytics.js. This page itself loads no PostHog.
 
          Everything it says was checked against the code. When what is collected,
          kept, shown or sent to another service changes, change it here too. -->
@@ -42,7 +43,7 @@
 
     <main class="about policy">
       <h1>私隱政策 <span lang="en">Privacy Policy</span></h1>
-      <p>生效日期：2026 年 12 月 27 日</p>
+      <p>生效日期：2026 年 12 月 28 日</p>
       <p>本政策適用於義守書店網站（justbooks.store）及義守書店手機 app（store.justbooks.app），說明我們收集甚麼個人資料、用來做甚麼、會交給誰，以及你可以怎樣查閱、更正或刪除。文中「我們」指義守書店。</p>
 
       <h2>重點</h2>
@@ -79,10 +80,10 @@
       <ul>
         <li><strong>IP 位址及瀏覽器資料</strong>：你連線時，寄存網站的服務商會處理這些資料。你索取登入連結時，我們會按 IP 位址計算每小時的次數，以防濫用；過了該小時的紀錄會在下次有人索取時刪除。</li>
         <li><strong>搜尋字句</strong>：送到我們的伺服器以找出結果，我們不會存入資料庫，也不會連繫到你的帳戶。</li>
-        <li><strong>瀏覽統計</strong>：我們用 Cloudflare Web Analytics 統計網頁的瀏覽次數、來源網頁、國家或地區、瀏覽器種類和載入速度。它不用 Cookie，也不會辨認你是誰。</li>
+        <li><strong>瀏覽統計</strong>：我們用 Cloudflare Web Analytics 統計網頁的瀏覽次數、來源網頁、國家或地區、瀏覽器種類和載入速度。它不用 Cookie，也不會辨認你是誰。我們亦用 PostHog 統計哪些頁面有人看、看了多久、從哪個網站或推廣連結來，以及裝置、瀏覽器種類、語言和螢幕大小，並由 IP 位址推算你所在的國家、地區和城市。它在你的裝置存放一個隨機號碼，用來分辨是否同一部裝置再來，不會連繫到你的帳戶。我們不會把你的搜尋字句、用戶名稱、訂單、訊息或輸入的內容交給 PostHog，也不會錄下你的畫面或點擊。</li>
         <li><strong>更改紀錄</strong>：會員每次更改資料、放售或處理訂單，我們都會記下時間和內容，用來防止濫用、處理糾紛和還原錯誤。當中可能包括更改前的名稱、簡介和手機號碼。收款資料只記下曾經更改，不記內容。</li>
       </ul>
-      <p>我們的網頁不設 Cookie。登入狀態、版面和外觀等設定存放在你裝置的瀏覽器或 app 內，另有一份網頁副本供離線使用。清除網站資料或 app 資料便會刪去。</p>
+      <p>我們的網頁不設 Cookie。登入狀態、版面和外觀等設定，以及上述統計用的隨機號碼，存放在你裝置的瀏覽器或 app 內，另有一份網頁副本供離線使用。清除網站資料或 app 資料便會刪去。</p>
 
       <h2>誰會看到你的資料</h2>
       <ul>
@@ -98,6 +99,7 @@
       <ul>
         <li><strong>Google Firebase</strong>：登入。處理你的電郵地址、IP 位址及瀏覽器資料，伺服器在美國。（<a href="https://firebase.google.com/support/privacy" rel="noreferrer">私隱資料</a>）</li>
         <li><strong>Cloudflare</strong>：伺服器、資料庫、瀏覽統計及照片的 AI 辨認。Cloudflare 表示不會用照片等內容訓練 AI 模型。（<a href="https://developers.cloudflare.com/workers-ai/platform/privacy/" rel="noreferrer">說明</a>）</li>
+        <li><strong>PostHog</strong>：瀏覽統計，內容見上文「技術資料」。伺服器在美國，會收到你的 IP 位址。（<a href="https://posthog.com/privacy" rel="noreferrer">私隱政策</a>）</li>
         <li><strong>GitHub</strong>：寄存網頁檔案，會收到你的 IP 位址。</li>
         <li><strong>Airwallex</strong>：處理 FPS 付款及轉賬。會收到訂單編號、金額和書名，以及賣家的收款戶口名稱和 FPS 資料。</li>
         <li><strong>順豐速運</strong>：賣家寄書時，會把收件人的手機號碼和自提點交給順豐。</li>
@@ -114,6 +116,7 @@
         <li>帳戶資料、書架和放售紀錄會保存至你刪除帳戶為止。你也可以隨時自行更改或清除簡介、頭像、手機號碼和自提點，但舊資料可能仍在上述更改紀錄內。</li>
         <li>你刪除帳戶後，我們會即時刪除你的個人資料，包括你寫的訊息和更改紀錄內的個人資料。已完成的訂單和付款紀錄如需用於會計、處理糾紛、防止詐騙或履行法律責任，會保留至不再需要為止。</li>
         <li>你新增到目錄的書目資料會留在目錄，但會移除你的名稱。你為出版社設定的名稱、標誌和簡介也會留在該出版社的頁面；你為作者頁面設定的名稱、照片和簡介則會刪除。與你有關的舉報會保留，用於防止詐騙和保障書友。你的用戶名稱會保留，只用來防止其他人冒用，不再連繫到你。</li>
+        <li>PostHog 的統計紀錄保存約一年。它們沒有連繫到你的帳戶，所以刪除帳戶時不會一併刪除。</li>
       </ul>
 
       <h2>查閱、更正及刪除</h2>

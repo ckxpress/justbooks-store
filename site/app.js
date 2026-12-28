@@ -737,6 +737,7 @@
     if (name !== 'detail') setCanonical(null);
     if (name === 'browse') document.title = '義守書店 justbooks.store — 瀏覽、搜尋、展示及轉讓書刊';
     if (name !== 'browse') window.scrollTo(0, 0);
+    if (window.Analytics) Analytics.view();
   }
 
   /* ---------------- filtering & search ---------------- */
