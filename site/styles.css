@@ -814,7 +814,7 @@ button.tab {
 .cover {
   position: relative;
   aspect-ratio: 2 / 3;
-  border-radius: 4px 8px 8px 4px;
+  border-radius: 6px;
   overflow: hidden;
   background: var(--bg-sunken);
   border: 1px solid var(--line);
@@ -1080,7 +1080,7 @@ a.tag-link:focus-visible {
   align-items: start;
 }
 .detail-head .cover {
-  border-radius: 4px 10px 10px 4px;
+  border-radius: 8px;
   box-shadow: var(--shadow);
 }
 .detail h1 {
@@ -2877,7 +2877,7 @@ a.scan-cand {
   max-width: 84px;
   max-height: 120px;
   border: 1px solid var(--line);
-  border-radius: 2px 4px 4px 2px;
+  border-radius: 3px;
 }
 .mk-crop-sheet .mk-wrong {
   margin: 10px 0 0;
