@@ -17,7 +17,7 @@ import { verifyIdToken, bearer, AuthError } from './auth.js';
 import { BOOK_COLUMNS, COMMUNITY } from './record.js';
 import { addBook, addList, bookToCorrect, correctBook, hideBooks, listed, undoCorrection, LIST_BODY } from './books.js';
 import { randomDisplayName } from './display-name.js';
-import { COLUMNS, sameBookIds, withPaths } from './book.js';
+import { COLUMNS, coversByBook, sameBookIds, withPaths } from './book.js';
 import SF_POINTS from '../../site/data/sf-points.json' with { type: 'json' };
 import SF from '../../site/sf-points.js';
 import UserUrl from '../../site/user-url.js';
@@ -1286,8 +1286,11 @@ async function myRequests(ctx) {
     ' LEFT JOIN users ub ON ub.uid = r.buyer_uid LEFT JOIN users us ON us.uid = r.seller_uid' +
     ' WHERE r.buyer_uid = ? OR r.seller_uid = ? ORDER BY r.updated_at DESC LIMIT 200'
   ).bind(ctx.user.uid, ctx.user.uid).all();
+  const rows = res.results || [];
+  const bare = rows.filter((r) => r.title && !r.cover).map((r) => r.book_id);
+  const covers = bare.length ? await coversByBook(ctx.env, bare) : new Map();
   return {
-    requests: (res.results || []).map((r) => ({ ...r, role: r.buyer_uid === ctx.user.uid ? 'buyer' : 'seller' })),
+    requests: rows.map((r) => ({ ...r, cover: r.cover || covers.get(r.book_id) || '', role: r.buyer_uid === ctx.user.uid ? 'buyer' : 'seller' })),
   };
 }
 

@@ -104,6 +104,10 @@ check('search results carry their address', paths['hkpl-2025:1'] === '9789620701
   paths['hkpl-2017:2017-2'] === vol2 && paths['hkpl-2017:2017-1'] === '9789888317851' &&
   paths['ncl-holdings:005345438'] === BookUrl.numberKey(before), paths);
 
+d = await api('/api/search?ids=ncl-2026:9786267792230,hkpl-2025:1');
+const covers = Object.fromEntries(d.rows.map((r) => [r.id, r.cover]));
+check('a record without a cover has the one its page shows', covers['ncl-2026:9786267792230'] === 'https://books.google.com/c?a=1&b=2' && covers['hkpl-2025:1'] === '', covers);
+
 /* ---- formats */
 const f = (row, doc) => BookFormat.of(row, doc);
 const tw = (binding, kind) => ({ notes: (kind ? kind + '；' : '') + '分級：普遍級；裝訂：' + binding + '；出版形式：單行本' });

@@ -161,15 +161,28 @@ async function pathsOf(env, units) {
 /**
  * Each row as it is, with its own `format` and the `path` of its book's page:
  * its key, which BookUrl.at() makes an address. For what names a particular
- * record, such as a shelf or a barcode that was scanned.
+ * record, such as a shelf or a barcode that was scanned. One without a cover
+ * has the one its page shows, from the book's other records.
  */
 export async function withPaths(env, rows) {
   const { books, docs, cards } = await cardsOf(env, rows);
   return rows.map((row) => {
     const unit = books.get(row.id).find((u) => u.some((r) => r.id === row.id));
     const of = (r) => BookFormat.of(r, docs.get(r.id));
-    return { ...row, format: BookFormat.settle(of(row), unit.map(of)) || BookFormat.ASSUMED, path: cards.get(row.id).path };
+    return {
+      ...row,
+      cover: row.cover || (unit.find((r) => r.cover) || cards.get(row.id)).cover,
+      format: BookFormat.settle(of(row), unit.map(of)) || BookFormat.ASSUMED,
+      path: cards.get(row.id).path,
+    };
   });
+}
+
+/** id -> the cover its book's page shows, for records without one of their own. */
+export async function coversByBook(env, ids) {
+  const rows = await inChunks(env, [...new Set(ids)], (holes) =>
+    'SELECT ' + COLUMNS + ' FROM books b WHERE b.id IN (' + holes + ')');
+  return new Map((await withPaths(env, rows)).map((r) => [r.id, r.cover]));
 }
 
 /** One row for each book among `rows`, whichever of its formats they are. */
