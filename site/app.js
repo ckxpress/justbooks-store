@@ -535,6 +535,8 @@
 
   /** For site/market.js: a book taken off sale, or bought, has joined the shelf. */
   window.ShelfKept = function (id, entry) { Shelf.kept(id, entry); };
+  /** And one it sold has left the shelf, in the database already. */
+  window.ShelfDropped = function (ids) { Shelf.dropped(ids); };
   window.Nav = { go: go, here: here, rename: rename };
 
   /** A grid of book cards, for site/market.js. Returns how to add the API's rows to it.
@@ -1015,6 +1017,12 @@
     /* One the database has already put there. */
     kept: function (id, entry) {
       Shelf._items[id] = entry;
+      Shelf.changed();
+    },
+
+    /* Ones the database has already taken off. */
+    dropped: function (ids) {
+      ids.forEach(function (id) { delete Shelf._items[id]; });
       Shelf.changed();
     },
 

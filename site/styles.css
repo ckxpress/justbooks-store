@@ -2785,6 +2785,22 @@ label ~ .scan-sell {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* Whether a sold book leaves the shelf, under its trade. */
+div.mk-sold {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+}
+.mk-sold p {
+  margin: 0;
+}
+#mk-after-sale {
+  margin: 0 0 16px;
+}
+#mk-after-sale p {
+  margin: 0 0 6px;
+}
 /* The top of a trade's own page: the book, a larger cover beside what is said of it. */
 .mk-order {
   display: flex;

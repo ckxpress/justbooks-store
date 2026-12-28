@@ -220,8 +220,13 @@ Writes are optimistic and undone with a message if the API refuses them.
 A book bought here joins the buyer's shelf when they press 已收到, unless they
 have it there already, and `POST /api/requests/:id/received` then answers with
 it as `shelf`. Orders finished before that was built were caught up once
-(`tools/d1/shelve-bought.sql`). The seller's shelf is not touched: a book they
-put on it stays after it is sold, until they remove it.
+(`tools/d1/shelve-bought.sql`). If the book is on the
+seller's shelf, the order (its page, and its row in 交易) asks them whether it
+should leave the shelf too; the copy itself always goes off sale. The answer
+(`POST /api/requests/:id/sold`, `sold.js`) is remembered in `after_sale` and
+later sales follow it without asking; the order then says what was done. 我的帳戶
+→ 書賣出後 changes it, or goes back to asking (`after_sale` on `PATCH
+/api/me`). Orders finished before this was built are not asked about.
 With sign-in not configured (local `npm start` without auth-config), the
 shelf falls back to localStorage.
 

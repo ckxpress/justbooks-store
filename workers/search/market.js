@@ -30,6 +30,7 @@ import { lookup } from './lookup.js';
 import { deleteAccount } from './delete-account.js';
 import { addDevice, dropDevice, tell } from './push.js';
 import { countNews, news, paymentNews, seen } from './news.js';
+import { afterSale, answerSold, chooseAfterSale, soldBook, SOLD } from './sold.js';
 import { offensive, offensiveUsername } from './words.js';
 import {
   TERMS, termsAccepted, mustAcceptTerms, acceptTerms, blockedList, blockedBetween, setBlock,
@@ -158,6 +159,7 @@ export async function handleMarket(request, env, respond, later) {
     else if (seg[0] === 'requests' && seg[1] && seg[2] === 'pay' && method === 'POST') out = await startPayment(ctx, seg[1]);
     else if (seg[0] === 'requests' && seg[1] && seg[2] === 'pay' && method === 'GET') out = await paymentStatus(ctx, seg[1]);
     else if (seg[0] === 'requests' && seg[1] && seg[2] === 'messages' && method === 'POST') out = await addMessage(ctx, seg[1], await body(request));
+    else if (seg[0] === 'requests' && seg[1] && seg[2] === 'sold' && method === 'POST') out = await answerSoldBook(ctx, seg[1], await body(request));
     else if (seg[0] === 'requests' && seg[1] && seg[2] && method === 'POST') out = await moveRequest(ctx, seg[1], seg[2]);
     else if (path === '/api/admin/hide' && method === 'POST') out = await adminHide(ctx, await body(request));
     else if (path === '/api/admin/uncorrect' && method === 'POST') { adminOnly(ctx); out = await undoCorrection(ctx, write, String((await body(request)).id || '')); }
@@ -377,7 +379,8 @@ async function getMe(ctx) {
   return {
     user: {
       ...publicUser(u), email: u.email, phone: u.phone || '', role: u.role, status: u.status,
-      payout: payout || null, sf_point: point, shelf_private: await shelfPrivate(ctx.env, u.uid), username_changed: u.renamed === 1,
+      payout: payout || null, sf_point: point, shelf_private: await shelfPrivate(ctx.env, u.uid),
+      after_sale: await afterSale(ctx.env, u.uid), username_changed: u.renamed === 1,
       blocked: await blockedList(ctx.env, u.uid),
       // The version still to agree to, or '' when that is done.
       terms_due: (await termsAccepted(ctx.env, u.uid)) ? '' : TERMS,
@@ -428,6 +431,11 @@ async function patchMe(ctx, input) {
     statements.push(input.shelf_private
       ? ctx.env.DB.prepare('INSERT OR IGNORE INTO private_shelves (uid, updated_at) VALUES (?, ?)').bind(u.uid, nowIso())
       : ctx.env.DB.prepare('DELETE FROM private_shelves WHERE uid = ?').bind(u.uid));
+  }
+  if ('after_sale' in input) {
+    if (!['', 'remove', 'keep'].includes(input.after_sale)) throw new HttpError(400, 'after_sale is remove, keep or empty');
+    shelf = { ...shelf, after_sale: input.after_sale };
+    statements.push(chooseAfterSale(ctx.env, u.uid, input.after_sale, nowIso()));
   }
   // The revision records that payout details changed, not what they are.
   await write(ctx, 'user.update', 'user:' + u.uid, pick(u, Object.keys(next)),
@@ -1248,6 +1256,7 @@ async function moveRequest(ctx, id, action) {
         "INSERT OR IGNORE INTO shelves (uid, book_id, price, added_at) SELECT ?, ?, NULL, ? WHERE EXISTS (SELECT 1 FROM requests WHERE id = ? AND status = 'received')"
       ).bind(user.uid, r.book_id, at, id));
     }
+    statements.push(...await soldBook(env, r, await recordsOf(env, r.book_id), at));
   }
   // The seller never heard of an order that was not paid.
   const heard = role === 'seller' || action !== 'cancel' || r.status !== 'accepted' ||
@@ -1267,6 +1276,17 @@ async function moveRequest(ctx, id, action) {
     tell(ctx, role === 'seller' ? r.buyer_uid : r.seller_uid, 'cancelled', id);
   }
   return { ...(await getRequest(ctx, id)), shelf };
+}
+
+/** The seller says whether a sold book leaves their shelf, now and from now on. */
+async function answerSoldBook(ctx, id, input) {
+  const { env, user } = ctx;
+  activeOnly(user);
+  const r = await loadRequest(ctx, id);
+  if (r.seller_uid !== user.uid) throw new HttpError(403, 'only the seller can do that');
+  if (!['remove', 'keep'].includes(input.choice)) throw new HttpError(400, 'choice is remove or keep');
+  const ids = await recordsOf(env, r.book_id);
+  return { sold: await answerSold(env, user.uid, id, ids, input.choice, nowIso()), ids };
 }
 
 /**
@@ -1290,6 +1310,7 @@ async function getRequest(ctx, id) {
   ]);
   if (book && !book.cover) book.cover = (await coversByBook(env, [book.id])).get(book.id) || '';
   const payment = await env.DB.prepare('SELECT * FROM payments WHERE request_id = ?').bind(id).first();
+  const sold = await env.DB.prepare('SELECT ' + SOLD + ' AS sold FROM requests r WHERE r.id = ?2').bind(user.uid, id).first('sold');
   const shared = ['accepted', 'posted', 'received'].includes(r.status);
   const open = ['accepted', 'posted'].includes(r.status);
   const shipTo = open && (r.seller_uid === user.uid || r.buyer_uid === user.uid) ? await sfPointOf(env, r.buyer_uid) : undefined;
@@ -1306,6 +1327,7 @@ async function getRequest(ctx, id) {
       buyer: { ...publicUser(buyer), phone: buyerPhone },
       seller: { ...publicUser(seller), phone: sellerPhone },
       ship_to: shipTo,
+      sold: sold || undefined,
       messages: msgs.results || [],
       payment: publicPayment(payment, r.buyer_uid === user.uid ? 'buyer' : 'seller'),
       pay_online: paymentsEnabled(env) && !!copy && copy.price > 0,
@@ -1316,7 +1338,7 @@ async function getRequest(ctx, id) {
 async function myRequests(ctx) {
   const res = await ctx.env.DB.prepare(
     'SELECT r.*, b.title_display AS title, b.isbn, b.cover, ub.name AS buyer_name, us.name AS seller_name,' +
-    ' EXISTS (SELECT 1 FROM order_news n WHERE n.uid = ?1 AND n.request_id = r.id) AS news,' +
+    ' EXISTS (SELECT 1 FROM order_news n WHERE n.uid = ?1 AND n.request_id = r.id) AS news, ' + SOLD + ' AS sold,' +
     ' (SELECT body FROM messages m WHERE m.request_id = r.id ORDER BY created_at DESC LIMIT 1) AS last_message' +
     ' FROM requests r LEFT JOIN books b ON b.id = r.book_id' +
     ' LEFT JOIN users ub ON ub.uid = r.buyer_uid LEFT JOIN users us ON us.uid = r.seller_uid' +

@@ -359,6 +359,23 @@ CREATE TABLE IF NOT EXISTS order_news (
   PRIMARY KEY (uid, request_id)
 );
 
+-- What a member wants done with a book on their own shelf once it is sold
+-- (workers/search/sold.js). No row = not chosen yet, so the next sale asks.
+CREATE TABLE IF NOT EXISTS after_sale (
+  uid TEXT PRIMARY KEY,
+  choice TEXT NOT NULL,      -- 'remove' | 'keep'
+  updated_at TEXT NOT NULL
+);
+
+-- Finished orders whose book was on the seller's shelf. 'ask' until they answer.
+CREATE TABLE IF NOT EXISTS sold_books (
+  request_id TEXT PRIMARY KEY,
+  uid TEXT NOT NULL,         -- the seller
+  book_id TEXT NOT NULL,     -- the record their shelf had it under
+  state TEXT NOT NULL,       -- 'ask' | 'remove' | 'keep'
+  at TEXT NOT NULL
+);
+
 -- Members who asked to run a publisher's page (workers/search/page-admin.js).
 -- An approved claim is what makes them its admin; only the shop's admins approve.
 CREATE TABLE IF NOT EXISTS publisher_claims (

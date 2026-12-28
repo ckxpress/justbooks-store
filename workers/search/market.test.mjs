@@ -1366,7 +1366,7 @@ env.OPEN_SIGNUP = '';
     for (const word of ['vera@example.com', '維拉書友', '維拉的簡介', '維拉的備註', '維拉的訊息', 'VERA WONG', '93456780']) if (text.includes(word)) left.push(name + ': ' + word);
   }
   check('nothing personal is left in any table', left.length === 0, left);
-  for (const t of ['shelves', 'payout_accounts', 'sf_points', 'avatars', 'usernames', 'blocks', 'accepted_terms', 'order_news']) {
+  for (const t of ['shelves', 'payout_accounts', 'sf_points', 'avatars', 'usernames', 'blocks', 'accepted_terms', 'order_news', 'after_sale', 'sold_books']) {
     check('no row of theirs in ' + t, !db.prepare('SELECT 1 FROM ' + t + ' WHERE uid = ?').get('leaver-v'));
   }
   check('an unused invite goes too', !db.prepare('SELECT 1 FROM invites WHERE code = ?').get(spare));
@@ -1532,7 +1532,44 @@ env.OPEN_SIGNUP = '';
   await act(S, id, 'posted');
   await act(Y, id, 'received');
   check('received: the seller; and acting on an order is seeing it', await both() === '1/0', await both());
-  await open(S, id);
+  check('a sold book that was not on the shelf asks nothing', !(await open(S, id)).json.request.sold);
+
+  // A sold book that is on the seller's shelf.
+  const has1 = async (t) => 'hkpl-2025:1' in (await call('GET', '/api/me/shelf', t)).json.items;
+  const put = (t) => call('PUT', '/api/me/shelf/' + encodeURIComponent('hkpl-2025:1'), t, {});
+  const sell = async () => {
+    const order = await buy(await list(0));
+    await act(Y, order, 'received');
+    return order;
+  };
+  const says = async (order, t = S) => (await call('GET', '/api/requests', t)).json.requests.find((x) => x.id === order).sold + '/' +
+    (await open(t, order)).json.request.sold;
+  const answer = (order, choice, t = S) => call('POST', '/api/requests/' + order + '/sold', t, { choice });
+  const chosen = async () => (await call('GET', '/api/me', S)).json.user.after_sale;
+  await put(S);
+  const s1 = await sell();
+  check('the first sale asks the seller, and only them', await says(s1) === 'ask/ask' && await says(s1, Y) === 'null/undefined' && await has1(S), await says(s1));
+  check('only the seller answers, with one of the two', (await answer(s1, 'remove', Y)).status === 403 && (await answer(s1, 'x')).status === 400 && await chosen() === '');
+  r = await answer(s1, 'keep');
+  check('keep: it stays', r.json.sold === 'keep' && await has1(S) && await chosen() === 'keep' && await says(s1) === 'keep/keep', r);
+  r = await answer(s1, 'remove');
+  check('answered once', r.json.sold === 'keep' && await has1(S) && await chosen() === 'keep', r);
+  const s2 = await sell();
+  check('the next sale keeps it without asking', await says(s2) === 'keep/keep' && await has1(S), await says(s2));
+  r = await call('PATCH', '/api/me', S, { after_sale: '' });
+  check('back to asking', r.json.user.after_sale === '' && (await call('PATCH', '/api/me', S, { after_sale: 'x' })).status === 400, r);
+  const s3 = await sell();
+  await open(S, s3);
+  r = await answer(s3, 'remove');
+  check('remove: it leaves the seller\'s shelf, not the buyer\'s', r.json.sold === 'remove' && r.json.ids.includes('hkpl-2025:1') && !(await has1(S)) && await has1(Y) && await chosen() === 'remove', r);
+  await put(S);
+  const s4 = await sell();
+  check('the next sale removes it, and says so', await says(s4) === 'remove/remove' && !(await has1(S)) && await has1(Y), await says(s4));
+  await call('PATCH', '/api/me', S, { after_sale: '' });
+  await put(S);
+  const s5 = await sell();
+  await call('DELETE', '/api/me/shelf/' + encodeURIComponent('hkpl-2025:1'), S);
+  check('one they took off themselves is not asked about', await says(s5) === 'null/undefined', await says(s5));
 
   const second = await list(0);
   const cancelled = await buy(second);

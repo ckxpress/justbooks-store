@@ -929,6 +929,12 @@
           '<label class="mk-switch"><input type="checkbox" role="switch" id="mk-shelf-public"' + (u.shelf_private ? '' : ' checked') + '>' +
           ' 在個人主頁顯示我的書架</label> <span class="mk-faint" id="mk-shelf-status" role="status"></span>' +
           '<p class="mk-faint">其他人會看到你有甚麼書。關閉後，你放售的書仍會顯示。</p>' +
+          '<div id="mk-after-sale"><p>書賣出後：<span class="mk-faint" role="status"></span></p>' +
+          '<div class="mk-theme" role="radiogroup" aria-label="書賣出後">' +
+          [['', '問我'], ['remove', '從書架移除'], ['keep', '保留在書架']].map(function (t) {
+            return '<label class="mk-switch"><input type="radio" name="after_sale" value="' + t[0] + '"' +
+              ((u.after_sale || '') === t[0] ? ' checked' : '') + '> ' + t[1] + '</label>';
+          }).join('') + '</div></div>' +
           '<button class="btn" type="button" id="mk-shelf-export">匯出書架</button> <span class="mk-faint" id="mk-export-status" role="status"></span>' +
           '<h2 class="section-title">外觀</h2>' +
           '<div class="mk-theme" id="mk-theme" role="radiogroup" aria-label="外觀">' +
@@ -970,6 +976,21 @@
             status.textContent = '';
             handle(err, shelfSwitch.parentNode.parentNode);
           }).then(function () { shelfSwitch.disabled = false; });
+        });
+        var sale = box.querySelector('#mk-after-sale');
+        sale.addEventListener('change', function (e) {
+          var status = sale.querySelector('[role="status"]');
+          var all = sale.querySelectorAll('input');
+          all.forEach(function (x) { x.disabled = true; });
+          status.textContent = '儲存中…';
+          call('PATCH', '/api/me', { after_sale: e.target.value }).then(function (d) {
+            me = u = d.user;
+            status.textContent = '已儲存';
+          }, function (err) {
+            all.forEach(function (x) { x.checked = x.value === (u.after_sale || ''); });
+            status.textContent = '';
+            handle(err, sale);
+          }).then(function () { all.forEach(function (x) { x.disabled = false; }); });
         });
         var exporting = box.querySelector('#mk-shelf-export');
         exporting.addEventListener('click', function () {
@@ -2079,6 +2100,37 @@
     askTrades().catch(function () { /* the tab works without it */ });
   }
 
+  /* A sold book that is still on the seller's own shelf: asked the first time,
+     done as they chose from then on (workers/search/sold.js). */
+  function soldHtml(state) {
+    if (state === 'ask') {
+      return '<div class="mk-sold" role="group" aria-label="賣出的書"><p>書已停止放售。要同時從你的書架移除嗎？</p><div class="mk-actions">' +
+        '<button class="btn primary" type="button" data-sold="remove">移除</button> <button class="btn" type="button" data-sold="keep">保留</button></div>' +
+        '<p class="mk-faint">會記住你的選擇，以後賣出的書也一樣，可在<a href="#/me">我的帳戶</a>更改。</p></div>';
+    }
+    return '<p class="mk-faint mk-sold" role="status">' + (state === 'remove' ? '書已停止放售，並從你的書架移除。' : '書已停止放售，保留在你的書架。') +
+      '<a href="#/me">更改以後的做法</a></p>';
+  }
+
+  /* `box` holds one soldHtml(). `done` hears what the answer was. */
+  function askSold(box, id, done) {
+    box.querySelectorAll('[data-sold]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var asked = b.closest('.mk-sold');
+        var both = asked.querySelectorAll('[data-sold]');
+        both.forEach(function (x) { x.disabled = true; });
+        call('POST', '/api/requests/' + encodeURIComponent(id) + '/sold', { choice: b.dataset.sold }).then(function (d) {
+          if (d.sold === 'remove') window.ShelfDropped(d.ids);
+          asked.outerHTML = soldHtml(d.sold);
+          if (done) done(d.sold);
+        }, function (err) {
+          both.forEach(function (x) { x.disabled = false; });
+          handle(err, asked);
+        });
+      });
+    });
+  }
+
   /* One trade among the others. The last message is only in the list, which has the room. */
   function tradeItem(q, list) {
     var li = document.createElement('li');
@@ -2090,7 +2142,9 @@
       esc(q.title || q.book_id) + '</a>' +
       ' <span class="mk-tag">' + esc(REQUEST_STATUS[q.status] || q.status) + '</span>' +
       '<div class="mk-faint">' + who + (list ? ' · ' : '<br>') + esc(when(q.updated_at)) + '</div>' +
-      (list && q.last_message ? '<div class="mk-quote">' + esc(q.last_message) + '</div>' : '') + '</div>';
+      (list && q.last_message ? '<div class="mk-quote">' + esc(q.last_message) + '</div>' : '') +
+      (q.sold === 'ask' ? soldHtml(q.sold) : '') + '</div>';
+    askSold(li, q.id, function (state) { q.sold = state; });
     li.firstChild.appendChild(window.BookCover({ id: q.book_id, title: q.title || q.book_id, isbn: q.isbn, cover: q.cover }));
     return li;
   }
@@ -2206,7 +2260,7 @@
         (pay ? '<p class="mk-faint">付款：' + esc(PAYMENT_STATUS[pay.status] || pay.status) + ' · HK$' + esc(pay.amount) +
           (q.role === 'seller' && pay.payout !== undefined ? '，你會收到 HK$' + esc(pay.payout) + (pay.fee ? '（扣除平台費 HK$' + esc(pay.fee) + '）' : '') : '') +
           '</p>' : '') +
-        '<p>' + esc(guide) + (shelved ? '書已加入<a href="#/shelf">我的書架</a>。' : '') + '</p><div class="mk-actions">' + actions + '</div><div id="mk-pay"></div>' +
+        '<p>' + esc(guide) + (shelved ? '書已加入<a href="#/shelf">我的書架</a>。' : '') + '</p>' + (q.sold ? soldHtml(q.sold) : '') + '<div class="mk-actions">' + actions + '</div><div id="mk-pay"></div>' +
         '<h2 class="section-title">訊息</h2><ul class="mk-messages">' +
         q.messages.map(function (m) {
           if (m.sender_uid === 'system') return '<li class="mk-system"><span class="mk-faint">' + esc(m.body) + '</span></li>';
@@ -2232,6 +2286,7 @@
           }, function (err) { b.disabled = false; handle(err, b.parentNode); });
         });
       });
+      askSold(box, id);
       var form = box.querySelector('#mk-msg');
       if (form) {
         form.addEventListener('submit', function (e) {
