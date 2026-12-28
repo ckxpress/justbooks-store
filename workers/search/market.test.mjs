@@ -925,6 +925,21 @@ env.OPEN_SIGNUP = '';
   r = await call('GET', '/api/users/nobody-here/shelf');
   check('nobody has no shelf', r.status === 404, r);
 
+  // Two copies for sale of a book on the shelf by another of its records.
+  db.exec("UPDATE copies SET status = 'gone' WHERE uid = 'seller-a' AND status = 'available'");
+  db.exec("INSERT INTO books (rowid, id, dataset, title, title_display, isbn) VALUES (90, 'hkpl-2024:1', 'hkpl-2024', '香港文學史', '香港文學史', '9789620701238'), (91, 'hkpl-2025:other', 'hkpl-2025', '夜航', '夜航', '')");
+  await call('PUT', '/api/me/shelf/' + encodeURIComponent('hkpl-2025:other'), A, {});
+  const sell = db.prepare("INSERT INTO copies (id, book_id, uid, condition, price, status, created_at, updated_at) VALUES (?, 'hkpl-2024:1', 'seller-a', 'fair', 30, 'available', '2026-12-01', '2026-12-01')");
+  sell.run('two-1');
+  sell.run('two-2');
+  r = await call('GET', '/api/users/ckxpress');
+  check('copies for sale come with their book', r.json.copies.length === 2 && r.json.copies.every((c) => c.book.id === 'hkpl-2024:1' && c.book.path === '9789620701238'), r.json);
+  check('and the page counts the shelf with and without them', r.json.shelf === 2 && r.json.unlisted === 1, r.json);
+  r = await call('GET', shelf + '?unlisted=1');
+  check('the shelf less the books for sale', r.json.total === 1 && r.json.rows.map((b) => b.id).join() === 'hkpl-2025:other', r.json);
+  r = await call('GET', shelf);
+  check('or all of it', r.json.total === 2 && r.json.rows.length === 2, r.json);
+
   r = await call('PATCH', '/api/me', A, { shelf_private: 'false' });
   check('only true or false', r.status === 400, r);
   const before = (await call('GET', '/api/me', A)).json.user;
@@ -937,14 +952,14 @@ env.OPEN_SIGNUP = '';
     r = await call('GET', '/api/users/' + key + '/shelf', B);
     check('to other members too', r.status === 403, r);
     r = await call('GET', '/api/users/' + key);
-    check('and the page only says there is none', r.status === 200 && r.json.shelf === null && Array.isArray(r.json.copies), r.json);
+    check('and the page only says there is none', r.status === 200 && r.json.shelf === null && r.json.unlisted === null && r.json.copies.length === 2, r.json);
   }
   const res = await userPage(new Request('https://justbooks.store/@ckxpress'), env, shell);
   check('the link preview still works', res.status === 200 && !(await res.text()).includes('書架上有'), res.status);
   r = await call('PATCH', '/api/me', A, { bio: 'x' });
   check('saving the profile leaves it private', r.json.user.shelf_private === true, r.json);
   r = await call('GET', '/api/me/shelf', A);
-  check('the owner still has it', Object.keys(r.json.items).length === 2, r.json);
+  check('the owner still has it', Object.keys(r.json.items).length === 3, r.json);
   r = await call('PATCH', '/api/me', A, { shelf_private: false });
   r = await call('GET', shelf);
   check('and can show it again', r.status === 200, r);

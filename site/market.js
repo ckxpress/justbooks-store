@@ -1973,33 +1973,58 @@
       var u = d.user;
       if (u.username) Nav.rename(UserUrl.href(u));
       document.title = u.name + ' — 義守書店';
+      var books = forSale(d.copies);
+      // The Worker is deployed apart from this file; one a version behind says only `shelf`.
+      var rest = (d.unlisted === undefined ? d.shelf : d.unlisted) || 0;
       box.innerHTML = '<div class="mk-profile-head">' + face(u, true) + '<div><h1>' + esc(u.name) + '</h1>' +
         (u.username ? '<div class="mk-username">@' + esc(u.username) + '</div>' : '') + '</div></div>' +
         '<p class="mk-faint">' + '自 ' + esc(when(u.since)) + ' 加入</p>' +
         (u.bio && !blocked(u.uid) ? '<p>' + esc(u.bio) + '</p>' : '') +
         (me && me.uid === u.uid ? '' : '<p>' + reportLink('user', u.uid) + ' · ' + blockLink(u.uid) + '</p>') +
-        (blocked(u.uid) ? '<p class="mk-faint">你已封鎖這位書友。</p>' : d.copies.length ? '<h2 class="section-title">放售中的書（' + d.copies.length + '）</h2><ul class="mk-list">' + d.copies.map(function (c) {
-          return '<li>' + bookLink(c.book_id, c.title) + '<div class="mk-faint">' + esc(price(c.price)) + ' · ' +
-            esc(CONDITION[c.condition] || '狀況未填') + '</div></li>';
-        }).join('') + '</ul>' : '') +
-        (d.shelf && !blocked(u.uid) ? '<h2 class="section-title">書架（' + d.shelf + '）</h2><div id="mk-shelf"></div>' +
-          '<div class="mk-actions"><button class="btn" type="button" id="mk-shelf-more" hidden>顯示更多</button></div>' : '');
+        (blocked(u.uid) ? '<p class="mk-faint">你已封鎖這位書友。</p>' : books.length + rest
+          ? '<div class="mk-shelf-head"><h2 class="section-title">' +
+            // A private shelf is not mentioned, only what is for sale.
+            (d.shelf === null ? '放售中的書（' + books.length + '）'
+              : '書架（' + (books.length + rest) + '）' + (books.length ? '<small>' + books.length + ' 本放售中</small>' : '')) + '</h2>' +
+            '<div class="viewtoggle" role="group" aria-label="版面"><button type="button" data-view="grid" title="格狀">▦</button>' +
+            '<button type="button" data-view="list" title="列表">☰</button></div></div><div id="mk-shelf"></div>' +
+            '<div class="mk-actions"><button class="btn" type="button" id="mk-shelf-more" hidden>顯示更多</button></div>'
+          : '');
       safetyLinks(box, function () { renderUser(box, key); });
-      if (box.querySelector('#mk-shelf')) renderUserShelf(box, u.uid);
+      if (box.querySelector('#mk-shelf')) renderUserShelf(box, u.uid, books, rest);
     }, function (err) {
       if (err && err.status === 404) box.innerHTML = '<h1>找不到這位書友</h1><p><a href="#/">返回全部書刊</a></p>';
       else handle(err, box);
     });
   }
 
-  function renderUserShelf(box, uid) {
+  /** One row for each book among the copies someone sells, with its `offers`. */
+  function forSale(copies) {
+    var books = [];
+    var byKey = {};
+    copies.forEach(function (c) {
+      var row = c.book || { id: c.book_id, title: c.title || c.book_id, authors: c.authors, isbn: c.isbn };
+      var key = row.path || row.id;
+      if (!byKey[key]) books.push(byKey[key] = Object.assign({}, row, { offers: [] }));
+      var offers = byKey[key].offers;
+      var about = CONDITION[c.condition] || '狀況未填';
+      var same = offers.filter(function (o) { return o.price === price(c.price) && o.condition === about; })[0];
+      if (same) same.about = about + ' · ' + (++same.n) + ' 本';
+      else offers.push({ price: price(c.price), condition: about, about: about, n: 1 });
+    });
+    return books;
+  }
+
+  /** The books for sale, then the others on the shelf. */
+  function renderUserShelf(box, uid, books, rest) {
     var host = box.querySelector('#mk-shelf');
     var more = box.querySelector('#mk-shelf-more');
     var add = window.BookGrid(host);
     var shown = 0;
+    add(books);
     function load() {
       more.disabled = true;
-      call('GET', '/api/users/' + encodeURIComponent(uid) + '/shelf?offset=' + shown, null, false).then(function (d) {
+      call('GET', '/api/users/' + encodeURIComponent(uid) + '/shelf?unlisted=1&offset=' + shown, null, false).then(function (d) {
         add(d.rows);
         shown += d.rows.length;
         more.hidden = !d.rows.length || shown >= d.total;
@@ -2011,7 +2036,7 @@
       });
     }
     more.addEventListener('click', function () { more.textContent = '顯示更多'; load(); });
-    load();
+    if (rest) load();
   }
 
   function renderAdd(box) {

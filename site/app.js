@@ -342,14 +342,17 @@
       render();
     });
 
-    document.querySelectorAll('.viewtoggle button').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        state.view = btn.dataset.view;
-        localStorage.setItem('view', state.view);
-        setViewButtons();
-        if (el.scope.hidden) render();
-        else drawScope();
-      });
+    // On the document, for site/market.js draws one of these too.
+    document.addEventListener('click', function (e) {
+      var btn = e.target.closest('.viewtoggle button');
+      if (!btn) return;
+      state.view = btn.dataset.view;
+      localStorage.setItem('view', state.view);
+      setViewButtons();
+      var grid = btn.closest('#market-view') && document.querySelector('#market-view .grid');
+      if (grid) grid.redraw();
+      else if (el.scope.hidden) render();
+      else drawScope();
     });
 
     el.more.addEventListener('click', loadMore);
@@ -532,12 +535,26 @@
 
   window.Nav = { go: go, here: here, rename: rename };
 
-  /** A grid of book cards, for site/market.js. Returns how to add the API's rows to it. */
+  /** A grid of book cards, for site/market.js. Returns how to add the API's rows to it.
+      A row's `offers` are the lines that say what its copies are sold for. */
   window.BookGrid = function (host) {
-    host.className = 'grid' + (state.view === 'list' ? ' list' : '');
-    return function (rows) {
-      rows.forEach(function (row) { host.appendChild(card(mapSqlRow(row), [])); });
-    };
+    var all = [];
+    function draw(rows) {
+      host.className = 'grid' + (state.view === 'list' ? ' list' : '');
+      rows.forEach(function (r) {
+        var row = mapSqlRow(r);
+        if (r.offers) {
+          row.offers = r.offers;
+          // What it cost new would read as a second asking price.
+          delete row.price;
+          delete row.forSale;
+        }
+        host.appendChild(card(row, []));
+      });
+    }
+    host.redraw = function () { host.textContent = ''; draw(all); };
+    setViewButtons();
+    return function (rows) { all = all.concat(rows); draw(rows); };
   };
 
   /** One book's cover, for site/market.js, from the API's row of the book. */
@@ -2632,6 +2649,16 @@
       format.textContent = [row.format, row.edition].filter(Boolean).join(' · ');
       body.appendChild(format);
     }
+
+    (row.offers || []).forEach(function (offer) {
+      var line = document.createElement('p');
+      line.className = 'card-offer';
+      var asked = document.createElement('strong');
+      asked.textContent = offer.price;
+      line.appendChild(asked);
+      line.appendChild(document.createTextNode(' · ' + offer.about));
+      body.appendChild(line);
+    });
 
     if (state.view === 'list') {
       var tags = document.createElement('div');

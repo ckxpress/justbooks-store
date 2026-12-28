@@ -517,7 +517,26 @@ async function getUser(ctx, key) {
   try { key = decodeURIComponent(key); } catch (err) { /* no such person */ }
   const u = await findPerson(ctx.env, key);
   if (!u) throw new HttpError(404, 'no such person');
-  return publicPage(ctx.env, u);
+  const page = await publicPage(ctx.env, u);
+  if (!page.copies.length) return { ...page, unlisted: page.shelf };
+  const { rows, ids } = await listedBooks(ctx.env, u.uid);
+  const books = new Map((await withPaths(ctx.env, rows)).map((r) => [r.id, r]));
+  return {
+    ...page,
+    copies: page.copies.map((c) => ({ ...c, book: books.get(c.book_id) })),
+    // How many of the shelf's books are not among those copies.
+    unlisted: page.shelf === null ? null : await shelfCount(ctx.env, u.uid, ids),
+  };
+}
+
+/** The records someone has copies of for sale, and the ids of every record of
+ * those books: the shelf may hold the same book by another one. */
+async function listedBooks(env, uid) {
+  const res = await env.DB.prepare(
+    'SELECT ' + COLUMNS + " FROM books b WHERE b.id IN (SELECT book_id FROM copies WHERE uid = ? AND status = 'available')"
+  ).bind(uid).all();
+  const rows = res.results || [];
+  return { rows, ids: rows.length ? [...(await sameBookIds(env, rows.map((r) => r.id))).values()].flat() : [] };
 }
 
 /** What a person's public page shows. */
@@ -538,14 +557,19 @@ async function shelfPrivate(env, uid) {
   return !!(await env.DB.prepare('SELECT 1 AS n FROM private_shelves WHERE uid = ?').bind(uid).first());
 }
 
-function shelfCount(env, uid) {
-  return env.DB.prepare('SELECT COUNT(*) AS n FROM shelves s JOIN books b ON b.id = s.book_id WHERE s.uid = ?').bind(uid).first('n');
+// One parameter however many ids there are; D1 allows a hundred.
+const NOT_THESE = ' AND s.book_id NOT IN (SELECT value FROM json_each(?))';
+
+function shelfCount(env, uid, except = []) {
+  return env.DB.prepare('SELECT COUNT(*) AS n FROM shelves s JOIN books b ON b.id = s.book_id WHERE s.uid = ?' + NOT_THESE)
+    .bind(uid, JSON.stringify(except)).first('n');
 }
 
 export const SHELF_PAGE = 60;
 
 /** The books on someone's shelf, newest first, a page at a time. The price
- * they noted beside a book is for themselves and is never sent. */
+ * they noted beside a book is for themselves and is never sent. With
+ * ?unlisted=1, less the books they have for sale, which their page shows first. */
 async function userShelf(ctx, key) {
   const { env, url } = ctx;
   try { key = decodeURIComponent(key); } catch (err) { /* no such person */ }
@@ -553,11 +577,12 @@ async function userShelf(ctx, key) {
   if (!u) throw new HttpError(404, 'no such person');
   if (await shelfPrivate(env, u.uid)) throw new HttpError(403, 'this shelf is private');
   const offset = Math.min(SHELF_MAX, Math.max(0, Math.floor(Number(url.searchParams.get('offset'))) || 0));
+  const except = url.searchParams.get('unlisted') ? (await listedBooks(env, u.uid)).ids : [];
   const res = await env.DB.prepare(
-    'SELECT ' + COLUMNS + ' FROM shelves s JOIN books b ON b.id = s.book_id WHERE s.uid = ?' +
+    'SELECT ' + COLUMNS + ' FROM shelves s JOIN books b ON b.id = s.book_id WHERE s.uid = ?' + NOT_THESE +
     ' ORDER BY s.added_at DESC, s.book_id LIMIT ? OFFSET ?'
-  ).bind(u.uid, SHELF_PAGE, offset).all();
-  return { rows: await withPaths(env, res.results || []), total: await shelfCount(env, u.uid) };
+  ).bind(u.uid, JSON.stringify(except), SHELF_PAGE, offset).all();
+  return { rows: await withPaths(env, res.results || []), total: await shelfCount(env, u.uid, except) };
 }
 
 /* ------------------------------------------------------ username, picture */
