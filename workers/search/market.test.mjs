@@ -283,12 +283,16 @@ check('buyer lists their requests', r.status === 200 && r.json.requests.length =
   db.prepare('UPDATE books SET cover = ? WHERE id = ?').run('https://example.com/cover.jpg', bookId);
   const s = await call('GET', '/api/requests', B);
   check('each request comes with the cover of its book', s.json.requests[0].cover === 'https://example.com/cover.jpg', s);
+  const one = (await call('GET', '/api/requests/' + reqId, B)).json.request;
+  check('and so does a request on its own', one.book.cover === 'https://example.com/cover.jpg', one.book);
   db.prepare('UPDATE books SET cover = ? WHERE id = ?').run(before, bookId);
   // The one bought has none, and another record of the same book does.
   db.prepare("UPDATE books SET isbn = '9789882000056' WHERE id = ?").run(bookId);
   db.exec("INSERT INTO books (rowid, id, dataset, title, isbn, cover) SELECT 9, '3ook:0xc0', '3ook', title, isbn, 'https://example.com/other.jpg' FROM books WHERE isbn = '9789882000056'");
   const o = (await call('GET', '/api/requests', B)).json.requests[0];
   check('or, if that record has none, of another record of the book', o.book_id === bookId && o.cover === 'https://example.com/other.jpg', o);
+  const own = (await call('GET', '/api/requests/' + reqId, B)).json.request.book;
+  check('on its own too', own.id === bookId && own.cover === 'https://example.com/other.jpg', own);
   db.exec('DELETE FROM books WHERE rowid = 9');
   db.prepare("UPDATE books SET isbn = '' WHERE id = ?").run(bookId);
 }

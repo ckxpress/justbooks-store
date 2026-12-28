@@ -1868,11 +1868,13 @@
         received: '交易完成。',
       }[q.status] || '';
       box.innerHTML = '<a class="backlink" href="#/requests">← 全部交易</a>' +
+        // The cover opens the book too; the title already says so to a keyboard or a screen reader.
+        '<div class="mk-order"><a class="mk-cover" href="' + esc(BookUrl.href({ id: q.book_id })) + '" tabindex="-1" aria-hidden="true"></a><div class="mk-trade">' +
         '<h1>' + bookLink(q.book_id, q.book && q.book.title) + '</h1>' +
         '<p><span class="mk-tag">' + esc(REQUEST_STATUS[q.status] || q.status) + '</span> ' +
         (q.role === 'buyer' ? (c.price > 0 ? '賣家：' : '賣家／送書人：') : (c.price > 0 ? '買家：' : '索取者：')) + person(other) +
         (other && other.phone ? ' · 電話 <a href="tel:' + esc(other.phone) + '">' + esc(other.phone) + '</a>' : '') + '</p>' +
-        '<p class="mk-faint">' + esc(price(c.price)) + ' · ' + esc(CONDITION[c.condition] || '狀況未填') + '</p>' +
+        '<p class="mk-faint">' + esc(price(c.price)) + ' · ' + esc(CONDITION[c.condition] || '狀況未填') + '</p></div></div>' +
         shipTo(q) +
         (['accepted', 'posted'].indexOf(q.status) !== -1 && q.role !== 'admin' ? '<p class="mk-faint">' + (q.role === 'buyer' ? SHIPPING_NOTE
           : '運費由買家支付：寄書時請選「到付」，不要選「寄付」。買家取書時會直接付給順豐。') + '</p>' : '') +
@@ -1891,6 +1893,8 @@
           ? '<form class="mk-form" id="mk-msg"><textarea name="body" rows="2" maxlength="2000" required placeholder="寫訊息…"></textarea>' +
             '<button class="btn" type="submit">傳送</button></form>' : '') +
         (other && other.uid && !other.deleted && q.role !== 'admin' ? '<p>' + reportLink('request', id) + ' · ' + blockLink(other.uid) + '</p>' : '');
+      var book = q.book || {};
+      box.querySelector('.mk-order .mk-cover').appendChild(window.BookCover({ id: q.book_id, title: book.title || q.book_id, isbn: book.isbn, cover: book.cover }));
       safetyLinks(box, function () { renderRequest(box, id); });
       box.querySelectorAll('[data-act]').forEach(function (b) {
         b.addEventListener('click', function () {

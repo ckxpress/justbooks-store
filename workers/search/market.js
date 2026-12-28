@@ -1290,12 +1290,13 @@ async function getRequest(ctx, id) {
   const r = await loadRequest(ctx, id);
   const [copy, book, buyer, seller, msgs] = await Promise.all([
     env.DB.prepare('SELECT * FROM copies WHERE id = ?').bind(r.copy_id).first(),
-    env.DB.prepare('SELECT id, title_display AS title, authors, isbn FROM books WHERE id = ?').bind(r.book_id).first(),
+    env.DB.prepare('SELECT id, title_display AS title, authors, isbn, cover FROM books WHERE id = ?').bind(r.book_id).first(),
     env.DB.prepare('SELECT * FROM people WHERE uid = ?').bind(r.buyer_uid).first(),
     env.DB.prepare('SELECT * FROM people WHERE uid = ?').bind(r.seller_uid).first(),
     env.DB.prepare('SELECT id, sender_uid, body, created_at FROM messages WHERE request_id = ? ORDER BY created_at LIMIT 500')
       .bind(id).all(),
   ]);
+  if (book && !book.cover) book.cover = (await coversByBook(env, [book.id])).get(book.id) || '';
   const payment = await env.DB.prepare('SELECT * FROM payments WHERE request_id = ?').bind(id).first();
   const shared = ['accepted', 'posted', 'received'].includes(r.status);
   const open = ['accepted', 'posted'].includes(r.status);

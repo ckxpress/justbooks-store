@@ -2615,6 +2615,24 @@ label ~ .scan-sell {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* The top of a trade's own page: the book, a larger cover beside what is said of it. */
+.mk-order {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  margin: 16px 0;
+}
+.mk-order .mk-cover {
+  flex-basis: 96px;
+}
+.mk-order h1 {
+  font-size: 20px;
+  line-height: 1.3;
+  margin: 0 0 8px;
+}
+.mk-order p {
+  margin: 0 0 8px;
+}
 .mk-tag {
   display: inline-block;
   font-size: 0.8em;
