@@ -146,6 +146,11 @@ as before: the two people settle between themselves.
    through Airwallex has no API refund, so the admin pays the buyer back the
    same way. Books posted 14 days ago and never confirmed show there too.
 
+**Shipping.** The buyer pays it, to SF: the seller sends the parcel 到付 and
+the buyer pays SF's price when collecting it, for free books too. The site
+charges nothing for it; the book page, the question before ordering, the order,
+the listing form and `/member-terms` say so.
+
 **Automatic payouts.** With the repository variable `AUTO_PAYOUT` = `1`, the
 buyer's 確認收到 makes the Worker pay the seller straight away: an Airwallex
 transfer (`/api/v1/transfers/create`, LOCAL, FPS) of the amount less the fee,

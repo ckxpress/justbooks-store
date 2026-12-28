@@ -1874,6 +1874,8 @@
         (other && other.phone ? ' · 電話 <a href="tel:' + esc(other.phone) + '">' + esc(other.phone) + '</a>' : '') + '</p>' +
         '<p class="mk-faint">' + esc(price(c.price)) + ' · ' + esc(CONDITION[c.condition] || '狀況未填') + '</p>' +
         shipTo(q) +
+        (['accepted', 'posted'].indexOf(q.status) !== -1 && q.role !== 'admin' ? '<p class="mk-faint">' + (q.role === 'buyer' ? SHIPPING_NOTE
+          : '運費由買家支付：寄書時請選「到付」，不要選「寄付」。買家取書時會直接付給順豐。') + '</p>' : '') +
         (c.note ? '<p class="mk-quote">' + esc(c.note) + '</p>' : '') +
         (pay ? '<p class="mk-faint">付款：' + esc(PAYMENT_STATUS[pay.status] || pay.status) + ' · HK$' + esc(pay.amount) +
           (q.role === 'seller' && pay.payout !== undefined ? '，你會收到 HK$' + esc(pay.payout) + (pay.fee ? '（扣除平台費 HK$' + esc(pay.fee) + '）' : '') : '') +
@@ -2225,10 +2227,13 @@
       // To the seller the page is about their own listing: neither listing
       // it again nor wanting it is offered until it is sold or taken off sale.
       var selling = !!mine && copies.some(function (c) { return c.uid === mine; });
+      // Said once, over the copies, and only to someone who could ask for one.
+      var canAsk = copies.some(function (c) { return c.uid !== mine && c.status === 'available'; });
       host.innerHTML = '<h2 class="section-title">書友手上的這本書</h2>' +
+        (canAsk ? '<p class="mk-faint">' + SHIPPING_NOTE + '</p>' : '') +
         (copies.length ? '<ul class="mk-list">' + copies.map(function (c) {
           var own = mine && c.uid === mine;
-          return '<li><strong>' + esc(price(c.price)) + '</strong> · ' + esc(CONDITION[c.condition] || '狀況未填') + ' · 寄到你的順豐自提點' +
+          return '<li><strong>' + esc(price(c.price)) + '</strong> · ' + esc(CONDITION[c.condition] || '狀況未填') + ' · 寄到你的順豐自提點（運費到付）' +
             '<div>' + person(c.owner) + (c.status === 'reserved' ? ' <span class="mk-tag">已售出</span>' : '') + '</div>' +
             (c.note ? '<div class="mk-quote">' + esc(c.note) + '</div>' : '') +
             (c.status === 'available' && !own ? '<button class="btn primary" type="button" data-ask="' + esc(c.id) + '">' +
@@ -2638,13 +2643,16 @@
   }
 
   /* Buying is direct: the order is placed at once, then paid on its page. */
+  /** Who pays for the parcel, and why, for the buyer of any copy. */
+  var SHIPPING_NOTE = '運費由買家以順豐到付支付：賣家寄出時不用付運費，你到自提點取書時直接付給順豐，金額按順豐收費而定。書價不包括運費，本店也不會收取。';
+
   function askFor(c, host, b) {
     if (!signedIn()) { handle({ status: 401 }); return; }
     var p = c.price === null || c.price === undefined ? null : Number(c.price);
     var ask = p === null ? '確定要這本書？價錢未定，請之後在訊息中與賣家商討。'
       : p === 0 ? '確定索取這本免費的書？'
       : '確定以 ' + price(p) + ' 購買？' + (payOn ? '落單後請在 30 分鐘內以 FPS 付款。' : '');
-    if (!confirm(ask)) return;
+    if (!confirm(ask + '運費另計，取書時以順豐到付支付。')) return;
     b.disabled = true;
     // With what the page shows, so an edit made since is not agreed to unseen.
     var seen = { price: p, condition: c.condition, note: c.note };
@@ -2714,7 +2722,7 @@
         // Asked once, by the first book with a price: free books need no payout.
         '<div class="mk-payee" id="mk-payee" hidden><label><span>收款戶口名稱</span><input name="payout_name" maxlength="80" placeholder="銀行戶口上的英文名"></label>' +
         '<p class="mk-faint">須與銀行戶口姓名相同，只用於轉賬給你。書款會以 FPS 轉到你的手機號碼' + (me.phone ? ' ' + esc(me.phone) : '') + '。</p></div>' +
-        '<p class="mk-faint">有人購買後，你會看到對方的順豐自提點，把書寄到那裏。</p>' +
+        '<p class="mk-faint">有人購買後，你會看到對方的順豐自提點，把書以順豐到付寄到那裏。運費由買家取書時支付，訂價時不用計入。</p>' +
         (edit ? '<div class="mk-actions"><button class="btn primary" type="submit">儲存</button><button class="btn ghost" type="button" data-cancel>取消</button></div></form>'
           : '<button class="btn primary" type="submit">放售</button></form>');
       var form = host.querySelector('#mk-copy');
