@@ -1637,12 +1637,6 @@ a.tag-link:focus-visible {
   flex: none;
   margin-left: auto;
 }
-/* On a phone, room for the two buttons and the switch in one row. */
-@media (max-width: 520px) {
-  .shelf-bar {
-    column-gap: 8px;
-  }
-}
 .shelf-count {
   color: var(--text-soft);
   margin: 0;
@@ -1710,6 +1704,7 @@ a.tag-link:focus-visible {
 }
 .shelf-share .shelf-address svg {
   flex: none;
+  color: var(--text-soft);
   width: 18px;
   height: 18px;
 }

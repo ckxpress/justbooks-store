@@ -25,7 +25,6 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 | See who has a copy | any book page → 書友手上的這本書 |
 | Buy or take a copy at once, then talk and settle | book page → 購買 / 免費索取 → `#/request/<id>` |
 | Take a book off sale and keep it: it stays on 我的書架, and joins it if it was not there | `#/me` → 我放售的書 → 停止放售, or the book page |
-| Empty the shelf, after a confirmation: books for sale stay for sale, and orders go on | `#/shelf` → 清空書架 |
 | Say a sold book is gone: cancels the order, unlists the copy | order page → 這本書已沒有了 |
 | Delete the account, for good | `#/me` → 刪除帳戶; explained at `/delete-account` |
 | Report a member, listing, order or added book; block a member | their page, the book page, the order |
@@ -210,8 +209,7 @@ Setup:
 ## 我的書架 and the ranking
 
 The shelf lives in the `shelves` table (`GET /api/me/shelf`, `POST
-/api/me/shelf/merge`, `PUT`/`DELETE /api/me/shelf/:id`, `DELETE /api/me/shelf`
-for all of it) and is read from there
+/api/me/shelf/merge`, `PUT`/`DELETE /api/me/shelf/:id`) and is read from there
 on each page load; the page keeps it in memory only. Adding a book needs an
 account, so ＋ sends a signed-out reader to sign in. A shelf left in a
 browser from before (localStorage `shelf.owned`, or carried from jimbocho.app)

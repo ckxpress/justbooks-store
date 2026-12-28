@@ -1026,17 +1026,6 @@
       Shelf.send(Shelf.remote() ? Market.shelfDrop(id) : null, function () { Shelf._items[id] = entry; });
     },
 
-    /** Takes every book off. Their listings and orders are kept apart from the shelf. */
-    empty: function () {
-      if (!Shelf.canWrite()) return;
-      var had = Shelf._items;
-      Shelf._items = {};
-      Shelf.changed();
-      Shelf.send(Shelf.remote() ? Market.shelfEmpty() : null, function () {
-        Shelf._items = Object.assign({}, had, Shelf._items); // with any added meanwhile
-      });
-    },
-
     /* Waits on the database; on refusal undoes the change and says so. */
     send: function (call, undo) {
       if (!call) { Shelf.saveLocal(Shelf._items); return; }
@@ -5213,7 +5202,6 @@
         // With accounts it is a page of its own, for spreadsheets too: market.js renderList().
         (mine && Shelf.remote() ? '<a class="btn" href="#/list">批量新增</a>' :
           mine ? '<label class="btn" for="shelf-import">批量新增<input id="shelf-import" type="file" accept="application/json" hidden></label>' : '') +
-        (mine ? '<button type="button" class="btn" id="shelf-empty">清空書架</button>' : '') +
         '<div class="viewtoggle" role="group" aria-label="版面"><button type="button" data-view="grid" title="格狀">▦</button>' +
         '<button type="button" data-view="list" title="列表">☰</button></div>' +
         '</div>'
@@ -5374,13 +5362,6 @@
         '<span>' + escapeHtml(url.replace(/^https?:\/\//, '')) + '</span>';
       share.insertBefore(page, share.firstChild);
     }).catch(function () { /* the shelf itself works without it */ });
-
-    document.getElementById('shelf-empty').addEventListener('click', function () {
-      if (!confirm('清空書架？全部 ' + fmt(Shelf.size()) + ' 本書會從書架移除，不能復原。' +
-        (Shelf.remote() ? '放售中的書和訂單不受影響。\n\n想留備份，請先到「我的帳戶」匯出書架。' : ''))) return;
-      Shelf.empty();
-      renderShelf();
-    });
 
     var picker = document.getElementById('shelf-import');
     if (picker) picker.addEventListener('change', function (e) {
