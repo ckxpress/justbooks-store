@@ -3465,22 +3465,23 @@
       if (host) host.replaceWith(bigCover(book, book));
       fillShare(el.detail.querySelector('.book-share'), location.origin + BookUrl.at(found.path),
         '《' + (displayTitle(book) || '無題') + '》— 義守書店');
+      var own = function () {
+        return ownButton(book.id, 'long', {
+          id: book.id,
+          title: book.title,
+          parallelTitle: book.parallelTitle,
+          price: book.price && typeof book.price.amount === 'number' ? book.price.amount : null,
+          currency: book.price ? book.price.currency : 'HKD',
+        }, ids);
+      };
       var ownHost = el.detail.querySelector('#detail-own');
       if (ownHost) {
-        ownHost.replaceWith(
-          ownButton(book.id, 'long', {
-            id: book.id,
-            title: book.title,
-            parallelTitle: book.parallelTitle,
-            price: book.price && typeof book.price.amount === 'number' ? book.price.amount : null,
-            currency: book.price ? book.price.currency : 'HKD',
-          }, ids)
-        );
+        ownHost.replaceWith(own());
       }
       document.title = (displayTitle(book) || '書刊') + ' — 義守書店';
       render3ook(book, token);
       renderSiblings(found);
-      if (window.Market) Market.decorateDetail(book, el.detail, ids);
+      if (window.Market) Market.decorateDetail(book, el.detail, ids, own);
     }).catch(function (err) {
       if (token !== renderToken) return;
       console.error(err);
@@ -3918,6 +3919,9 @@
     note: '',
     signIn: false, // the AI could go on from here, for a member
     lookupToken: 0,
+    selling: {},   // the records this member already has for sale
+    taken: [],     // records answered strip by strip, in that order
+    sells: {},     // record id -> its 放售 box, see sellBox
   };
 
   function renderScan() {
@@ -3930,6 +3934,7 @@
       : '<div class="scan">' + scanResultHtml() + '</div>';
 
     if (scan.view === 'strips') {
+      fillSells(el.scan);
       bindScanBar();
       renderFilm();
       renderStrip();
@@ -4007,7 +4012,7 @@
   function optionsHtml(rows) {
     if (!rows.length) return '';
     return '<ul class="scan-cands">' + rows.map(function (row) {
-      return '<li><a class="scan-cand" href="' + escapeAttr(BookUrl.href(row)) + '">' + candidateHtml(row) + '</a></li>';
+      return '<li><a class="scan-cand" data-id="' + escapeAttr(row.id) + '" href="' + escapeAttr(BookUrl.href(row)) + '">' + candidateHtml(row) + '</a></li>';
     }).join('') + '</ul>';
   }
 
@@ -4059,6 +4064,10 @@
     var signIn = document.getElementById('scan-signin');
     if (signIn) signIn.addEventListener('click', function () {
       try { sessionStorage.setItem('market.after', '#/scan'); } catch (e) { /* private mode */ }
+    });
+    document.getElementById('scan-options').addEventListener('click', function (e) {
+      var at = e.target.closest('[data-id]');
+      if (at && canList()) Market.photographed(at.getAttribute('data-id'));
     });
     var fresh = document.getElementById('scan-new');
     if (fresh) Market.addForm(fresh, scan.given || givenBy(scan.read), openFound);
@@ -4123,6 +4132,7 @@
     if (!host) return;
     var waiting = scan.books.some(function (b) { return b.state === 'looking'; });
     var chosen = chosenIds();
+    var typing = document.activeElement;
 
     host.innerHTML =
       '<h1 class="scan-h">' + (scan.books.length ? '讀到 ' + fmt(scan.books.length) + ' 本書' : '認不出書名') + '</h1>' +
@@ -4136,6 +4146,7 @@
         : '') +
       '<button class="btn" id="scan-missed" type="button">有書漏了？逐條書脊對照</button>' +
       '</div>';
+    fillSells(host, typing);
 
     // Assigned, not added: see renderFilm.
     host.onclick = function (e) {
@@ -4145,7 +4156,7 @@
     };
     host.onchange = function (e) {
       var at = e.target.closest('[data-found]');
-      if (!at) return;
+      if (!at || e.target.closest('.scan-sell')) return;
       var book = scan.books[Number(at.getAttribute('data-found'))];
       if (e.target.type === 'checkbox') book.on = e.target.checked;
       else if (e.target.hasAttribute('data-edition')) book.edition = Number(e.target.value);
@@ -4199,7 +4210,59 @@
               escapeHtml([displayTitle(r), aboutRow(r)].filter(Boolean).join(' · ')) + '</option>';
           }).join('') + '</select>'
         : '') +
+      sellPlace(row.id) +
       '</li>';
+  }
+
+  /* ---- 放售 beside each book of a photo, once it is on the shelf ---- */
+
+  function sellPlace(id) {
+    return canList() && Shelf.has(id) ? '<div class="scan-sell" data-sell="' + escapeAttr(id) + '"></div>' : '';
+  }
+
+  /** Puts the boxes in their places. They outlive a render of the list around
+      them, and so does what has been typed; `typing` had the focus before it. */
+  function fillSells(root, typing) {
+    root.querySelectorAll('[data-sell]').forEach(function (at) {
+      at.appendChild(sellBox(at.getAttribute('data-sell')));
+    });
+    if (typing && typing !== document.activeElement && typing.closest('.scan-sell') && root.contains(typing)) {
+      typing.focus({ preventScroll: true });
+    }
+  }
+
+  function sellBox(id) {
+    if (scan.sells[id]) return scan.sells[id];
+    var box = scan.sells[id] = document.createElement('div');
+    var form = document.createElement('div');
+    box.draw = function () {
+      if (form.firstChild) return; // being filled in
+      box.innerHTML = scan.selling[id] ? '<span class="scan-cand-meta" role="status">放售中</span>'
+        : '<button class="btn small" type="button">放售</button>';
+      box.appendChild(form);
+      var button = box.querySelector('button');
+      if (button) button.addEventListener('click', function () {
+        button.hidden = true;
+        Market.listHere(form, id, Shelf.price(id), {
+          cancel: function () { button.hidden = false; },
+          done: function () { scan.selling[id] = true; box.draw(); },
+        });
+      });
+    };
+    box.draw();
+    return box;
+  }
+
+  /** Books already for sale say so instead. Without an answer they are all
+      offered, as on 我的書架. */
+  function findSelling() {
+    if (!canList() || !Shelf.signedIn()) return;
+    var job = scan.job;
+    Market.selling().then(function (ids) {
+      if (job !== scan.job) return;
+      Object.assign(scan.selling, ids);
+      Object.keys(scan.sells).forEach(function (id) { scan.sells[id].draw(); });
+    }, function () { /* offered all the same */ });
   }
 
   /** The records to add: ticked, not on the shelf yet, each once. */
@@ -4219,7 +4282,7 @@
     renderFound();
     Shelf.addAll(ids).then(function () {
       scan.saved = true;
-      scan.note = '已加入 ' + fmt(ids.length) + ' 本。';
+      scan.note = '已加入 ' + fmt(ids.length) + ' 本。' + (canList() ? '想賣哪一本，按書下面的「放售」。' : '');
     }, function (err) {
       scan.saved = false;
       scan.note = '未能加入書架：' + ((err && err.message) || err) + '。請再試一次。';
@@ -4278,8 +4341,21 @@
       (scan.note ? '<p class="scan-note">' + escapeHtml(scan.note) + '</p>' : '') +
       '<div class="scan-film" id="scan-film"></div>' +
       '<div class="scan-stage" id="scan-stage"></div>' +
+      takenHtml() +
       '</div>'
     );
+  }
+
+  /** The books answered so far, the latest first, each with its 放售. */
+  function takenHtml() {
+    var seen = {};
+    var books = scan.strips.map(function (s) { return s.state === 'done' && s.book; }).filter(function (book) {
+      return book && !seen[book.id] && (seen[book.id] = true);
+    }).sort(function (a, b) { return scan.taken.indexOf(b.id) - scan.taken.indexOf(a.id); });
+    return !books.length ? '' : '<h2 class="section-title">已加入書架</h2><ul class="scan-books">' + books.map(function (row) {
+      return '<li class="scan-book"><div>' + candidateHtml(row) + '</div>' +
+        '<a class="scan-open" href="' + escapeAttr(BookUrl.href(row)) + '" target="_blank" rel="noopener">查看</a>' + sellPlace(row.id) + '</li>';
+    }).join('') + '</ul>';
   }
 
   /* ---- the strip of spines ---- */
@@ -4499,6 +4575,7 @@
     if (!Shelf.add(row.id)) return;
     strip.state = 'done';
     strip.book = row;
+    scan.taken.push(row.id);
     advance();
   }
 
@@ -4716,6 +4793,7 @@
     Object.assign(scan, {
       view: 'busy', busy: '正在處理照片…', note: '', signIn: false, thumb: '', photo: null, prepared: null,
       books: [], strips: [], read: null, rows: [], outside: [], given: null, saved: false, saving: false,
+      selling: {}, taken: [], sells: {},
     });
     window.Nav.go('/#/scan');
 
@@ -4824,6 +4902,7 @@
     });
     scan.view = 'books';
     redrawScan();
+    findSelling();
 
     // A few at a time: each is a search, and a full shelf is forty.
     var next = 0;
@@ -4851,6 +4930,7 @@
   function openFound(row) {
     scan.view = 'intro';
     if (el.scan.hidden) return;
+    if (canList()) Market.photographed(row.id);
     history.replaceState(null, '', BookUrl.href(row));
     announce();
   }
@@ -4934,6 +5014,7 @@
       scan.prepared = prepared;
       scan.sensitivity = 1;
       cutStrips();
+      findSelling();
     });
   }
 

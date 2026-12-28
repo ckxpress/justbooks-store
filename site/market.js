@@ -2113,6 +2113,7 @@
     function show(book) {
       // As with a photo of a book the catalogue has: its page, where it
       // can go on the shelf or be listed.
+      photographed = book.id;
       if (opened) opened({ id: book.id });
       else Nav.go(BookUrl.href({ id: book.id }));
     }
@@ -2135,6 +2136,7 @@
           out.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         } else if (d.duplicate) {
           form.hidden = false;
+          photographed = d.book.id;
           out.innerHTML = '<p>目錄已有這本書：' + bookLink(d.book.id, d.book.title_display || d.book.title) + '。</p>';
         } else show(d.book);
       }, function (err) { btn.disabled = false; form.hidden = false; handle(err, form); });
@@ -2209,10 +2211,15 @@
    * `ids` are all the records the page combines: a reader may have come here
    * to list the one on their shelf.
    */
-  function decorateDetail(book, root, ids) {
+  function decorateDetail(book, root, ids, ownButton) {
     if (!ENABLED || !api || !book || !book.id) return;
     var head = root.querySelector('.detail-head');
     if (!head) return;
+    var offer = ids.indexOf(photographed) === -1 ? null : offerSale(book.id, head, ownButton, function () {
+      var lower = host.querySelector('#mk-form-host');
+      if (lower) lower.innerHTML = ''; // one form at a time
+    });
+    photographed = '';
     var host = document.createElement('section');
     host.className = 'mk mk-book';
     host.innerHTML = '<h2 class="section-title">書友手上的這本書</h2><p class="mk-faint">載入中…</p>';
@@ -2229,6 +2236,7 @@
       var selling = !!mine && copies.some(function (c) { return c.uid === mine; });
       // Said once, over the copies, and only to someone who could ask for one.
       var canAsk = copies.some(function (c) { return c.uid !== mine && c.status === 'available'; });
+      if (selling && offer) offer.remove();
       host.innerHTML = '<h2 class="section-title">書友手上的這本書</h2>' +
         (canAsk ? '<p class="mk-faint">' + SHIPPING_NOTE + '</p>' : '') +
         (copies.length ? '<ul class="mk-list">' + copies.map(function (c) {
@@ -2272,6 +2280,7 @@
       if (!selling) host.querySelector('#mk-list').addEventListener('click', function () {
         if (!signedIn()) { handle({ status: 401 }); return; }
         closeEdit(host);
+        if (offer) offer.remove();
         listForm(host.querySelector('#mk-form-host'), id);
       });
       if (signedIn()) {
@@ -2288,6 +2297,7 @@
           // 放售 on 我的書架, for a book already listed: show them the listing.
           host.scrollIntoView({ behavior: 'smooth', block: 'start' });
         } else if (draft && !editing) {
+          if (offer) offer.remove();
           var draftHost = host.querySelector('#mk-form-host');
           draftHost.insertAdjacentHTML('beforebegin', '<p class="mk-status">還差一步：核對資料後按「放售」，其他書友才會看到這本書。</p>');
           listForm(draftHost, id, draft);
@@ -2297,6 +2307,32 @@
     }, function () {
       host.remove(); // the record still stands on its own
     });
+  }
+
+  /* The record a photo has just led to, until its page is drawn. */
+  var photographed = '';
+
+  /**
+   * Over a book the reader has just photographed: sell it, or put it on the
+   * shelf. Only an offer, as a photo is also how to look a book up; the price
+   * is asked once they say they are selling.
+   */
+  function offerSale(id, head, ownButton, opening) {
+    var box = document.createElement('section');
+    box.className = 'mk-panel mk-offer';
+    box.innerHTML = '<h2>要賣出這本書嗎？</h2><p class="mk-faint">現在就可以放售，或者先放進書架，日後再賣。</p>' +
+      '<div class="mk-actions"><button class="btn primary" type="button">放售這本書</button></div><div></div>';
+    var actions = box.querySelector('.mk-actions');
+    if (ownButton) actions.appendChild(ownButton());
+    actions.firstChild.addEventListener('click', function () {
+      if (!signedIn()) { keepDraft(id); handle({ status: 401 }); return; }
+      opening();
+      var ask = function (on) { actions.hidden = actions.previousSibling.hidden = !on; };
+      ask(false);
+      listForm(box.lastChild, id, null, null, { cancel: function () { ask(true); } });
+    });
+    head.before(box);
+    return box;
   }
 
   /** Opens a book's page as it is now: the browser keeps an answer for some minutes. */
@@ -2710,8 +2746,12 @@
     listForm(host, c.book_id, draft || { price: c.price, condition: c.condition, note: c.note }, { copy: c, keep: keep, done: done });
   }
 
-  /* Lists a copy, or with `edit` changes one already listed. */
-  function listForm(host, bookId, draft, edit) {
+  /* Lists a copy, or with `edit` changes one already listed. `inside` is for
+     a form opened within something else: `cancel` runs when it is closed, and
+     `done`, if given, once the copy is listed, in place of a reload. The page
+     with `done` keeps the form itself, so nothing is left in the draft. */
+  function listForm(host, bookId, draft, edit, inside) {
+    var drafts = edit ? edit.keep : !(inside && inside.done);
     loadMe().then(function () {
       host.innerHTML = '<form class="mk-form" id="mk-copy">' +
         '<label><span>價錢 (HK$)</span><input name="price" type="number" min="0" step="1" inputmode="decimal" placeholder="0 = 免費送出；留空 = 未定價"></label>' +
@@ -2724,9 +2764,11 @@
         '<p class="mk-faint">須與銀行戶口姓名相同，只用於轉賬給你。書款會以 FPS 轉到你的手機號碼' + (me.phone ? ' ' + esc(me.phone) : '') + '。</p></div>' +
         '<p class="mk-faint">有人購買後，你會看到對方的順豐自提點，把書以順豐到付寄到那裏。運費由買家取書時支付，訂價時不用計入。</p>' +
         (edit ? '<div class="mk-actions"><button class="btn primary" type="submit">儲存</button><button class="btn ghost" type="button" data-cancel>取消</button></div></form>'
+          : inside ? '<div class="mk-actions"><button class="btn primary" type="submit">放售</button><button class="btn ghost" type="button" data-cancel>取消</button></div></form>'
           : '<button class="btn primary" type="submit">放售</button></form>');
       var form = host.querySelector('#mk-copy');
       if (edit) form.querySelector('[data-cancel]').addEventListener('click', function () { host.remove(); });
+      else if (inside) form.querySelector('[data-cancel]').addEventListener('click', function () { host.innerHTML = ''; inside.cancel(); });
       ['price', 'condition', 'note', 'payout_name'].forEach(function (k) {
         if (draft && draft[k] !== null && draft[k] !== undefined) form[k].value = draft[k];
       });
@@ -2756,17 +2798,19 @@
             : call('POST', '/api/copies', Object.assign({ book_id: bookId }, fields));
         }).then(function (d) {
           if (edit) { edit.done(d.copy); return; }
+          if (inside && inside.done) { host.innerHTML = ''; inside.done(d); return; }
           host.innerHTML = '<p>已開始放售。' + (d.wanted ? d.wanted + ' 位書友想要這本書，他們會在帳戶頁看到。' : '') + '</p>';
           setTimeout(function () { location.reload(); }, 1200);
         }, function (err) {
-          if ((!edit || edit.keep) && (needsProfile(err) || (err && err.status === 401))) {
+          if (drafts && (needsProfile(err) || (err && err.status === 401))) {
             keepDraft(bookId, Object.assign({ payout_name: name }, fields, edit ? { copy: edit.copy.id } : {}));
           }
           handle(err, form);
         });
       });
     }, function (err) {
-      if (draft && !edit) keepDraft(bookId, draft);
+      if (draft && !edit && drafts) keepDraft(bookId, draft);
+      if (inside) inside.cancel();
       handle(err, host);
     });
   }
@@ -2899,6 +2943,18 @@
     decorateDetail: decorateDetail,
     pageAdmin: pageAdmin,
     openListing: openListing,
+    /** The book a photo led to: its page will offer to sell it. */
+    photographed: function (id) { photographed = id; },
+    /** The listing form in `host`, for a page that stays as it is afterwards. */
+    listHere: function (host, id, price, inside) { listForm(host, id, { price: price }, null, inside); },
+    /** @returns Promise of the ids of the records this member is selling, as keys */
+    selling: function () {
+      return call('GET', '/api/me/copies').then(function (d) {
+        var ids = {};
+        (d.copies || []).forEach(function (c) { ids[c.book_id] = true; });
+        return ids;
+      });
+    },
     /** Opens the camera, and hands `done` the address of the cover once saved. */
     photographCover: function (id, done) { addCover(id, true, function (saved) { done(saved.cover); }); },
     COMMUNITY_DATASET: {

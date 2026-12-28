@@ -2051,7 +2051,9 @@ a.scan-cand {
   font-size: 13.5px;
   grid-column: 3;
 }
-.scan-book select,
+/* Its own, not those of a listing form opened in it. */
+.scan-book > select,
+.scan-book > div > select,
 .scan-book input[type='search'] {
   grid-column: 1 / -1;
   width: calc(100% - 32px);
@@ -2077,6 +2079,15 @@ a.scan-cand {
 }
 .scan-book .scan-other {
   margin-top: 12px;
+}
+.scan-sell {
+  grid-column: 1 / -1;
+}
+.scan-sell:empty {
+  display: none;
+}
+label ~ .scan-sell {
+  margin-left: 32px; /* under the title, past the tick */
 }
 /* In reach however long the shelf is. */
 .scan-add {
@@ -2461,6 +2472,22 @@ a.scan-cand {
 .mk-panel h3 {
   margin: 0 0 8px;
   font: 600 17px/1.3 var(--serif);
+}
+.mk-offer {
+  margin: 0 0 24px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+}
+.mk-offer p,
+.mk-offer .mk-actions,
+.mk-offer .mk-form {
+  margin-bottom: 0;
+}
+/* Selling is the offer; the shelf is the way to pass on it. */
+.mk-offer .own-long:not(.owned) {
+  color: var(--text);
+  background: none;
+  border-color: var(--line-strong);
 }
 .mk-panel textarea[name='text'] {
   width: 100%;

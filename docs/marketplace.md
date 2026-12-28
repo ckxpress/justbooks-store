@@ -20,6 +20,7 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 | Add an English book without typing it | the same, but when its ISBN starts 978-0, 978-1 or 979-8, or its title is in English, the details come from Open Library to be checked first (`GET /api/lookup`, `lookup.js`). 200 a day per member; the search box never asks it |
 | See all trades | 交易 tab next to 我的帳戶 → `#/requests` |
 | List a copy: price (0 = free), condition (needs a mobile, and an FPS account name for a priced copy) | any book page → 我有這本，放售; not shown, nor is 想要這本, to someone already selling the book |
+| List a book just photographed | one book: 放售這本書 over its page, where the photo led. Several: 放售 under each book once it is on the shelf, with the form in the list. The price is asked only after that tap |
 | Change the price, condition or note of a listed copy, until someone orders it | `#/me` → 我放售的書 → 更改, or the book page |
 | See who has a copy | any book page → 書友手上的這本書 |
 | Mark a book as wanted, and see when copies appear | book page → 想要這本; `#/me` |
