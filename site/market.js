@@ -2222,6 +2222,9 @@
     knowMe().then(function () { return call('GET', '/api/book?id=' + encodeURIComponent(id), null, false); }).then(function (d) {
       var copies = (d.copies || []).filter(function (c) { return !blocked(c.uid); });
       var mine = me && me.uid;
+      // To the seller the page is about their own listing: neither listing
+      // it again nor wanting it is offered until it is sold or taken off sale.
+      var selling = !!mine && copies.some(function (c) { return c.uid === mine; });
       host.innerHTML = '<h2 class="section-title">書友手上的這本書</h2>' +
         (copies.length ? '<ul class="mk-list">' + copies.map(function (c) {
           var own = mine && c.uid === mine;
@@ -2235,8 +2238,8 @@
                 '<button class="linkish" type="button" data-withdraw="' + esc(c.id) + '">停止放售</button>' : '') : ' ' + reportLink('copy', c.id)) + '</li>';
         }).join('') + '</ul>' : '<p class="mk-faint">暫時沒有人放售這本書。你手上有的話，按「我有這本，放售」並填上價錢，其他書友就可以向你購買或索取。</p>') +
         (d.wanted ? '<p class="mk-faint">' + d.wanted + ' 位書友想要這本書。</p>' : '') +
-        '<div class="mk-actions"><button class="btn primary" type="button" id="mk-list">我有這本，放售</button>' +
-        '<button class="btn ghost" type="button" id="mk-want">想要這本</button></div><div id="mk-form-host"></div>' +
+        (selling ? '' : '<div class="mk-actions"><button class="btn primary" type="button" id="mk-list">我有這本，放售</button>' +
+        '<button class="btn ghost" type="button" id="mk-want">想要這本</button></div>') + '<div id="mk-form-host"></div>' +
         (/^community:/.test(id) ? '<p class="mk-faint">這項書目由書友新增。' + reportLink('book', id) + '</p>' : '');
       safetyLinks(host, function () {});
 
@@ -2254,14 +2257,14 @@
       host.querySelectorAll('[data-withdraw]').forEach(function (b) {
         b.addEventListener('click', function () { withdraw(b, function () { location.reload(); }, b.closest('li')); });
       });
-      host.querySelector('#mk-want').addEventListener('click', function (e) {
+      if (!selling) host.querySelector('#mk-want').addEventListener('click', function (e) {
         var b = e.currentTarget;
         call('POST', '/api/wants', { book_id: id }).then(function () {
           b.textContent = '已加入想要清單';
           b.disabled = true;
         }, function (err) { handle(err, host); });
       });
-      host.querySelector('#mk-list').addEventListener('click', function () {
+      if (!selling) host.querySelector('#mk-list').addEventListener('click', function () {
         if (!signedIn()) { handle({ status: 401 }); return; }
         closeEdit(host);
         listForm(host.querySelector('#mk-form-host'), id);
@@ -2275,6 +2278,9 @@
         var editButton = editing && Array.prototype.filter.call(host.querySelectorAll('[data-edit]'), function (b) { return b.dataset.edit === editing; })[0];
         if (editButton) {
           openEdit(editButton, draft);
+          host.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else if (draft && selling) {
+          // 放售 on 我的書架, for a book already listed: show them the listing.
           host.scrollIntoView({ behavior: 'smooth', block: 'start' });
         } else if (draft && !editing) {
           var draftHost = host.querySelector('#mk-form-host');
