@@ -1178,6 +1178,32 @@
    * which are already one static request. The file in R2 is the fallback:
    * record/byIds/siblings below open it only when the API cannot answer.
    */
+  /* One dropped connection, or one bad moment at the Worker, is not an outage:
+     ask again before giving up. A request that never answers counts as failed,
+     or the reader would wait on it for ever. Searches normally take 1-4 s. */
+  var API_TIMEOUT = 12000;
+  var API_RETRY_AFTER = [500, 1500];
+
+  function askApi(url, attempt) {
+    attempt = attempt || 0;
+    var stop = new AbortController();
+    var timer = setTimeout(function () { stop.abort(); }, API_TIMEOUT);
+    return fetch(url, { signal: stop.signal }).then(function (res) {
+      if (res.ok) return res.json();
+      var err = new Error('search API ' + res.status);
+      err.final = res.status < 500 && res.status !== 429; // asking again changes nothing
+      throw err;
+    }).then(function (data) {
+      clearTimeout(timer);
+      return data;
+    }, function (err) {
+      clearTimeout(timer);
+      if (err.final || attempt >= API_RETRY_AFTER.length) throw err;
+      return new Promise(function (go) { setTimeout(go, API_RETRY_AFTER[attempt]); })
+        .then(function () { return askApi(url, attempt + 1); });
+    });
+  }
+
   var ApiSource = {
     id: 'api',
 
@@ -1226,10 +1252,7 @@
       if (opts.held) u.searchParams.set('held', '1');
 
       var t0 = (window.performance || Date).now();
-      return fetch(u.href).then(function (res) {
-        if (!res.ok) throw new Error('search API ' + res.status);
-        return res.json();
-      }).then(function (data) {
+      return askApi(u.href).then(function (data) {
         recordTiming('API ' + u.search, (window.performance || Date).now() - t0, data.rows && data.rows.length);
         if (data.error) throw new Error(data.error);
         return data;
@@ -1253,11 +1276,7 @@
       u.searchParams.set('facets', '0');
       // The best match, not the book most readers hold.
       u.searchParams.set('held', 'off');
-      return fetch(u.href)
-        .then(function (res) {
-          if (!res.ok) throw new Error('search API ' + res.status);
-          return res.json();
-        })
+      return askApi(u.href)
         .then(function (data) {
           if (data.error) throw new Error(data.error);
           return (data.rows || []).map(mapSqlRow);
@@ -1271,10 +1290,7 @@
       var u = new URL(manifest.api.replace(/\/$/, '') + '/api/record');
       u.searchParams.set('key', key);
       var given = embeddedBook(key);
-      return (given ? Promise.resolve(given) : fetch(u.href).then(function (res) {
-        if (!res.ok) throw new Error('record API ' + res.status);
-        return res.json();
-      })).then(function (data) {
+      return (given ? Promise.resolve(given) : askApi(u.href)).then(function (data) {
         // The file might hold a record D1 has yet to be given, but it is no
         // better at a wrong ISBN or number.
         // (An answer with siblings but no row is the Worker of before `key`.)
@@ -1303,10 +1319,7 @@
       if (!ids.length) return Promise.resolve([]);
       var u = new URL(manifest.api.replace(/\/$/, '') + '/api/search');
       u.searchParams.set('ids', ids.join(','));
-      return fetch(u.href).then(function (res) {
-        if (!res.ok) throw new Error('search API ' + res.status);
-        return res.json();
-      }).then(function (data) {
+      return askApi(u.href).then(function (data) {
         if (data.error || !Array.isArray(data.rows)) throw new Error(data.error || 'no rows');
         var got = {};
         data.rows.forEach(function (r) { got[r.id] = mapSqlRow(r); });
@@ -1366,7 +1379,11 @@
   /* Opens the range-request backend on demand, when the API cannot answer. */
   var filePrepared = null;
   function ensureFile() {
-    if (!filePrepared) filePrepared = SqliteSource.prepare();
+    if (!filePrepared) {
+      filePrepared = SqliteSource.prepare();
+      // A failure to open is not kept, so the next need for it tries afresh.
+      filePrepared.catch(function () { filePrepared = null; });
+    }
     return filePrepared;
   }
 
@@ -2201,8 +2218,23 @@
     }, 150);
   }
 
+  /**
+   * Back to the API after a search it could not answer. The file stands in for
+   * that one search only: it takes most of a minute, lacks the books that live
+   * only in D1, and does not know which books readers hold.
+   */
+  function returnToApi() {
+    if (!ApiSource._failed) return;
+    ApiSource._failed = false;
+    dbFallbackReason = '';
+    source = ApiSource;
+    sourcePrepared = ApiSource.prepare();
+    renderBuildId();
+  }
+
   function render() {
     var token = ++renderToken;
+    returnToApi();
     state.page = 1;
 
     // Identical data to the query below, already on hand. Painting from it
@@ -2319,6 +2351,7 @@
         }
 
         setSearching(false);
+        el.count.textContent = '';
         el.grid.innerHTML = '';
         el.empty.hidden = false;
         el.empty.innerHTML = '<h3>查詢失敗</h3><p>' + escapeHtml(err.message) + '</p>';
