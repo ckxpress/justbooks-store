@@ -349,8 +349,8 @@
       state.view = btn.dataset.view;
       localStorage.setItem('view', state.view);
       setViewButtons();
-      var grid = btn.closest('#market-view') && document.querySelector('#market-view .grid');
-      if (grid) grid.redraw();
+      var own = btn.closest('#market-view, .shelf'); // these draw their own books
+      if (own) own.querySelector('.grid').redraw();
       else if (el.scope.hidden) render();
       else drawScope();
     });
@@ -5188,14 +5188,14 @@
         // With accounts it is a page of its own, for spreadsheets too: market.js renderList().
         (mine && Shelf.remote() ? '<a class="btn" href="#/list">批量新增</a>' :
           mine ? '<label class="btn" for="shelf-import">批量新增<input id="shelf-import" type="file" accept="application/json" hidden></label>' : '') +
+        '<div class="viewtoggle" role="group" aria-label="版面"><button type="button" data-view="grid" title="格狀">▦</button>' +
+        '<button type="button" data-view="list" title="列表">☰</button></div>' +
         '</div>'
     );
     if (mine) {
       out.push(
         Shelf.remote()
-          ? '<p class="shelf-note">書架儲存在你的帳戶，換部裝置登入也看得到。書架上的書會計入「有多少書友擁有」的排名。' +
-            '書架上的書不會自動放售；要賣或送出，請按書下面的「放售」，到時才需要填價錢。</p>' +
-            '<p class="shelf-note" id="shelf-public" hidden></p>'
+          ? '<p class="shelf-note" id="shelf-private" hidden>你的書架現時不公開，所以不能分享。可在<a href="#/me">我的帳戶</a>設為公開。</p>'
           : '<p class="shelf-note">書架儲存在這部裝置的瀏覽器中。</p>'
       );
     } else {
@@ -5207,14 +5207,12 @@
     document.title = (mine ? '我的書架' : '分享的書架') + ' — 義守書店';
 
     var grid = document.getElementById('shelf-grid');
-    grid.className = 'grid' + (state.view === 'list' ? ' list' : '');
-    ensureSource().then(function () { return source.byIds(ids); }).then(function (rows) {
-      if (!rows.length) {
-        grid.outerHTML = '<p class="shelf-empty">目錄裡找不到這些書刊。</p>';
-        return;
-      }
-      var frag = document.createDocumentFragment();
-      rows.forEach(function (row) {
+    var books = [];
+    // Also what 格狀 / 列表 calls: the books are here already.
+    grid.redraw = function () {
+      grid.className = 'grid' + (state.view === 'list' ? ' list' : '');
+      grid.textContent = '';
+      books.forEach(function (row) {
         var el2 = card(row, []);
         var foot = mine ? sellTag(row) : priceTag(sharedPrices[row.id]);
         var own = foot && mine && el2.querySelector('.own-inline');
@@ -5225,12 +5223,23 @@
         } else if (foot) {
           el2.appendChild(foot);
         }
-        frag.appendChild(el2);
+        grid.appendChild(el2);
       });
-      grid.appendChild(frag);
+    };
+    grid.redraw();
+    setViewButtons();
+    ensureSource().then(function () { return source.byIds(ids); }).then(function (rows) {
+      if (!rows.length) {
+        grid.parentNode.querySelector('.viewtoggle').remove();
+        grid.outerHTML = '<p class="shelf-empty">目錄裡找不到這些書刊。</p>';
+        return;
+      }
+      books = rows;
+      grid.redraw();
     }).catch(function (err) {
       // Most often the catalogue file refusing this address (R2 CORS), which
       // used to leave an empty grid under a count that said 5.
+      grid.parentNode.querySelector('.viewtoggle').remove();
       grid.outerHTML = '<p class="shelf-empty">書架上的書暫時載入不到（' + escapeHtml(err && err.message || String(err)) +
         '）。書架本身沒有遺失，稍後再試。</p>';
     });
@@ -5328,14 +5337,14 @@
     // already there.
     if (share) Market.me().then(function (me) {
       var url = location.origin + UserUrl.href(me);
-      var note = document.getElementById('shelf-public');
       share.hidden = me.shelf_private; // the page would not show it
+      document.getElementById('shelf-private').hidden = !me.shelf_private;
       fillShare(share, url, '來看看我在義守書店的書架');
-      if (!note) return;
-      note.innerHTML = me.shelf_private
-        ? '你的書架現時不公開，所以不能分享。可在<a href="#/me">我的帳戶</a>設為公開。'
-        : '書架會顯示在你的個人主頁。可在<a href="#/me">我的帳戶</a>設為不公開。';
-      note.hidden = false;
+      var page = document.createElement('a');
+      page.className = 'shelf-address';
+      page.href = url;
+      page.textContent = url;
+      share.insertBefore(page, share.firstChild);
     }).catch(function () { /* the shelf itself works without it */ });
 
     var picker = document.getElementById('shelf-import');

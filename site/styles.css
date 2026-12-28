@@ -1631,7 +1631,11 @@ a.tag-link:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 14px;
-  margin: 0 0 12px;
+  margin: 0 0 18px;
+}
+.shelf-bar .viewtoggle {
+  flex: none;
+  margin-left: auto;
 }
 .shelf-count {
   color: var(--text-soft);
@@ -1679,6 +1683,24 @@ a.tag-link:focus-visible {
   stroke: currentColor;
   stroke-width: 2;
   stroke-linecap: round;
+}
+/* The address of the reader's page. On a phone it takes the line above the logos. */
+.shelf-share .shelf-address {
+  display: block;
+  width: auto;
+  height: auto;
+  margin-right: 6px;
+  border: 0;
+  border-radius: 0;
+  color: var(--accent-ink);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  .shelf-share .shelf-address {
+    flex-basis: 100%;
+    margin: 0;
+    padding: 6px 0;
+  }
 }
 .share-said {
   font-size: 13px;
