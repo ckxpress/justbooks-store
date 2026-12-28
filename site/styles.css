@@ -2760,3 +2760,112 @@ a.scan-cand {
 .mk-switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .mk-theme { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .mk-username { color: var(--text-soft); }
+
+/* ---------- covers people add ---------- */
+.mk-cover-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 12px;
+}
+.mk-cover-links:empty {
+  display: none;
+}
+.mk-cover-thumb {
+  display: block;
+  width: 72px;
+  margin: 6px 0;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.mk-crop-sheet {
+  width: min(520px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  padding: 18px;
+}
+.mk-crop-sheet h3 {
+  margin: 0 0 6px;
+}
+.mk-crop-sheet p {
+  margin: 0 0 14px;
+}
+.mk-crop {
+  position: relative;
+  margin: 0 auto;
+}
+.mk-crop > canvas,
+.mk-crop > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.mk-crop > svg {
+  overflow: visible;
+}
+.mk-crop path {
+  fill: rgba(19, 19, 19, 0.5);
+}
+.mk-crop polygon {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+/* Larger to the finger than to the eye. */
+.mk-corner {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: grab;
+  touch-action: none;
+}
+.mk-corner::before {
+  content: '';
+  position: absolute;
+  inset: 12px;
+  border: 2px solid #131313;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.mk-crop-foot {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  margin: 18px 0 0;
+}
+.mk-crop-foot p {
+  margin: 6px 0 0;
+}
+.mk-crop-foot .linkish {
+  padding: 6px 0;
+  margin-right: 12px;
+}
+.mk-crop-look {
+  flex: 0 0 84px;
+  display: grid;
+  place-items: center;
+}
+.mk-crop-look canvas {
+  display: block;
+  max-width: 84px;
+  max-height: 120px;
+  border: 1px solid var(--line);
+  border-radius: 2px 4px 4px 2px;
+}
+.mk-crop-sheet .mk-wrong {
+  margin: 10px 0 0;
+}
+.mk-crop-sheet .mk-wrong:empty {
+  display: none;
+}
+.mk-crop-sheet menu {
+  gap: 10px;
+  margin-top: 14px;
+}

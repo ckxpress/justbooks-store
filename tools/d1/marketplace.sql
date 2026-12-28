@@ -62,6 +62,30 @@ CREATE TABLE IF NOT EXISTS corrections (
 );
 CREATE INDEX IF NOT EXISTS idx_corrections_book ON corrections(book);
 
+-- Covers added on the site (workers/search/covers.js), as JPEGs in base64.
+-- Both are '' once it is replaced or taken down; the row stays, to lead lists
+-- that still name it to the cover the book has now.
+CREATE TABLE IF NOT EXISTS covers (
+  id TEXT PRIMARY KEY,       -- its address, /api/covers/<id>.jpg
+  book TEXT NOT NULL,        -- books.id of the record it was added to
+  uid TEXT NOT NULL,
+  kind TEXT NOT NULL,        -- 'page': by an admin of the publisher's or author's
+                             -- page, or of the shop. 'member': anyone else
+  large TEXT NOT NULL,       -- at most 1,000 px, for the book's page
+  small TEXT NOT NULL,       -- 320 px across, for lists
+  at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_covers_uid ON covers(uid);
+
+-- The records each was given to. `books.cover` has its address already; this is
+-- what a rebuild lays over the sources, as with `corrections`.
+CREATE TABLE IF NOT EXISTS cover_records (
+  id TEXT PRIMARY KEY,       -- books.id
+  cover TEXT NOT NULL,       -- covers.id
+  base TEXT                  -- books.cover as the source had it
+);
+CREATE INDEX IF NOT EXISTS idx_cover_records_cover ON cover_records(cover);
+
 -- One physical book someone has. price NULL = not priced yet (ask me),
 -- 0 = free to a good home.
 CREATE TABLE IF NOT EXISTS copies (

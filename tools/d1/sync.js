@@ -184,19 +184,19 @@ function readRemoteBooks() {
   return { byId: byId, reads: seen.reads, maxRowid: maxRowid };
 }
 
-/* What page admins corrected since this build read the corrections, or all of
- * them if it could not. Without this the plan would undo each one. One undone
- * in between comes back until the next rebuild. */
+/* What was corrected or given a cover on the site since this build read the
+ * corrections, or all of them if it could not. Without this the plan would undo
+ * each one. One undone in between comes back until the next rebuild. */
 function readCorrections() {
   const byId = new Map();
-  if (!reader.query("SELECT name FROM sqlite_master WHERE name = 'corrections'").rows.length) return byId;
+  if (!reader.query("SELECT name FROM sqlite_master WHERE name = 'cover_records'").rows.length) return byId;
   for (let after = '';;) {
-    const rows = reader.query('SELECT id, fields FROM corrections WHERE id > ' + lit(after) + ' ORDER BY id LIMIT ' + PAGE).rows;
+    const rows = reader.query(Corrections.ALL.replace(/\?/g, () => lit(after)) + ' ORDER BY id LIMIT ' + PAGE).rows;
     if (!rows.length) break;
-    for (const r of rows) byId.set(r.id, JSON.parse(r.fields));
+    for (const r of rows) byId.set(r.id, Corrections.fieldsOf(r));
     after = rows[rows.length - 1].id;
   }
-  if (byId.size) console.log('  ' + byId.size.toLocaleString() + ' corrected by page admins, kept');
+  if (byId.size) console.log('  ' + byId.size.toLocaleString() + ' corrected or given a cover on the site, kept');
   return byId;
 }
 

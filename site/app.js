@@ -2904,8 +2904,19 @@
   /* The same for the English titles: M is about 180px wide, L up to 500. */
   var OPENLIBRARY_COVER = /^https:\/\/covers\.openlibrary\.org\/b\/id\/\d+-M\.jpg$/;
 
+  /* Those added since the page opened, by record: an answer kept by the browser
+     may not know of them for some minutes. */
+  var newCovers = {};
+
+  /* Added on the site (workers/search/covers.js): the small one is 320px wide. */
+  var ADDED_COVER = /\/api\/covers\/[0-9a-z]+\.jpg$/;
+
   function coverSources(row, large) {
+    if (!row.cover && newCovers[row.id]) return [newCovers[row.id]];
     if (row.cover) {
+      if (large && ADDED_COVER.test(row.cover)) {
+        return [row.cover.replace(/\.jpg$/, '-L.jpg'), row.cover];
+      }
       if (large && THREEOOK_THUMB.test(row.cover)) {
         return [row.cover.replace(/width=300$/, 'width=600'), row.cover];
       }
@@ -5060,7 +5071,8 @@
     return wrap;
   }
 
-  /** 「放售」 under a book on the reader's own shelf; its form asks the price. */
+  /** 「放售」 under a book on the reader's own shelf; its form asks the price.
+   * Beside it 「影封面」, while the book has no cover. */
   function sellTag(row) {
     if (!canList()) return null;
     var wrap = document.createElement('div');
@@ -5075,6 +5087,23 @@
       Market.openListing(row.id, Shelf.price(row.id));
     });
     wrap.appendChild(list);
+    if (!row.cover && !newCovers[row.id]) {
+      var photo = document.createElement('button');
+      photo.type = 'button';
+      photo.className = 'price-edit';
+      photo.textContent = '影封面';
+      photo.addEventListener('click', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        Market.photographCover(row.id, function (cover) {
+          newCovers[row.id] = cover;
+          var old = wrap.parentNode && wrap.parentNode.querySelector('.cover');
+          if (old) old.replaceWith(coverEl(row));
+          photo.remove();
+        });
+      });
+      wrap.appendChild(photo);
+    }
     return wrap;
   }
 

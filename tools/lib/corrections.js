@@ -4,7 +4,8 @@
  * What the admins of publishers' and authors' pages corrected in a book's
  * record (workers/search/books.js), over the row an import made of it.
  *
- * A correction names columns of `books` and their new values. The sources never
+ * A correction names columns of `books` and their new values; so does a cover
+ * added on the site, which goes the same way. The sources never
  * learn of it, so the database builder and tools/d1/sync.js lay it over their
  * rows again each time; without that, a rebuild would put the old words back.
  *
@@ -32,6 +33,18 @@ function apply(row, fields) {
   return out;
 }
 
+/* What D1 has for the records after an id (given twice): what was corrected,
+ * and the cover somebody added on the site (workers/search/covers.js), which
+ * the sources do not know of either. */
+const ALL = 'SELECT id, MAX(fields) AS fields, MAX(cover) AS cover FROM (' +
+  'SELECT id, fields, NULL AS cover FROM corrections WHERE id > ?' +
+  ' UNION ALL SELECT c.id, NULL, b.cover FROM cover_records c JOIN books b ON b.id = c.id WHERE c.id > ?) GROUP BY id';
+
+/** A row of ALL as columns of `books` and their values. */
+function fieldsOf(row) {
+  return { ...(row.fields ? JSON.parse(row.fields) : {}), ...(row.cover ? { cover: row.cover } : {}) };
+}
+
 /** The corrections the live site holds, id -> fields. */
 async function fetchAll(api, get = fetch) {
   const out = new Map();
@@ -45,4 +58,4 @@ async function fetchAll(api, get = fetch) {
   return out;
 }
 
-module.exports = { CJK, COLUMNS, displayTitle, apply, fetchAll };
+module.exports = { CJK, COLUMNS, displayTitle, apply, ALL, fieldsOf, fetchAll };

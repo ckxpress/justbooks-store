@@ -43,7 +43,8 @@ A publisher's admin sets:
   and shared links show.
 
 They can also add books to the page, one or a list at a time, and correct those
-on it: [adding-books.md](adding-books.md).
+on it: [adding-books.md](adding-books.md). Their covers, one or many at a time,
+are in [covers.md](covers.md).
 
 Authors' pages work the same way ([author-pages.md](author-pages.md)). The API
 of both is `workers/search/page-admin.js`; the tables are

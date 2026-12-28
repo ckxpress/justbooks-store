@@ -85,7 +85,8 @@ browser ── Firebase Auth REST (email link) ──► ID token
   it is searchable the moment it is saved. `tools/d1/sync.js` leaves those
   rows alone, and `tools/d1/import.sh` refuses a full re-import that would
   drop them. [adding-books.md](adding-books.md) has the rules: the same book
-  twice, publishers' lists, and corrections.
+  twice, publishers' lists, and corrections. Covers people add are in
+  [covers.md](covers.md).
 - Every write is logged in `revisions`: the moderation trail, and the
   per-account limit of 400 writes a day.
 

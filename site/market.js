@@ -482,6 +482,10 @@
     if (/not on a page you run/.test(msg)) return '這本書不在你管理的頁面。';
     if (/must stay on a page you run/.test(msg)) return '這樣更改後，這本書便不再屬於你管理的頁面。請保留你管理的出版社或作者名稱。';
     if (/another book has that ISBN/.test(msg)) return '目錄已有另一本書使用這個 ISBN。';
+    if (/no such book/.test(msg)) return '目錄沒有這本書。';
+    if (/this book has a cover/.test(msg)) return '這本書已經有封面。';
+    if (/picture is too small/.test(msg)) return '圖片太小，請拍近一點，或選擇較大的圖片。';
+    if (/daily limit reached/.test(msg)) return '今天的上載次數已用完，請明天再試。';
     if (/another volume has that title/.test(msg)) return '同一個 ISBN 下已有另一冊使用這個書名，請加上冊次以作區分。';
     return msg;
   }
@@ -1264,28 +1268,29 @@
   function renderReports(host) {
     call('GET', '/api/admin/reports').then(function (d) {
       if (!d.reports.length) { host.innerHTML = '<p class="mk-faint">沒有待處理的舉報。</p>'; return; }
-      var kinds = { user: '書友', copy: '放售', book: '書目', request: '交易' };
+      var kinds = { user: '書友', copy: '放售', book: '書目', cover: '封面', request: '交易' };
       host.innerHTML = '<ul class="mk-list">' + d.reports.map(function (r) {
         var where = r.kind === 'request' ? '<a href="#/request/' + encodeURIComponent(r.target) + '">查看交易和訊息</a>'
-          : r.kind === 'copy' && r.book_id ? bookLink(r.book_id, r.title) : r.kind === 'book' ? bookLink(r.target, r.title) : '';
+          : r.kind === 'copy' && r.book_id ? bookLink(r.book_id, r.title) : r.kind === 'book' ? bookLink(r.target, r.title) : r.kind === 'cover' ? bookLink(r.cover_book, r.title) : '';
         var words = r.kind === 'copy' ? r.copy_note : r.kind === 'user' ? r.about_bio : '';
         return '<li data-report-id="' + esc(r.id) + '"><strong>' + esc(REPORT[r.reason] || r.reason) + '</strong> · ' + kinds[r.kind] +
           ' <span class="mk-faint">' + esc(when(r.created_at)) + '</span>' +
           '<div>' + userLink({ uid: r.about_uid, username: r.about_username, name: r.about_name, deleted: r.about_status === 'deleted' }) +
           (r.about_status === 'suspended' ? '（已停用）' : '') + (r.reporters > 1 ? '，共有 ' + r.reporters + ' 人舉報過' : '') + (where ? ' · ' + where : '') + '</div>' +
-          (words ? '<div class="mk-quote">' + esc(words) + '</div>' : '') +
+          (words ? '<div class="mk-quote">' + esc(words) + '</div>' : '') + (r.kind === 'cover' ? coverThumb(r.target) : '') +
           '<div class="mk-faint">' + esc(r.by_name) + ' 舉報' + (r.note ? '：' + esc(r.note) : '') + '</div>' +
           '<div class="mk-actions">' +
           (r.kind === 'copy' || r.kind === 'book' ? '<button class="btn" type="button" data-hide="' + r.kind + '" data-id="' + esc(r.target) + '">隱藏內容</button>' : '') +
+          (r.kind === 'cover' ? '<button class="btn" type="button" data-hide="cover" data-id="' + esc(r.target) + '">移除封面</button>' : '') +
           (r.about_status === 'active' ? '<button class="btn" type="button" data-hide="user" data-id="' + esc(r.about_uid) + '">停用帳戶</button>' : '') +
           '<button class="btn ghost" type="button" data-close>不用處理</button></div></li>';
       }).join('') + '</ul>';
       host.querySelectorAll('[data-hide], [data-close]').forEach(function (b) {
         b.addEventListener('click', function () {
           var row = b.closest('[data-report-id]');
-          if (b.dataset.hide && !confirm(b.dataset.hide === 'user' ? '停用這個帳戶，並隱藏對方所有放售的書？' : '隱藏這項內容？')) return;
+          if (b.dataset.hide && !confirm(b.dataset.hide === 'user' ? '停用這個帳戶，並隱藏對方所有放售的書和加上的封面？' : b.dataset.hide === 'cover' ? '移除這個封面？' : '隱藏這項內容？')) return;
           b.disabled = true;
-          (b.dataset.hide ? call('POST', '/api/admin/hide', { kind: b.dataset.hide, id: b.dataset.id }) : Promise.resolve()).then(function () {
+          (b.dataset.hide === 'cover' ? removeCover(b.dataset.id) : b.dataset.hide ? call('POST', '/api/admin/hide', { kind: b.dataset.hide, id: b.dataset.id }) : Promise.resolve()).then(function () {
             return call('POST', '/api/admin/reports/' + encodeURIComponent(row.dataset.reportId));
           }).then(function () { renderReports(host); }, function (err) { b.disabled = false; handle(err, row); });
         });
@@ -1345,9 +1350,10 @@
       if (p.can_edit) {
         host.innerHTML = '<span class="mk-links"><button class="linkish mk-quiet" type="button" data-do="edit">' + PAGES[kind].edit + '</button>' +
           '<button class="linkish mk-quiet" type="button" data-do="add">新增書目</button>' +
-          (kind === 'publisher' ? '<button class="linkish mk-quiet" type="button" data-do="list">上載書單</button>' : '') + '</span>';
+          (kind === 'publisher' ? '<button class="linkish mk-quiet" type="button" data-do="list">上載書單</button>' : '') +
+          '<button class="linkish mk-quiet" type="button" data-do="covers">上載封面</button></span>';
         host.querySelectorAll('[data-do]').forEach(function (b) {
-          b.addEventListener('click', function () { ({ edit: editPage, add: addToPage, list: addList })[b.dataset.do](host, kind, p, draw); });
+          b.addEventListener('click', function () { ({ edit: editPage, add: addToPage, list: addList, covers: addCovers })[b.dataset.do](host, kind, p, draw); });
         });
       } else if (p.claim === 'open') {
         host.innerHTML = '<span class="mk-quiet">已申請，等待批核</span> <button class="linkish mk-quiet" type="button">撤回申請</button>';
@@ -1366,7 +1372,7 @@
     var words = PAGES[kind];
     var form;
     sheet('<h3>' + words.title + '</h3>' +
-      '<p>批准後，你可以設定「' + esc(name) + '」的名稱、' + words.picture + '和簡介，並新增和更正這一頁的書目。我們會先核實你的身分。</p>' +
+      '<p>批准後，你可以設定「' + esc(name) + '」的名稱、' + words.picture + '和簡介，並新增和更正這一頁的書目，以及上載封面。我們會先核實你的身分。</p>' +
       '<label><span>你和' + words.this + '的關係</span><textarea name="note" rows="4" maxlength="1000" required' +
       ' placeholder="' + words.hint + '"></textarea></label>' +
       '<p class="mk-faint">只有義守書店的管理員會看到以上內容和你的登入電郵。' + words.note + '</p>' +
@@ -1642,15 +1648,18 @@
           }).join('，')
           : r.action === 'book.add' ? '新增書目：' + (after.title || id)
           : r.action === 'copy.add' ? '放售：' + (after.book_id || '')
+          : r.action === 'cover.add' ? '加封面：《' + after.of + '》'
+          : r.action === 'cover.page' ? '上載封面：' + (r.n > 1 ? r.n + ' 個，最後是' : '') + '《' + after.of + '》'
           : r.action === 'user.avatar' ? (after.avatar ? '更換頭像' : '移除頭像')
           : r.action === 'publisher.update' ? '更新出版社頁面：' + (after.name || id)
           : r.action === 'author.update' ? '更新作者頁面：' + (after.name || id)
           : r.action === 'user.username' ? '更改用戶名：@' + (after.username || '') : '更新資料';
-        var hideKind = r.action === 'book.correct' ? '' : /^(book|copy|list)$/.test(kind) ? kind : '';
+        var hideKind = /^(book\.correct|cover\..*)$/.test(r.action) ? '' : /^(book|copy|list)$/.test(kind) ? kind : '';
         return '<li><span class="mk-faint">' + esc(when(r.at)) + '</span> ' +
           userLink({ uid: r.uid, username: r.username, name: r.name || r.uid }) + ' · ' + esc(label) +
           (hideKind ? ' <button class="linkish" data-hide="' + esc(hideKind) + '" data-id="' + esc(id) + '">' + (hideKind === 'list' ? '隱藏全部' : '隱藏') + '</button>' : '') +
           (r.action === 'book.correct' ? ' ' + bookLink(id, '查看') + ' <button class="linkish" data-undo="' + esc(id) + '">還原</button>' : '') +
+          (/^cover\./.test(r.action) ? ' ' + bookLink(id, '查看') + (!r.there ? ' <span class="mk-faint">已移除或更換</span>' : ' <button class="linkish" data-uncover="' + esc(after.cover) + '">移除' + (r.n > 1 ? '最後這個' : '') + '</button>' + coverThumb(after.cover)) : '') +
           ' <button class="linkish" data-hide="user" data-id="' + esc(r.uid) + '">停用帳戶</button></li>';
       }).join('') + '</ul>';
       host.querySelectorAll('[data-undo]').forEach(function (b) {
@@ -1659,6 +1668,12 @@
           call('POST', '/api/admin/uncorrect', { id: b.dataset.undo }).then(function () {
             b.replaceWith(document.createTextNode('已還原'));
           }, function (err) { handle(/no correction/.test(err.message) ? new Error('這本書的更正已經還原。') : err, host); });
+        });
+      });
+      host.querySelectorAll('[data-uncover]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (!confirm('移除這個封面？')) return;
+          removeCover(b.dataset.uncover).then(function () { b.replaceWith(document.createTextNode('已移除')); }, function (err) { handle(err, host); });
         });
       });
       host.querySelectorAll('[data-hide]').forEach(function (b) {
@@ -2131,6 +2146,7 @@
     host.className = 'mk mk-book';
     host.innerHTML = '<h2 class="section-title">書友手上的這本書</h2><p class="mk-faint">載入中…</p>';
     head.after(host);
+    coverLinks(book, head);
     knowMe().then(function () { if (me && me.corrects) offerToCorrect(book.id, root, head); });
 
     var id = book.id;
@@ -2199,6 +2215,315 @@
     });
   }
 
+  /** Opens a book's page as it is now: the browser keeps an answer for some minutes. */
+  function showBook(path) {
+    var href = BookUrl.at(path);
+    return Promise.all([api + '/api/record?key=' + encodeURIComponent(path), href].map(function (u) {
+      return fetch(u, { cache: 'reload' }).catch(function () {});
+    })).then(function () {
+      if (location.pathname.replace(/\/$/, '') === href) location.reload();
+      else location.replace(href);
+    });
+  }
+
+  /* ---------------------------------------------------------------- covers */
+
+  var ADDED = /\/api\/covers\/([0-9a-z]+)\.jpg$/; // workers/search/covers.js
+  var COVER_LONG = 1000;
+  var COVER_SMALL = 320;
+
+  function coverThumb(id) {
+    return '<img class="mk-cover-thumb" src="' + esc(api + '/api/covers/' + id + '.jpg') + '" alt="" loading="lazy">';
+  }
+
+  /** Done if somebody else removed it first. */
+  function removeCover(id) {
+    return call('DELETE', '/api/covers/' + encodeURIComponent(id)).catch(function (err) { if (err.status !== 404) throw err; });
+  }
+
+  /* Under the cover on a book's page: 影封面 where there is none, and what this
+     member may do with one somebody added. */
+  function coverLinks(book, head) {
+    var cover = head.querySelector('.cover');
+    if (!cover) return;
+    var url = (book.cover && book.cover.url) || '';
+    var added = (ADDED.exec(url) || [])[1];
+    var box = document.createElement('div');
+    cover.replaceWith(box);
+    box.appendChild(cover);
+    var links = document.createElement('div');
+    links.className = 'mk-cover-links';
+    box.appendChild(links);
+
+    function again(now) { return showBook(now.path); }
+    function draw(can) {
+      links.innerHTML = (!url ? '<button class="btn" type="button" data-do="photo">影封面</button>' : '') +
+        (can.runs ? '<button class="linkish mk-quiet" type="button" data-do="file">' + (url ? '更換封面' : '上載圖片') + '</button>'
+          : url && can.can_set ? '<button class="linkish mk-quiet" type="button" data-do="photo">重拍封面</button>' : '') +
+        (can.can_remove ? '<button class="linkish mk-quiet" type="button" data-do="remove">移除封面</button>' : added ? reportLink('cover', added) : '');
+      safetyLinks(links, function () {});
+      links.querySelectorAll('[data-do]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (b.dataset.do !== 'remove') { addCover(book.id, b.dataset.do === 'photo', again); return; }
+          if (!confirm('移除這個封面？')) return;
+          b.disabled = true;
+          removeCover(added).then(function () { return showBook(BookUrl.keyIn(location.pathname) || book.id); })
+            .catch(function (err) { b.disabled = false; handle(err); });
+        });
+      });
+    }
+    draw({});
+    // Only these have more to be offered than anyone else.
+    knowMe().then(function () {
+      if (me && (added || me.corrects)) return call('GET', '/api/books/' + encodeURIComponent(book.id) + '/cover').then(draw);
+    }).catch(function () { /* as drawn */ });
+  }
+
+  /** Asks for a picture, from the camera itself or as a file, then for its
+   * corners, and saves it. `done` gets what the API answered. */
+  function addCover(id, camera, done) {
+    if (!signedIn()) { handle({ status: 401 }); return; }
+    var input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    if (camera) input.setAttribute('capture', 'environment');
+    // Kept in the page, where a phone short of memory will not drop it while
+    // the camera is open.
+    input.hidden = true;
+    input.id = 'cover-file';
+    var last = document.getElementById('cover-file');
+    if (last) last.remove();
+    document.body.appendChild(input);
+    input.addEventListener('change', function () {
+      if (!input.files[0]) return;
+      window.ShelfScan.photo(input.files[0]).catch(function () {
+        throw new Error('打不開這張圖片，請選擇 JPEG 或 PNG 檔案。');
+      }).then(function (photo) {
+        return cropSheet(pixelsOf(photo.canvas), camera, function (jpegs) {
+          return call('PUT', '/api/books/' + encodeURIComponent(id) + '/cover', jpegs);
+        });
+      }).then(function (saved) { if (saved) return done(saved); }).catch(function (err) { handle(new Error(bookError(err.message))); });
+    });
+    input.click(); // inside the tap, or the browser refuses
+  }
+
+  /** A picture's pixels, over white where it is see-through. */
+  function pixelsOf(from) {
+    var canvas = document.createElement('canvas');
+    canvas.width = from.width;
+    canvas.height = from.height;
+    var g = canvas.getContext('2d', { willReadFrequently: true });
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.drawImage(from, 0, 0);
+    return { canvas: canvas, data: g.getImageData(0, 0, canvas.width, canvas.height).data, width: canvas.width, height: canvas.height };
+  }
+
+  function wholeOf(p) { return [[0, 0], [p.width, 0], [p.width, p.height], [0, p.height]]; }
+
+  /** What is inside the corners, straight, its long side at most `long`. */
+  function straightCover(p, corners, long) {
+    var size = CoverCrop.sizeOf(corners);
+    var scale = Math.min(1, long / Math.max(size.width, size.height));
+    var canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(size.width * scale));
+    canvas.height = Math.max(1, Math.round(size.height * scale));
+    var g = canvas.getContext('2d');
+    g.putImageData(CoverCrop.straighten(p.data, p.width, p.height, corners, g.createImageData(canvas.width, canvas.height)), 0, 0);
+    return canvas;
+  }
+
+  /** Both sizes the API takes, as JPEGs in base64. Drawn again from pixels, so
+   * nothing the camera wrote in the file, such as the place, goes with them. */
+  function coverJpegs(p, corners) {
+    var large = straightCover(p, corners, COVER_LONG);
+    if (Math.min(large.width, large.height) < 100) throw new Error('picture is too small');
+    var small = document.createElement('canvas');
+    small.width = Math.min(COVER_SMALL, large.width);
+    small.height = Math.max(100, Math.round(large.height * small.width / large.width));
+    var g = small.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(large, 0, 0, small.width, small.height);
+    return { image: large.toDataURL('image/jpeg', 0.85).split(',')[1], small: small.toDataURL('image/jpeg', 0.82).split(',')[1] };
+  }
+
+  /**
+   * The photo with the cover's corners marked, to be dragged where they are
+   * wrong, and how the cover then looks. `find` starts from the corners found
+   * in it, for a photo; a file is more often the cover itself.
+   * @returns Promise of what `save` answered, or null if it was closed
+   */
+  function cropSheet(p, find, save) {
+    var found = null;
+    try { found = CoverCrop.find(p.data, p.width, p.height); } catch (err) { console.error(err); }
+    var corners = (find && found) || wholeOf(p);
+    var saved = null;
+    return sheet('<h3>封面</h3><p>' + (find && !found ? '找不到書的邊緣。請把四角拖到封面的角上。' : '四角不準的話，可以拖到封面的角上。') + '</p>' +
+      '<div class="mk-crop"><svg viewBox="0 0 ' + p.width + ' ' + p.height + '" aria-hidden="true"><path fill-rule="evenodd"/><polygon/></svg>' +
+      ['左上角', '右上角', '右下角', '左下角'].map(function (name, i) { return '<button type="button" class="mk-corner" data-corner="' + i + '" aria-label="' + name + '"></button>'; }).join('') + '</div>' +
+      '<div class="mk-crop-foot"><div class="mk-crop-look" role="img" aria-label="封面的樣子"></div><div>' +
+      '<button class="linkish" type="button" data-turn>轉向</button> <button class="linkish" type="button" data-whole></button>' +
+      '<p class="mk-faint">封面會公開，所有人都看得到。</p></div></div><p class="mk-wrong" role="alert"></p>' +
+      '<menu><button value="cancel" class="btn ghost">取消</button><button type="submit" value="ok" class="btn primary">使用</button></menu>', function (form) {
+      var stage = form.querySelector('.mk-crop');
+      var look = form.querySelector('.mk-crop-look');
+      var whole = form.querySelector('[data-whole]');
+      var wrong = form.querySelector('.mk-wrong');
+      var ok = form.querySelector('[value=ok]');
+      form.parentNode.classList.add('mk-crop-sheet');
+      stage.style.aspectRatio = p.width + ' / ' + p.height;
+      // As wide as leaves room for the rest of the sheet on a small screen.
+      stage.style.maxWidth = 'calc(48vh * ' + (p.width / p.height).toFixed(4) + ')';
+      stage.insertBefore(p.canvas, stage.firstChild);
+
+      function isWhole() { return String(corners) === String(wholeOf(p)); }
+      function draw() {
+        var ring = corners.map(function (c) { return c.map(Math.round).join(','); });
+        stage.querySelector('polygon').setAttribute('points', ring.join(' '));
+        stage.querySelector('path').setAttribute('d', 'M0,0H' + p.width + 'V' + p.height + 'H0ZM' + ring.join('L') + 'Z');
+        stage.querySelectorAll('.mk-corner').forEach(function (b, i) {
+          b.style.left = corners[i][0] / p.width * 100 + '%';
+          b.style.top = corners[i][1] / p.height * 100 + '%';
+        });
+        whole.textContent = isWhole() ? '自動找出封面' : '用整張圖片';
+        whole.hidden = isWhole() && !found;
+        look.replaceChildren(straightCover(p, corners, 240));
+      }
+      function move(i, x, y) {
+        var next = corners.slice();
+        next[i] = [Math.min(p.width, Math.max(0, x)), Math.min(p.height, Math.max(0, y))];
+        if (!CoverCrop.sound(next)) return;
+        corners = next;
+        draw();
+      }
+      stage.querySelectorAll('.mk-corner').forEach(function (b, i) {
+        var from = null;
+        b.addEventListener('pointerdown', function (e) {
+          b.setPointerCapture(e.pointerId);
+          from = { x: e.clientX, y: e.clientY, corner: corners[i], scale: p.width / stage.clientWidth };
+        });
+        b.addEventListener('pointermove', function (e) {
+          if (from) move(i, from.corner[0] + (e.clientX - from.x) * from.scale, from.corner[1] + (e.clientY - from.y) * from.scale);
+        });
+        ['pointerup', 'pointercancel'].forEach(function (name) { b.addEventListener(name, function () { from = null; }); });
+        b.addEventListener('keydown', function (e) {
+          var way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+          if (!way) return;
+          e.preventDefault();
+          var step = p.width / stage.clientWidth * (e.shiftKey ? 10 : 2);
+          move(i, corners[i][0] + way[0] * step, corners[i][1] + way[1] * step);
+        });
+      });
+      form.querySelector('[data-turn]').addEventListener('click', function () {
+        corners = [corners[3], corners[0], corners[1], corners[2]];
+        draw();
+      });
+      whole.addEventListener('click', function () { corners = isWhole() ? found : wholeOf(p); draw(); });
+      form.addEventListener('submit', function (e) {
+        if (e.submitter && e.submitter.value === 'cancel') return;
+        e.preventDefault(); // open until it is saved
+        ok.disabled = true;
+        ok.textContent = '儲存中…';
+        wrong.textContent = '';
+        Promise.resolve().then(function () { return save(coverJpegs(p, corners)); }).then(function (answer) {
+          saved = answer;
+          form.parentNode.close('ok');
+        }).catch(function (err) {
+          ok.disabled = false;
+          ok.textContent = '使用';
+          if (err.status === 401 || err.message === 'signed-out') { form.parentNode.close('cancel'); handle(err); return; }
+          wrong.textContent = err.message === 'terms declined' ? '同意使用條款後才可以繼續。' : /fetch|network/i.test(err.message) ? '未能上載，請檢查網絡再試。' : bookError(err.message);
+        });
+      });
+      draw();
+    }).then(function () { return saved; });
+  }
+
+  /* Many at once, for the admin of a page: each file says by its name which
+     book it is of. */
+  function addCovers(host, kind, p, done) {
+    host.innerHTML = '<div class="mk-elsewhere mk-panel"><h2>上載封面</h2>' +
+      '<p>可以一次選擇多張圖片。檔案名稱要有該書的 ISBN，例如 <code>9789620701238.jpg</code>。</p>' +
+      '<p class="mk-faint">只限這一頁的書。已有封面的書，會換成你的圖片。沒有 ISBN 的書，請在該書的頁面上載。</p>' +
+      '<div class="mk-actions"><button class="btn primary" type="button" data-pick>選擇圖片</button><button class="btn ghost" type="button" data-cancel>取消</button></div>' +
+      '<input type="file" accept="image/*" multiple hidden></div>';
+    var box = host.firstChild;
+    var input = box.querySelector('input');
+    box.querySelector('[data-cancel]').addEventListener('click', function () { done(p); });
+    box.querySelector('[data-pick]').addEventListener('click', function () { input.click(); });
+    input.addEventListener('change', function () { if (input.files.length) review(Array.from(input.files)); });
+
+    function review(files) {
+      var seen = {};
+      var rows = files.map(function (file) {
+        var isbn = CoverCrop.isbnInName(file.name, Ean13.isbnFrom);
+        var row = { file: file, isbn: isbn, state: 'ready' };
+        if (!isbn) { row.state = 'wrong'; row.error = '檔案名稱沒有正確的 ISBN。'; }
+        else if (seen[isbn]) { row.state = 'wrong'; row.error = '與 ' + seen[isbn] + ' 是同一本書，只會用該圖片。'; }
+        else seen[isbn] = file.name;
+        return row;
+      });
+      var of = function (state) { return rows.filter(function (r) { return r.state === state; }); };
+
+      function draw() {
+        var ready = of('ready');
+        var saved = of('saved');
+        var wrong = of('wrong');
+        box.innerHTML = '<h2>' + (saved.length ? '已換上 ' + saved.length + ' 個封面' : '上載封面') + '</h2>' +
+          (wrong.length ? '<details open><summary>沒有上載（' + wrong.length + '）</summary><ul class="mk-list">' + wrong.map(function (r) {
+            return '<li><strong>' + esc(r.file.name) + '</strong><div class="mk-wrong">' + esc(r.error) + '</div></li>';
+          }).join('') + '</ul></details>' : '') +
+          (ready.length && ready[0].error ? '<p class="mk-wrong" role="alert">' + esc(ready[0].error) + '</p>' : '') +
+          '<div class="mk-actions">' + (ready.length ? '<button class="btn primary" type="button" data-send>' + (saved.length ? '繼續上載' : '上載') + ' ' + ready.length + ' 張</button>' : '') +
+          (saved.length ? '<button class="btn" type="button" data-done>完成</button>' : '<button class="btn ghost" type="button" data-cancel>取消</button>') + '</div>';
+        if (ready.length) box.querySelector('[data-send]').addEventListener('click', send);
+        if (saved.length) box.querySelector('[data-done]').addEventListener('click', function () { location.reload(); });
+        else box.querySelector('[data-cancel]').addEventListener('click', function () { done(p); });
+      }
+
+      /* Three at a time. A book that is refused is set aside; anything else that
+         goes wrong, such as the network, stops it with the rest still to do. */
+      function send() {
+        var todo = of('ready');
+        var at = 0;
+        var over = 0;
+        var stopped = false;
+        box.innerHTML = '<p role="status"></p><progress max="' + todo.length + '" value="0"></progress>';
+        function count() {
+          box.querySelector('[role=status]').textContent = '上載中… ' + over + ' / ' + todo.length;
+          box.querySelector('progress').value = over;
+        }
+        count();
+        function next() {
+          var row = todo[at++];
+          if (!row || stopped) return Promise.resolve();
+          row.error = '';
+          return window.ShelfScan.photo(row.file).then(function (photo) {
+            var pixels = pixelsOf(photo.canvas);
+            return coverJpegs(pixels, wholeOf(pixels));
+          }).catch(function (err) {
+            throw Object.assign(new Error(/too small/.test(err.message) ? '圖片太小。' : '打不開這張圖片，請用 JPEG 或 PNG 檔案。'), { status: 400 });
+          }).then(function (jpegs) {
+            return call('PUT', '/api/books/' + row.isbn + '/cover', Object.assign({ page: true }, jpegs));
+          }).then(function () { row.state = 'saved'; }, function (err) {
+            row.error = bookError(err.message);
+            if ([400, 403, 404, 409, 413].indexOf(err.status) !== -1 && !/suspended|terms/.test(err.message)) row.state = 'wrong';
+            else {
+              stopped = true;
+              if (err.status !== 429) row.error = err.message === 'terms declined' ? '同意使用條款後才可以繼續。' : '上載中斷，請檢查網絡再試。';
+            }
+          }).then(function () { over++; count(); return next(); });
+        }
+        Promise.all([next(), next(), next()]).then(function () {
+          // The one that stopped it goes first, for its reason to be shown.
+          rows.sort(function (a, b) { return (b.error ? 1 : 0) - (a.error ? 1 : 0); });
+          draw();
+        });
+      }
+      draw();
+    }
+  }
+
   /* For the admin of the page of its publisher or author, and the shop's. */
   function offerToCorrect(id, root, head) {
     var url = '/api/books/' + encodeURIComponent(id);
@@ -2225,14 +2550,7 @@
           });
           submit.disabled = true;
           call('PATCH', url, change).then(function (now) {
-            // Both are kept by the browser for some minutes.
-            var href = BookUrl.at(now.path);
-            return Promise.all([api + '/api/record?key=' + encodeURIComponent(now.path), href].map(function (u) {
-              return fetch(u, { cache: 'reload' }).catch(function () {});
-            })).then(function () {
-              if (location.pathname.replace(/\/$/, '') === href) location.reload();
-              else location.replace(href);
-            });
+            return showBook(now.path);
           }).catch(function (err) { submit.disabled = false; handle(err, form); });
         });
         form.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -2494,6 +2812,8 @@
     decorateDetail: decorateDetail,
     pageAdmin: pageAdmin,
     openListing: openListing,
+    /** Opens the camera, and hands `done` the address of the cover once saved. */
+    photographCover: function (id, done) { addCover(id, true, function (saved) { done(saved.cover); }); },
     COMMUNITY_DATASET: {
       id: 'community',
       title: '書友新增',

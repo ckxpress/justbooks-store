@@ -5,7 +5,7 @@
  * point, bank details, shelf, wants, listings, the messages they wrote, the
  * name, photo and text they set on an author's page, and what `revisions` held of any of these. What stays: orders and payments, which
  * both sides and the accounts need, under a uid that no longer leads to
- * anyone; the books they added or corrected in the catalogue, without their name; and their
+ * anyone; the books and covers they added or corrected in the catalogue, without their name; and their
  * usernames, held so that nobody can pose as them.
  *
  * site/privacy.html and site/delete-account.html promise exactly this, so
@@ -108,6 +108,7 @@ export async function deleteAccount(ctx, expireUnpaid) {
     run('DELETE FROM invites WHERE inviter_uid = ? AND used_by IS NULL', uid),
     run("UPDATE usernames SET uid = 'deleted:' || username WHERE uid = ?", uid),
     run("UPDATE corrections SET uid = 'deleted' WHERE uid = ?", uid),
+    run("UPDATE covers SET uid = 'deleted' WHERE uid = ?", uid),
     run("UPDATE community_docs SET uid = 'deleted', doc = json_remove(doc, '$.contributor') WHERE uid = ?", uid),
 
     run("DELETE FROM revisions WHERE uid = ? AND action LIKE 'want.%'", uid),

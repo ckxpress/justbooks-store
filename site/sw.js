@@ -55,6 +55,7 @@ var SHELL = [
   'auth-config.js',
   'sf-points.js',
   'book-list.js',
+  'cover-crop.js',
   'market.js',
   'app.js',
   'install.js',

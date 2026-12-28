@@ -366,7 +366,7 @@ async function readCorrections(manifest) {
   if (!manifest.api) return new Map();
   try {
     const corrections = await Corrections.fetchAll(manifest.api);
-    console.log('  ' + corrections.size + ' records corrected on the site');
+    console.log('  ' + corrections.size + ' records corrected or given a cover on the site');
     return corrections;
   } catch (err) {
     console.warn('  ! corrections made on the site left out: ' + err.message);
@@ -388,6 +388,7 @@ function insertBook(rowid, rec, ds, corrected) {
     isbn: rec.isbn,
     language: rec.language,
     series: rec.series ? rec.series.title : '',
+    cover: rec.cover ? rec.cover.url : '',
   }, corrected);
   const price = rec.price && typeof rec.price.amount === 'number' ? rec.price.amount : null;
   const forsale = rec.price && typeof rec.price.forSale === 'boolean' ? (rec.price.forSale ? 1 : 0) : null;
@@ -413,7 +414,7 @@ function insertBook(rowid, rec, ds, corrected) {
     price === null ? 'NULL' : price,
     str(rec.price ? rec.price.currency : ''),
     forsale === null ? 'NULL' : forsale,
-    str(rec.cover ? rec.cover.url : ''),
+    str(row.cover),
   ];
 
   const tokens = indexTokens(
@@ -421,7 +422,7 @@ function insertBook(rowid, rec, ds, corrected) {
       .filter(Boolean)
       .join(' ')
   ).join(' ');
-  const doc = dropCorrected(thinDoc(rec), corrected && Object.keys(corrected));
+  const doc = dropCorrected(thinDoc(rec), corrected && Object.keys(corrected).filter((c) => c !== 'cover'));
 
   return (
     'INSERT INTO books VALUES (' + values.join(',') + ');\n' +

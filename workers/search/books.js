@@ -9,6 +9,7 @@ import BookUrl from '../../site/book-url.js';
 import Corrections from '../../tools/lib/corrections.js';
 import { findBook, recordsNaming } from './book.js';
 import { orNone } from './chosen.js';
+import { coversOfBooks } from './covers.js';
 import { pageFor, runsPageOf } from './page-admin.js';
 import {
   BOOK_COLUMNS, bookRow, buildCommunityRecord, COMMUNITY, COMMUNITY_ROWID_BASE, correctedFields, correctedRecord, InputError, searchText,
@@ -206,7 +207,8 @@ export async function hideBooks(env, ids) {
     const rows = await all(env, 'SELECT rowid, id, publisher, year, language FROM books WHERE id IN (' + holes(some) + ')', ...some);
     statements.push(
       env.DB.prepare("UPDATE community_docs SET status = 'hidden', updated_at = ? WHERE id IN (" + holes(some) + ')').bind(at, ...some),
-      env.DB.prepare("UPDATE copies SET status = 'hidden', updated_at = ? WHERE book_id IN (" + holes(some) + ')').bind(at, ...some)
+      env.DB.prepare("UPDATE copies SET status = 'hidden', updated_at = ? WHERE book_id IN (" + holes(some) + ')').bind(at, ...some),
+      ...coversOfBooks(env, some)
     );
     if (!rows.length) continue;
     const rowids = rows.map((r) => r.rowid);
@@ -343,11 +345,11 @@ export async function undoCorrection(ctx, write, id) {
 
 const CORRECTIONS_PAGE = 5000;
 
-/** Every correction, for the database builder. */
+/** Every correction and every cover added on the site, for the database builder. */
 export async function listCorrections(env, after) {
-  const rows = await all(env, 'SELECT id, fields FROM corrections WHERE id > ? ORDER BY id LIMIT ' + CORRECTIONS_PAGE, after).catch(orNone);
+  const rows = await all(env, Corrections.ALL + ' ORDER BY id LIMIT ' + CORRECTIONS_PAGE, after, after).catch(orNone);
   return {
-    corrections: rows.map((r) => [r.id, JSON.parse(r.fields)]),
+    corrections: rows.map((r) => [r.id, Corrections.fieldsOf(r)]),
     next: rows.length === CORRECTIONS_PAGE ? rows[rows.length - 1].id : null,
   };
 }

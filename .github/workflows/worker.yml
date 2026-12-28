@@ -75,6 +75,8 @@ on:
       - 'site/book-url.js'
       - 'site/book-list.js'
       - 'tools/book-list.test.js'
+      - 'site/cover-crop.js'
+      - 'tools/cover-crop.test.js'
       - 'site/user-url.js'
       - 'site/tokenize.js'
       - 'site/derive.js'
@@ -120,6 +122,7 @@ jobs:
           npm run test:editions
           npm run test:sf
           npm run test:list
+          npm run test:cover
           npm run test:english
 
       - name: Apply marketplace tables and deploy

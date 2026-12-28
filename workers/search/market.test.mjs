@@ -1719,6 +1719,110 @@ env.OPEN_SIGNUP = '';
   env.OPEN_SIGNUP = '';
 }
 
+/* ------------------------------------------------ covers people add */
+{
+  env.OPEN_SIGNUP = '1';
+  let n = 9900;
+  const put = (id, title, publisher, isbn, cover = '') => db.prepare(
+    "INSERT INTO books (rowid, id, dataset, title, title_display, zh_first, authors, publisher, year, isbn, language, cover) VALUES (?, ?, ?, ?, ?, 0, '', ?, 2020, ?, 'zh', ?)"
+  ).run(++n, id, id.split(':')[0], title, title, publisher, isbn, cover);
+  const google = 'https://books.google.com/books/content?id=x';
+  put('hkpl-2025:c1', '沒有封面的書', '南灣書社', '9789882000018');
+  put('ncl-2025:c1', '沒有封面的書', '南灣書社', '9789882000018');
+  put('hkpl-2025:c2', '有封面的書', '南灣書社', '9789882000025', google);
+  put('hkpl-2025:c3', '別家的書', '北灣書社', '9789882000032');
+  put('hkpl-2025:c4', '沒有號碼的書', '南灣書社', '');
+  const M = await token('cover-m', 'cm@example.com');
+  const N = await token('cover-n', 'cn@example.com');
+  const P = await token('cover-p', 'cp@example.com');
+
+  /* The smallest thing with a JPEG's parts: no picture in it. */
+  const part = (kind, body) => Buffer.concat([Buffer.from([0xff, kind, (body.length + 2) >> 8, (body.length + 2) & 255]), Buffer.from(body)]);
+  const jpeg = (w, h, more = [], after = '') => Buffer.concat([
+    Buffer.from([0xff, 0xd8]), part(0xe0, 'JFIF\0\x01\x01\0\0\x01\0\x01\0\0'), ...more,
+    part(0xc0, [8, h >> 8, h & 255, w >> 8, w & 255, 1, 1, 0x11, 0]), part(0xda, [1, 1, 0, 0, 63, 0]), Buffer.from([1, 2, 0xff, 0, 3, 0xff, 0xd9]), Buffer.from(after),
+  ]).toString('base64');
+  const picture = { image: jpeg(700, 1000), small: jpeg(320, 457) };
+  const at = (key) => '/api/books/' + encodeURIComponent(key) + '/cover';
+  const add = (tok, key, body = picture) => call('PUT', at(key), tok, body);
+  const cover = (id) => db.prepare('SELECT cover FROM books WHERE id = ?').get(id).cover;
+  const get = (url) => worker.fetch(new Request(url), env, {});
+  const kept = () => db.prepare("SELECT COUNT(*) AS n FROM covers WHERE small <> ''").get().n;
+
+  check('a cover needs a sign-in and a book', (await add(null, '9789882000018')).status === 401 && (await add(M, 'nothing')).status === 404);
+  for (const [why, body] of [
+    ['no picture', {}], ['not a JPEG', { ...picture, image: btoa('<svg onload=alert(1)>') }], ['cut short', { ...picture, image: picture.image.slice(0, 40) }],
+    ['tiny', { ...picture, small: jpeg(20, 30) }],
+  ]) check('refused: ' + why, (await add(M, '9789882000018', body)).status === 400);
+  check('refused: huge', (await add(M, '9789882000018', { ...picture, image: jpeg(9000, 9000) })).status === 413 && cover('hkpl-2025:c1') === '');
+  const located = { image: jpeg(700, 1000, [part(0xe1, 'Exif\0\0GPS 22.28N'), part(0xfe, 'my home')], 'MotionPhoto'), small: picture.small };
+  let r = await add(M, '9789882000018', located);
+  const first = r.json;
+  check('a member gives a book without one a cover', r.status === 200 && cover('hkpl-2025:c1') === first.cover && cover('ncl-2025:c1') === first.cover, r);
+  let res = await get(first.cover.replace('.jpg', '-L.jpg'));
+  let bytes = Buffer.from(await res.arrayBuffer());
+  check('without what the camera wrote in it', res.headers.get('content-type') === 'image/jpeg' && bytes.toString('base64') === jpeg(700, 1000), bytes.toString('latin1'));
+  check('and a small one for lists', Buffer.from(await (await get(first.cover)).arrayBuffer()).toString('base64') === picture.small);
+  check('search and the page have it', (await call('GET', '/api/record?key=9789882000018')).json.row.cover === first.cover);
+  check('another member cannot replace it', (await add(N, '9789882000018')).status === 409 && (await call('GET', at('9789882000018'), N)).json.can_set === false);
+  check('nor a real cover', (await add(M, '9789882000025')).status === 409);
+  r = await call('GET', at('9789882000018'), M);
+  check('who took it can retake or remove it', r.json.can_set && r.json.can_remove, r);
+  const second = (await add(M, 'hkpl-2025:c1')).json;
+  res = await get(first.cover);
+  check('the old address leads to the new one', cover('ncl-2025:c1') === second.cover && res.status === 302 && res.headers.get('location') === second.cover && kept() === 1, res.status);
+
+  const told = async () => new Map((await call('GET', '/api/corrections?after=')).json.corrections);
+  check('the builder is told', (await told()).get('ncl-2025:c1').cover === second.cover);
+  check('and lays it over the source', Corrections.apply({ title: '甲', cover: '' }, (await told()).get('ncl-2025:c1')).cover === second.cover);
+
+  await call('POST', '/api/publisher/claim', P, { publisher: '南灣書社', note: '編輯' });
+  check('asking to run a page gives nothing', (await add(P, '9789882000025')).status === 409);
+  for (const c of (await call('GET', '/api/admin/claims', K)).json.claims.filter((c) => c.status === 'open')) await call('POST', '/api/admin/claims/' + c.id, K, { status: 'approved' });
+  db.prepare("INSERT INTO revisions (uid, action, target, at) SELECT 'cover-p', 'copy.add', 'x', ? FROM (WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < 400) SELECT n FROM i)").run(new Date().toISOString());
+  const pub = (await add(P, '9789882000018')).json;
+  const real = await add(P, '9789882000025');
+  check('its publisher replaces both, past the limit of other writes', cover('hkpl-2025:c1') === pub.cover && real.status === 200 && cover('hkpl-2025:c2') === real.json.cover && kept() === 2, real);
+  check('then the member cannot', (await add(M, '9789882000018')).status === 409 && (await call('DELETE', '/api/covers/' + pub.id, M)).status === 403);
+  check('in a batch, only their own books', (await add(P, '9789882000032', { ...picture, page: true })).status === 403 && cover('hkpl-2025:c3') === '');
+  check('nor may the publisher on another\'s page, once it has one', (await add(M, '9789882000032')).status === 200 && (await add(P, '9789882000032')).status === 409);
+  check('a correction and a cover go together', (await call('PATCH', '/api/books/hkpl-2025%3Ac1', K, { subtitle: '一' })).status === 200 &&
+    (await told()).get('hkpl-2025:c1').subtitle === '一' && (await told()).get('hkpl-2025:c1').cover === pub.cover);
+
+  r = await call('POST', '/api/reports', N, { kind: 'cover', id: pub.id, reason: 'illegal' });
+  const reports = (await call('GET', '/api/admin/reports', K)).json.reports;
+  check('it can be reported', r.status === 200 && reports.some((x) => x.kind === 'cover' && x.title === '沒有封面的書' && x.cover_book === 'hkpl-2025:c1'), reports);
+  const recent = (await call('GET', '/api/admin/recent', K)).json.recent.filter((x) => /^cover/.test(x.action));
+  check('the shop sees members\' covers, and a publisher\'s as one', recent.filter((x) => x.action === 'cover.page').length === 1 && recent[0].action === 'cover.add' &&
+    recent.find((x) => x.action === 'cover.page').n === 2, recent);
+
+  r = await call('DELETE', '/api/covers/' + real.json.id, K);
+  res = await get(real.json.cover);
+  check('removing one puts the source\'s back', r.status === 200 && cover('hkpl-2025:c2') === google && res.status === 302 && res.headers.get('location') === google && !(await told()).has('hkpl-2025:c2'), r);
+  check('once', (await call('DELETE', '/api/covers/' + real.json.id, K)).status === 404);
+  const later = (await call('GET', '/api/admin/recent', K)).json.recent.filter((x) => /^cover/.test(x.action));
+  check('and the list says it is gone', recent.find((x) => x.action === 'cover.page').there === 1 && later.find((x) => x.action === 'cover.page').there === 0, later);
+  await call('DELETE', '/api/covers/' + pub.id, K);
+  check('or none', cover('hkpl-2025:c1') === '' && (await get(pub.cover)).status === 404 && (await get('https://api.test/api/covers/..%2f')).status === 404);
+
+  check('a book without an ISBN', (await add(N, 'hkpl-2025:c4')).status === 200);
+  await call('POST', '/api/admin/hide', K, { kind: 'user', id: 'cover-n' });
+  check('suspending someone takes theirs down', cover('hkpl-2025:c4') === '' && cover('hkpl-2025:c3') !== '');
+  await call('POST', '/api/books', M, { title: '有封面的新書' });
+  const theirs = db.prepare("SELECT id FROM books WHERE title = '有封面的新書'").get().id;
+  const last = (await add(M, theirs)).json;
+  await call('POST', '/api/admin/hide', K, { kind: 'book', id: theirs });
+  check('so does hiding the book', (await get(last.cover)).status === 404);
+
+  const signIns = env.__authOpts.fetch;
+  env.__authOpts.fetch = async (url, init) => (/accounts:delete/.test(url) ? new Response('{}') : signIns(url, init));
+  r = await call('DELETE', '/api/me', M);
+  env.__authOpts.fetch = signIns;
+  check('a cover outlives the account, without its name', r.status === 200 && cover('hkpl-2025:c3') !== '' && (await get(cover('hkpl-2025:c3'))).status === 200 &&
+    !db.prepare("SELECT 1 FROM covers WHERE uid = 'cover-m'").get(), r);
+  env.OPEN_SIGNUP = '';
+}
+
 const revs = db.prepare('SELECT COUNT(*) AS n FROM revisions').get().n;
 check('every write left a revision', revs >= 12, revs);
 

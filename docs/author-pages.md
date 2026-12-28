@@ -52,7 +52,8 @@ each are the publishers'. Two things differ:
   chosen names, and the text in `revisions`. `author_pages.uid` says whose it is.
 
 They can also add books and correct those on the page
-([adding-books.md](adding-books.md)). That reaches the books of everyone with
+([adding-books.md](adding-books.md)), and add their covers
+([covers.md](covers.md)). That reaches the books of everyone with
 the name, another reason to look at them before approving.
 
 The tables are `author_claims`, `author_pages` and `author_addresses` in

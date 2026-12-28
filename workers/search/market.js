@@ -22,6 +22,7 @@ import SF_POINTS from '../../site/data/sf-points.json' with { type: 'json' };
 import SF from '../../site/sf-points.js';
 import UserUrl from '../../site/user-url.js';
 import { recognize, PHOTO_CHARS } from './recognize.js';
+import { coverRights, coversOf, dropCover, putCover, COVER_BODY, PAGE_COVER } from './covers.js';
 import { lookup } from './lookup.js';
 import { deleteAccount } from './delete-account.js';
 import { addDevice, dropDevice, tell } from './push.js';
@@ -96,7 +97,7 @@ export async function handleMarket(request, env, respond, later) {
     // Asked before the sign-in email is sent, so there is no token yet.
     if (method === 'POST' && path === '/api/signin-check') return respond(await signinCheck(ctx, await body(request)), 200, noStore);
 
-    const owned = ['me', 'books', 'copies', 'wants', 'requests', 'recognize', 'lookup', 'reports', 'publisher', 'author', 'admin'];
+    const owned = ['me', 'books', 'copies', 'wants', 'requests', 'recognize', 'lookup', 'reports', 'publisher', 'author', 'covers', 'admin'];
     if (!owned.includes(seg[0])) return null;
 
     ctx.user = await authenticate(ctx);
@@ -121,6 +122,9 @@ export async function handleMarket(request, env, respond, later) {
     else if (path === '/api/books' && method === 'POST') out = await addBook(ctx, write, newId, await body(request));
     else if (seg[0] === 'books' && seg[1] && !seg[2] && method === 'GET') out = await bookToCorrect(ctx, decodeURIComponent(seg[1]));
     else if (seg[0] === 'books' && seg[1] && !seg[2] && method === 'PATCH') out = await correctBook(ctx, write, decodeURIComponent(seg[1]), await body(request));
+    else if (seg[0] === 'books' && seg[1] && seg[2] === 'cover' && !seg[3] && method === 'GET') out = await coverRights(ctx, decodeURIComponent(seg[1]));
+    else if (seg[0] === 'books' && seg[1] && seg[2] === 'cover' && !seg[3] && method === 'PUT') out = await putCover(ctx, write, newId, decodeURIComponent(seg[1]), await body(request, COVER_BODY));
+    else if (seg[0] === 'covers' && seg[1] && !seg[2] && method === 'DELETE') out = await dropCover(ctx, write, seg[1]);
     else if (path === '/api/publisher/books' && method === 'POST') out = await addList(ctx, write, newId, await body(request, LIST_BODY));
     else if (path === '/api/copies' && method === 'POST') out = await addCopy(ctx, await body(request));
     else if (seg[0] === 'copies' && seg[1] && method === 'PATCH') out = await patchCopy(ctx, seg[1], await body(request));
@@ -649,8 +653,8 @@ async function write(ctx, action, target, before, after, statements) {
   await mustAcceptTerms(env, user.uid);
   if (!isAdmin(user)) {
     const since = new Date(Date.now() - 86400000).toISOString();
-    const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM revisions WHERE uid = ? AND at > ?')
-      .bind(user.uid, since).first('n');
+    const n = action === PAGE_COVER ? 0 : await env.DB.prepare('SELECT COUNT(*) AS n FROM revisions WHERE uid = ? AND at > ? AND action <> ?')
+      .bind(user.uid, since, PAGE_COVER).first('n');
     if (n >= DAILY_WRITES) throw new HttpError(429, 'daily limit reached; try again tomorrow');
   }
   const rev = env.DB.prepare('INSERT INTO revisions (uid, action, target, before, after, at) VALUES (?, ?, ?, ?, ?, ?)')
@@ -1563,6 +1567,7 @@ async function adminHide(ctx, input) {
     await write(ctx, 'admin.suspend', 'user:' + id, null, null, [
       env.DB.prepare("UPDATE users SET status = 'suspended', updated_at = ? WHERE uid = ?").bind(at, id),
       env.DB.prepare("UPDATE copies SET status = 'hidden', updated_at = ? WHERE uid = ? AND status IN ('available', 'reserved')").bind(at, id),
+      ...coversOf(env, id),
     ]);
   } else {
     throw new HttpError(400, 'kind is copy, book, list or user');
@@ -1575,8 +1580,13 @@ async function adminRecent(ctx) {
   if (!isAdmin(ctx.user)) throw new HttpError(403, 'admins only');
   const res = await ctx.env.DB.prepare(
     "SELECT r.seq, r.uid, u.name, u.username, r.action, r.target, r.after, r.at," +
-    " CASE r.action WHEN 'book.correct' THEN r.before END AS before FROM revisions r LEFT JOIN people u ON u.uid = r.uid" +
-    " WHERE r.action IN ('book.add', 'book.list', 'book.correct', 'copy.add', 'user.update', 'user.username', 'user.avatar', 'publisher.update', 'author.update') ORDER BY r.seq DESC LIMIT 200"
+    " CASE r.action WHEN 'book.correct' THEN r.before END AS before," +
+    // A publisher's covers come by the hundred: the latest speaks for its day.
+    " CASE r.action WHEN 'cover.page' THEN (SELECT COUNT(*) FROM revisions x WHERE x.uid = r.uid AND x.action = r.action AND substr(x.at, 1, 10) = substr(r.at, 1, 10)) END AS n," +
+    " CASE WHEN r.action IN ('cover.add', 'cover.page') THEN EXISTS (SELECT 1 FROM covers c WHERE c.id = json_extract(r.after, '$.cover') AND c.small <> '') END AS there" +
+    ' FROM revisions r LEFT JOIN people u ON u.uid = r.uid' +
+    " WHERE r.action IN ('book.add', 'book.list', 'book.correct', 'copy.add', 'user.update', 'user.username', 'user.avatar', 'publisher.update', 'author.update', 'cover.add')" +
+    " OR r.seq IN (SELECT MAX(seq) FROM revisions WHERE action = 'cover.page' GROUP BY uid, substr(at, 1, 10)) ORDER BY r.seq DESC LIMIT 200"
   ).all();
   return { recent: res.results || [] };
 }

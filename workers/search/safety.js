@@ -11,7 +11,7 @@
 export const TERMS = '2026-12-27';
 
 export const REASONS = ['abuse', 'scam', 'illegal', 'impersonation', 'other'];
-const KINDS = ['user', 'copy', 'book', 'request'];
+const KINDS = ['user', 'copy', 'book', 'cover', 'request'];
 
 /** Reports one member may have waiting. */
 export const OPEN_REPORTS = 30;
@@ -79,6 +79,7 @@ async function ownerOf(ctx, kind, id) {
   if (kind === 'user') return env.DB.prepare('SELECT uid FROM users WHERE uid = ?').bind(id).first('uid');
   if (kind === 'copy') return env.DB.prepare('SELECT uid FROM copies WHERE id = ?').bind(id).first('uid');
   if (kind === 'book') return env.DB.prepare('SELECT uid FROM community_docs WHERE id = ?').bind(id).first('uid');
+  if (kind === 'cover') return env.DB.prepare("SELECT uid FROM covers WHERE id = ? AND small <> ''").bind(id).first('uid');
   const r = await env.DB.prepare('SELECT buyer_uid, seller_uid FROM requests WHERE id = ?').bind(id).first();
   if (!r || (r.buyer_uid !== user.uid && r.seller_uid !== user.uid)) return null;
   return r.buyer_uid === user.uid ? r.seller_uid : r.buyer_uid;
@@ -119,12 +120,13 @@ export async function listReports(ctx) {
   const res = await ctx.env.DB.prepare(
     'SELECT r.*, w.name AS by_name, w.username AS by_username, a.name AS about_name, a.username AS about_username,' +
     ' a.status AS about_status, a.bio AS about_bio, c.note AS copy_note, c.book_id, c.status AS copy_status,' +
-    ' b.title_display AS title,' +
+    ' b.title_display AS title, v.book AS cover_book,' +
     " (SELECT COUNT(DISTINCT x.uid) FROM reports x WHERE x.about_uid = r.about_uid) AS reporters" +
     ' FROM reports r LEFT JOIN people w ON w.uid = r.uid LEFT JOIN people a ON a.uid = r.about_uid' +
     " LEFT JOIN copies c ON r.kind = 'copy' AND c.id = r.target" +
     " LEFT JOIN requests q ON r.kind = 'request' AND q.id = r.target" +
-    " LEFT JOIN books b ON b.id = CASE r.kind WHEN 'book' THEN r.target WHEN 'copy' THEN c.book_id ELSE q.book_id END" +
+    " LEFT JOIN covers v ON r.kind = 'cover' AND v.id = r.target" +
+    " LEFT JOIN books b ON b.id = CASE r.kind WHEN 'book' THEN r.target WHEN 'copy' THEN c.book_id WHEN 'cover' THEN v.book ELSE q.book_id END" +
     " WHERE r.status = 'open' ORDER BY r.created_at LIMIT 100"
   ).all();
   return { reports: res.results || [] };

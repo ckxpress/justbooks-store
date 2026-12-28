@@ -1,0 +1,213 @@
+/**
+ * Covers people add: the admins of publishers' and authors' pages for the
+ * books on them, and any member, with a photo, for a book that has none.
+ * docs/covers.md says who may replace or remove what.
+ *
+ * A cover is two JPEGs in D1, one for lists and one for the book's page.
+ * `books.cover` holds the address of the small one, so everything that shows
+ * covers shows these too. `cover_records` says which records were given it and
+ * what they had before.
+ *
+ * `write` and `newId` are market.js's, passed in as to the other modules.
+ */
+import BookUrl from '../../site/book-url.js';
+import { findBook } from './book.js';
+import { runsPageOf } from './page-admin.js';
+
+/** Covers the admin of a page may add in a rolling day. They do not count
+ * towards DAILY_WRITES, which a publisher's first upload would use up. */
+export const PAGE_COVERS_DAILY = 2000;
+/** The action of those, for write() to leave out of its count. */
+export const PAGE_COVER = 'cover.page';
+
+/* The site sends 1,000 px on the long side, about 150 KB, and 320 px across. */
+const LARGE_BYTES = 600 * 1024;
+const SMALL_BYTES = 120 * 1024;
+export const COVER_BODY = Math.ceil((LARGE_BYTES + SMALL_BYTES) / 3) * 4 + 1024;
+const SIDE_MIN = 100;
+const SIDE_MAX = 2000;
+
+const DIR = '/api/covers/';
+const OURS = /\/api\/covers\/([0-9a-z]+)\.jpg$/;
+
+class CoverError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const now = () => new Date().toISOString();
+const holes = (list) => list.map(() => '?').join(',');
+const all = (env, sql, ...params) => env.DB.prepare(sql).bind(...params).all().then((r) => r.results || []);
+const idIn = (url) => (OURS.exec(url || '') || [])[1] || '';
+
+/* ------------------------------------------------------------------ the picture */
+
+/**
+ * The JPEG in `base64` without what a camera writes beside the picture, such
+ * as where it was taken. The site's own pictures have none of that, but the
+ * picture becomes public, so it does not rest on the site alone.
+ */
+export function cleanJpeg(base64, most) {
+  let raw;
+  try { raw = atob(String(base64 || '')); } catch (err) { raw = ''; }
+  if (raw.length > most) throw new CoverError(413, 'the picture is too large');
+  const b = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  const wrong = new CoverError(400, 'the picture should be a JPEG');
+  if (b[0] !== 0xff || b[1] !== 0xd8) throw wrong;
+  const kept = [raw.slice(0, 2)];
+  let size = null;
+  for (let at = 2; ;) {
+    if (b[at] !== 0xff || at + 4 > b.length) throw wrong;
+    const kind = b[at + 1];
+    const end = at + 2 + ((b[at + 2] << 8) | b[at + 3]);
+    if (end < at + 4 || end > b.length) throw wrong;
+    // SOF0 to SOF15, but for the three that are other tables.
+    if (kind >= 0xc0 && kind <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(kind)) {
+      size = { height: (b[at + 5] << 8) | b[at + 6], width: (b[at + 7] << 8) | b[at + 8] };
+    }
+    if (kind === 0xda) {
+      // The picture itself, up to its end: some phones put more after that.
+      const last = raw.indexOf('\xff\xd9', end);
+      if (last === -1 || !size) throw wrong;
+      kept.push(raw.slice(at, last + 2));
+      return { jpeg: btoa(kept.join('')), ...size };
+    }
+    // APP1 to APP15 and comments; APP0 only says that it is a JPEG.
+    if (!(kind >= 0xe1 && kind <= 0xef) && kind !== 0xfe) kept.push(raw.slice(at, end));
+    at = end;
+  }
+}
+
+function pictureOf(input) {
+  const large = cleanJpeg(input.image, LARGE_BYTES);
+  const small = cleanJpeg(input.small, SMALL_BYTES);
+  for (const { width, height } of [large, small]) {
+    if (Math.min(width, height) < SIDE_MIN) throw new CoverError(400, 'the picture is too small');
+    if (Math.max(width, height) > SIDE_MAX) throw new CoverError(413, 'the picture is too large');
+  }
+  return { large: large.jpeg, small: small.jpeg };
+}
+
+/** GET /api/covers/<id>.jpg, or <id>-L.jpg for the large one. */
+export async function coverImage(env, name) {
+  const [, id, large] = /^([0-9a-z]+)(-L)?\.jpg$/.exec(name) || [];
+  const cover = id && await env.DB.prepare(`SELECT book, ${large ? 'large' : 'small'} AS jpeg FROM covers WHERE id = ?`).bind(id).first();
+  if (cover && cover.jpeg) {
+    return new Response(Uint8Array.from(atob(cover.jpeg), (c) => c.charCodeAt(0)), {
+      headers: {
+        'content-type': 'image/jpeg',
+        'x-content-type-options': 'nosniff',
+        // Not for good: one that is taken down should go from browsers too.
+        'cache-control': 'public, max-age=86400',
+      },
+    });
+  }
+  // Replaced or removed. Lists made by the build name it until the next one,
+  // so they are sent to what the book has now.
+  const has = cover && await env.DB.prepare('SELECT cover FROM books WHERE id = ?').bind(cover.book).first('cover');
+  return /^https:\/\//.test(has || '') && idIn(has) !== id
+    ? new Response(null, { status: 302, headers: { location: has, 'cache-control': 'no-store' } })
+    : new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
+}
+
+/* ------------------------------------------------------------------ who may */
+
+async function look(ctx, key) {
+  const { env, user } = ctx;
+  const found = await findBook(env, key);
+  if (!found) throw new CoverError(404, 'no such book');
+  const id = idIn(found.row.cover);
+  const [cover, runs] = await Promise.all([
+    id ? env.DB.prepare('SELECT id, uid, kind FROM covers WHERE id = ?').bind(id).first() : null,
+    runsPageOf(ctx, found.row),
+  ]);
+  const own = !!cover && cover.uid === user.uid;
+  return { found, runs, can_set: runs || own || !found.row.cover, can_remove: !!cover && (own || user.role === 'admin') };
+}
+
+/** GET /api/books/<key>/cover: what this member may do about it. */
+export async function coverRights(ctx, key) {
+  const { runs, can_set, can_remove } = await look(ctx, key);
+  return { runs, can_set, can_remove };
+}
+
+/* ------------------------------------------------------------------ adding */
+
+/**
+ * PUT /api/books/<key>/cover, { image, small }: both JPEGs in base64. An ISBN
+ * as the key gives it to that format of the book first of all; the book's other
+ * formats get it too where they have none, or only a member's photo. With
+ * `page`, only for a book on a page the member runs.
+ */
+export async function putCover(ctx, write, newId, key, input) {
+  const { env, user, url } = ctx;
+  const { found, runs, can_set } = await look(ctx, key);
+  if (input.page && !runs) throw new CoverError(403, 'this book is not on a page you run');
+  if (!can_set) throw new CoverError(409, 'this book has a cover');
+  const { large, small } = pictureOf(input);
+  if (runs && user.role !== 'admin') {
+    const since = new Date(Date.now() - 86400000).toISOString();
+    const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM revisions WHERE uid = ? AND at > ? AND action = ?').bind(user.uid, since, PAGE_COVER).first('n');
+    if (n >= PAGE_COVERS_DAILY) throw new CoverError(429, 'daily limit reached; try again tomorrow');
+  }
+
+  const { isbn, id } = BookUrl.parse(key);
+  const named = found.same.find((r) => (isbn ? r.isbn === isbn : r.id === id)) || found.same[0];
+  const theirs = [...new Set(found.same.map((r) => idIn(r.cover)).filter(Boolean))].slice(0, 90);
+  const photos = theirs.length
+    ? (await all(env, "SELECT id FROM covers WHERE kind = 'member' AND id IN (" + holes(theirs) + ')', ...theirs)).map((c) => c.id) : [];
+  const ids = found.same.filter((r) => r.id === named.id || (named.isbn && r.isbn === named.isbn) || !r.cover || photos.includes(idIn(r.cover)))
+    .map((r) => r.id).slice(0, 90);
+
+  const cover = newId();
+  const address = url.origin + DIR + cover + '.jpg';
+  await write(ctx, runs ? PAGE_COVER : 'cover.add', 'book:' + found.row.id, null, { cover, of: BookUrl.titleOf(found.row) }, [
+    env.DB.prepare('INSERT INTO covers (id, book, uid, kind, large, small, at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(cover, named.id, user.uid, runs ? 'page' : 'member', large, small, now()),
+    // `base` stays what the source had, however often the cover changes.
+    env.DB.prepare('INSERT INTO cover_records (id, cover, base) SELECT id, ?, cover FROM books WHERE id IN (' + holes(ids) + ')' +
+      ' ON CONFLICT(id) DO UPDATE SET cover = excluded.cover').bind(cover, ...ids),
+    env.DB.prepare('UPDATE books SET cover = ? WHERE id IN (' + holes(ids) + ')').bind(address, ...ids),
+    // The pictures of those no record has any more. Their rows stay, to lead
+    // lists made before to what the book has now.
+    ...(theirs.length ? [env.DB.prepare("UPDATE covers SET large = '', small = '' WHERE id IN (" + holes(theirs) + ')' +
+      ' AND id NOT IN (SELECT cover FROM cover_records)').bind(...theirs)] : []),
+  ]);
+  return { id: cover, cover: address, path: found.path };
+}
+
+/* ------------------------------------------------------------------ removing */
+
+/** The statements that take down the covers `which` picks from `covers`, and
+ * put back what the source had. */
+function takeDown(env, which, value) {
+  const records = `SELECT id FROM cover_records WHERE cover IN (SELECT id FROM covers WHERE ${which})`;
+  return [
+    env.DB.prepare(`UPDATE books SET cover = (SELECT base FROM cover_records c WHERE c.id = books.id) WHERE id IN (${records})`).bind(value),
+    env.DB.prepare(`DELETE FROM cover_records WHERE id IN (${records})`).bind(value),
+    env.DB.prepare(`UPDATE covers SET large = '', small = '' WHERE ${which}`).bind(value),
+  ];
+}
+
+/** All of a suspended member's, for the shop's admins. */
+export const coversOf = (env, uid) => takeDown(env, 'uid = ?', uid);
+
+/** Those of books that are being hidden. */
+export function coversOfBooks(env, ids) {
+  return [
+    env.DB.prepare("UPDATE covers SET large = '', small = '' WHERE id IN (SELECT cover FROM cover_records WHERE id IN (" + holes(ids) + '))').bind(...ids),
+    env.DB.prepare('DELETE FROM cover_records WHERE id IN (' + holes(ids) + ')').bind(...ids),
+  ];
+}
+
+/** DELETE /api/covers/<id>, by who added it or one of the shop's admins. */
+export async function dropCover(ctx, write, id) {
+  const { env, user } = ctx;
+  const cover = await env.DB.prepare("SELECT book, uid FROM covers WHERE id = ? AND small <> ''").bind(id).first();
+  if (!cover) throw new CoverError(404, 'no such cover');
+  if (cover.uid !== user.uid && user.role !== 'admin') throw new CoverError(403, 'not your cover');
+  await write(ctx, 'cover.remove', 'book:' + cover.book, { cover: id }, null, takeDown(env, 'id = ?', id));
+  return { ok: true };
+}

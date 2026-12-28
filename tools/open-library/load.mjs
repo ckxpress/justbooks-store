@@ -155,7 +155,8 @@ async function planLoad() {
       covers.delete(book.openlibrary);
       const cover = coverUrl(book.cover);
       if (cover) pictured++;
-      if (cover && cover !== held.cover) {
+      // One added on the site stays (workers/search/covers.js).
+      if (cover && cover !== held.cover && !/\/api\/covers\//.test(held.cover)) {
         recovered.push('(' + held.rowid + ',' + book.cover + ')');
         books.updated++;
         if (recovered.length === COVERS_PER_CHUNK) endCovers();
