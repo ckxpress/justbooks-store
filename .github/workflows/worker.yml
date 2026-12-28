@@ -76,6 +76,7 @@ on:
       - 'site/sf-points.js'
       - 'site/book-url.js'
       - 'site/book-list.js'
+      - 'site/xlsx.js'
       - 'tools/book-list.test.js'
       - 'site/cover-crop.js'
       - 'tools/cover-crop.test.js'

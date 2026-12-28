@@ -25,9 +25,12 @@ Records already in the catalogue twice are left alone.
 
 ## A publisher's list
 
-上載書單, on the publisher's page, takes cells pasted from a spreadsheet or a CSV
-file (`site/book-list.js`; Excel's own format is not read). The first line names
-the columns; only 書名 is needed. Every line is checked as above, 25 at a time,
+上載書單, on the publisher's page, takes cells pasted from a spreadsheet, an .xlsx
+file (`site/xlsx.js`) or a CSV file. A file with several sheets that list books
+asks which; rows a filter hides are taken too, and counted. `site/book-list.js`
+finds the columns by their names, which are on the first line or a little below
+it; only 書名 is needed. 備註 is not read: in people's own lists it holds
+remarks to themselves, and what is read as notes shows on the book's page. Every line is checked as above, 25 at a time,
 and shown as new, already there, perhaps there, or wrong, before anything is
 added. All books go under the publisher of the page, whatever the list says. A
 list has up to 2,000 books, and so has a day.

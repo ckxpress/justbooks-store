@@ -1474,7 +1474,7 @@
   function addList(host, kind, p, done) {
     listEntry(host, {
       intro: '<h2>上載書單</h2>' + LIST_HOW +
-        '<p class="mk-faint">必須有「書名」，其他可選：副題、作者、出版年份、ISBN、叢書、語言、備註。多位作者以逗號分隔。所有書都會加到「' + esc(p.publisher) + '」。</p>',
+        '<p class="mk-faint">必須有「書名」，其他可選：副題、作者、出版年份、ISBN、叢書、語言、簡介。多位作者以逗號分隔。所有書都會加到「' + esc(p.publisher) + '」。</p>',
       columns: ['書名', '作者', '出版年份', 'ISBN'],
       send: function (books, save, list) { return call('POST', '/api/publisher/books', { publisher: p.publisher, list: list, save: save, books: books }); },
       cancel: function () { done(p); },
@@ -1482,17 +1482,17 @@
     });
   }
 
-  var LIST_HOW = '<p>從 Excel 或 Google 試算表複製，貼在下面，或選擇 CSV 檔案。第一行要有欄名。</p>';
+  var LIST_HOW = '<p>從 Excel 或 Google 試算表複製，貼在下面，或選擇 Excel（.xlsx）或 CSV 檔案。最上面要有一行欄名。</p>';
 
   /* A list to paste or pick, then reviewList() of it. `to` is whose list it is:
      { intro, extra, columns, send(books, save, list), own(), file(name, text), cancel, done }. */
   function listEntry(host, to) {
     host.innerHTML = '<form class="mk-elsewhere mk-panel">' + to.intro +
-      '<textarea name="text" rows="8" aria-label="書單" placeholder="' + esc(to.columns.join('\t')) + '"></textarea>' + (to.extra || '') +
+      '<textarea name="text" rows="8" aria-label="書單" placeholder="' + esc(to.columns.join('\t')) + '"></textarea><div data-sheets></div>' + (to.extra || '') +
       '<div class="mk-actions"><button class="btn primary" type="submit">檢查書單</button>' +
-      '<button class="btn" type="button" data-pick>選擇' + (to.file ? '檔案' : ' CSV 檔案') + '</button>' +
+      '<button class="btn" type="button" data-pick>選擇檔案</button>' +
       (to.cancel ? '<button class="btn ghost" type="button" data-cancel>取消</button>' : '') +
-      '<input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain' + (to.file ? ',.json,application/json' : '') + '" hidden></div></form>';
+      '<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.csv,.tsv,.txt,text/csv,text/plain' + (to.file ? ',.json,application/json' : '') + '" hidden></div></form>';
     var form = host.firstChild;
     var file = form.querySelector('input[type=file]');
     if (to.cancel) form.querySelector('[data-cancel]').addEventListener('click', to.cancel);
@@ -1500,8 +1500,13 @@
     file.addEventListener('change', function () {
       var picked = file.files[0];
       if (!picked) return;
-      if (/\.(xlsx?|numbers|ods)$/i.test(picked.name)) {
-        handle(new Error('請先在試算表軟件把檔案另存為 CSV，或直接複製儲存格貼在這裏。'), form);
+      form.querySelector('[data-sheets]').innerHTML = '';
+      if (/\.xlsx$/i.test(picked.name)) {
+        picked.arrayBuffer().then(Xlsx.read).then(function (sheets) { pickSheet(form, sheets); }, function () {
+          throw new Error('讀不到這個檔案，可能設有密碼。請先另存為 CSV，或直接複製儲存格貼在這裏。');
+        }).catch(function (err) { handle(err, form); });
+      } else if (/\.(xls|xlsb|numbers|ods)$/i.test(picked.name)) {
+        handle(new Error('請先在試算表軟件把檔案另存為 .xlsx 或 CSV，或直接複製儲存格貼在這裏。'), form);
       } else {
         picked.arrayBuffer().then(function (b) {
           var text = BookList.decode(b);
@@ -1514,7 +1519,7 @@
       e.preventDefault();
       var list = BookList.parse(form.text.value);
       var wrong = list.error === 'empty' ? '書單是空的。'
-        : list.error ? '第一行找不到「書名」這一欄。請在書單最上面加一行欄名。'
+        : list.error ? '找不到「書名」這一欄。請在書單最上面加一行欄名。'
         : list.books.length > LIST_MOST ? '每次最多 ' + LIST_MOST.toLocaleString('en-US') + ' 本，請分開上載。' : '';
       if (wrong) { handle(new Error(wrong), form); return; }
       form.hidden = true;
@@ -1523,6 +1528,28 @@
       form.after(review);
       reviewList(review, to, list, function () { review.remove(); form.hidden = false; }, form);
     });
+  }
+
+  /* Puts a sheet of an Excel file in the box, as if pasted: the first that
+     lists books, with a choice where several do. */
+  function pickSheet(form, sheets) {
+    var lists = sheets.map(function (s) {
+      var text = Xlsx.toText(s.lines);
+      var books = BookList.parse(text).books;
+      return { name: s.name, text: text, n: books.length, hidden: books.filter(function (b) { return s.hidden.indexOf(b.line) !== -1; }).length };
+    }).filter(function (s) { return s.n; });
+    if (!lists.length) throw new Error('檔案裏找不到有「書名」這一欄的工作表。請在書單最上面加一行欄名。');
+    var box = form.querySelector('[data-sheets]');
+    box.innerHTML = (lists.length > 1 ? '<label class="mk-which"><span>工作表</span> <select>' + lists.map(function (s, i) {
+      return '<option value="' + i + '">' + esc(s.name) + '（' + s.n.toLocaleString('en-US') + ' 本）</option>';
+    }).join('') + '</select></label>' : '') + '<p class="mk-faint" role="status"></p>';
+    function show(s) {
+      form.text.value = s.text;
+      box.lastChild.textContent = '讀到 ' + s.n.toLocaleString('en-US') + ' 本' + (s.hidden ? '，包括試算表裏隱藏了的 ' + s.hidden.toLocaleString('en-US') + ' 本' : '') + '。';
+    }
+    var select = box.querySelector('select');
+    if (select) select.addEventListener('change', function () { show(lists[select.value]); });
+    show(lists[0]);
   }
 
   /* What became of each line: `state` as the API says it (workers/search/books.js
@@ -1666,7 +1693,7 @@
     box.innerHTML = '<a class="backlink" href="#/shelf">← 返回我的書架</a><h1>批量新增</h1><div></div><div id="mk-lists"></div>';
     listEntry(box.querySelector('h1 + div'), {
       intro: LIST_HOW +
-        '<p class="mk-faint">每本書都要有書名，以及作者或出版社。沒有作者的會寫上「佚名」，沒有出版社的會寫上「出版者不詳」。其他可選：副題、出版年份、ISBN、叢書、語言、備註。多位作者以頓號或逗號分隔。每天最多 ' + LIST_MOST.toLocaleString('en-US') + ' 本。</p>' +
+        '<p class="mk-faint">每本書都要有書名，以及作者或出版社。沒有作者的會寫上「佚名」，沒有出版社的會寫上「出版者不詳」。其他可選：副題、出版年份、ISBN、叢書、語言、簡介。多位作者以頓號或逗號分隔。每天最多 ' + LIST_MOST.toLocaleString('en-US') + ' 本。</p>' +
         '<p class="mk-faint">目錄已有的書不會重複加入。你的第一份書單要由義守書店批核，管理員會看到你的登入電郵；批准後，之後的書單會即時加入。</p>' +
         '<p class="mk-faint">「匯出書架」存下的 JSON 檔案也可以在這裏選擇。</p>',
       extra: '<label class="mk-switch"><input type="checkbox" name="own" checked> 我有這些書，放上我的書架</label>',

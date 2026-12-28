@@ -16,12 +16,17 @@
     isbn: ['isbn', 'isbn13', '國際書號', '書號', '國際標準書號'],
     series: ['叢書', '系列', '叢書名', 'series'],
     language: ['語言', '語文', 'language'],
-    notes: ['備註', '簡介', '內容簡介', 'notes', 'description']
+    // Shown on the book's page. Not 備註 or notes: in people's own lists those
+    // are remarks to themselves.
+    notes: ['簡介', '內容簡介', 'description']
   };
   var LANGUAGES = {
     中文: 'zh', 繁體中文: 'zh', 簡體中文: 'zh', 英文: 'en', 日文: 'ja', 韓文: 'ko', 法文: 'fr', 德文: 'de',
     chinese: 'zh', english: 'en', japanese: 'ja', korean: 'ko', french: 'fr', german: 'de'
   };
+
+  /* What people put in a cell to say that there is nothing to put. */
+  var NOTHING = /^(n\.a\.?|n\/a|[-—－]+|無)$/i;
 
   function key(text) { return String(text).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''); }
 
@@ -76,20 +81,22 @@
       return { n: i + 1, cells: line.map(function (c) { return c.trim(); }) };
     }).filter(function (line) { return line.cells.some(Boolean); });
     if (!lines.length) return { books: [], ignored: [], error: 'empty' };
-    var columns = lines[0].cells.map(columnOf);
-    if (columns.indexOf('title') === -1) return { books: [], ignored: [], error: 'headings' };
-    var ignored = lines[0].cells.filter(function (c, i) { return c && !columns[i]; });
-    var books = lines.slice(1).map(function (line) {
+    // Some have a line or two above them, saying what the list is.
+    var top = lines.slice(0, 10).findIndex(function (line) { return line.cells.map(columnOf).indexOf('title') !== -1; });
+    if (top === -1) return { books: [], ignored: [], error: 'headings' };
+    var columns = lines[top].cells.map(columnOf);
+    var ignored = lines[top].cells.filter(function (c, i) { return c && !columns[i]; });
+    var books = lines.slice(top + 1).map(function (line) {
       var book = { line: line.n };
       columns.forEach(function (column, i) {
         var value = line.cells[i];
-        if (!column || !value || book[column]) return;
+        if (!column || !value || book[column] || (column !== 'title' && NOTHING.test(value))) return;
         if (column === 'year') value = (value.match(/(?:^|\D)(1[4-9]\d\d|20\d\d)(?!\d)/) || [0, value])[1];
         if (column === 'language') value = LANGUAGES[key(value)] || value.toLowerCase();
         book[column] = value;
       });
       return book;
-    });
+    }).filter(function (book) { return Object.keys(book).length > 1; });
     return { books: books, ignored: ignored, error: books.length ? '' : 'empty' };
   }
 
