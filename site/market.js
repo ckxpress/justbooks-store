@@ -636,7 +636,10 @@
       account.dataset.picture = picture;
       account.innerHTML = picture;
     }
-    if (!member) document.getElementById('my-tabs').hidden = true;
+    if (!member) {
+      document.getElementById('my-tabs').hidden = true;
+      showNews(0);
+    }
     // Signing in or out decides whether the reader's own theme applies.
     if (window.Theme) Theme.apply();
   }
@@ -1794,6 +1797,34 @@
     }, function (err) { handle(err, host); });
   }
 
+  /* The dot, while an order's status has changed and the member has not opened
+     it since: on their picture in the top bar, on the 交易 tab, and in the list
+     on the order itself. The API keeps track (workers/search/news.js). */
+  var NEWS_EVERY = 60000;
+  var newsAsked = 0; // when
+  var newsTurn = 0; // the latest question or answer; an older answer is dropped
+
+  function showNews(n) {
+    newsTurn++;
+    var account = document.getElementById('account-link');
+    var label = '我的書架及帳戶' + (n ? '（交易有更新）' : '');
+    account.classList.toggle('has-news', !!n);
+    account.title = label;
+    account.setAttribute('aria-label', label);
+    document.getElementById('trades-news').hidden = !n;
+  }
+
+  /* Asked as the reader moves about and comes back to the page, at most once a
+     minute unless `now`. */
+  function checkNews(now) {
+    if (!ENABLED || !api || !signedIn() || (!now && Date.now() - newsAsked < NEWS_EVERY)) return;
+    newsAsked = Date.now();
+    var turn = ++newsTurn;
+    call('GET', '/api/me/news').then(function (d) {
+      if (turn === newsTurn && signedIn()) showNews(d.orders);
+    }, function () { /* no dot is no harm; asked again later */ });
+  }
+
   /* How many trades are still open, on the 交易 tab. */
   function showTradeCount(requests) {
     var open = requests.filter(function (q) { return ['asked', 'accepted', 'posted'].indexOf(q.status) !== -1; }).length;
@@ -1802,23 +1833,34 @@
     badge.hidden = !open;
   }
 
+  /* The list says which have news too, so that is not asked separately. */
+  function askTrades() {
+    newsAsked = Date.now();
+    var turn = ++newsTurn;
+    return call('GET', '/api/requests').then(function (d) {
+      showTradeCount(d.requests);
+      if (turn === newsTurn) showNews(d.requests.filter(function (q) { return q.news; }).length);
+      return d;
+    });
+  }
+
   function countTrades() {
-    call('GET', '/api/requests').then(function (d) { showTradeCount(d.requests); }, function () { /* the tab works without it */ });
+    askTrades().catch(function () { /* the tab works without it */ });
   }
 
   function renderRequests(box) {
     if (!signedIn()) { sessionStorage.setItem('market.after', location.hash); location.hash = '#/signin'; return; }
     box.classList.add('mk-me');
-    call('GET', '/api/requests').then(function (d) {
+    askTrades().then(function (d) {
       var rows = d.requests;
-      showTradeCount(rows);
       box.innerHTML = '<h1 class="sr-only">交易</h1>' +
         (rows.length ? '<ul class="mk-list mk-trades">' + rows.map(function (q) {
           var who = q.role === 'buyer' ? '向 ' + esc(q.seller_name) + ' 索取' : esc(q.buyer_name) + ' 想要';
           var href = '#/request/' + encodeURIComponent(q.id);
           // The cover opens the trade too; the title already says so to a keyboard or a screen reader.
           return '<li><a class="mk-cover" href="' + href + '" tabindex="-1" aria-hidden="true"></a>' +
-            '<div class="mk-trade"><a href="' + href + '">' + esc(q.title || q.book_id) + '</a>' +
+            '<div class="mk-trade"><a href="' + href + '">' + (q.news ? '<span class="news-dot"><span class="sr-only">有更新：</span></span>' : '') +
+            esc(q.title || q.book_id) + '</a>' +
             ' <span class="mk-tag">' + esc(REQUEST_STATUS[q.status] || q.status) + '</span>' +
             '<div class="mk-faint">' + who + ' · ' + esc(when(q.updated_at)) + '</div>' +
             (q.last_message ? '<div class="mk-quote">' + esc(q.last_message) + '</div>' : '') + '</div></li>';
@@ -1850,6 +1892,7 @@
   /* `shelved`: the book has just joined the buyer's shelf, which is said once. */
   function renderRequest(box, id, shelved) {
     call('GET', '/api/requests/' + encodeURIComponent(id)).then(function (d) {
+      checkNews(true); // this order's dot is gone; others may have one
       var q = d.request;
       var other = q.role === 'buyer' ? q.seller : q.buyer;
       var c = q.copy || {};
@@ -2833,9 +2876,11 @@
     api = String((manifest && manifest.api) || '').replace(/\/$/, '');
     if (!ENABLED || !api) { ENABLED = false; updateMenu(); return Promise.resolve(); }
     updateMenu();
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) checkNews(); });
     var code = linkCode();
     if (!code) {
       if (signedIn()) loadMe().catch(function () {});
+      checkNews();
       return Promise.resolve();
     }
     pendingApp = appLink(code);
@@ -2930,6 +2975,7 @@
     addBook: addBook,
     addForm: addForm,
     countTrades: countTrades,
+    checkNews: checkNews,
     init: init,
     account: function () { return ENABLED ? account() : null; },
     enabled: function () { return ENABLED; },

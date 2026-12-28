@@ -66,6 +66,19 @@ order is cancelled, the copy unlisted, and a paid order goes to 待退款.
 Requests made before buying went direct (**asked**) can still be accepted or
 declined; a new order on the same copy declines them.
 
+## The dot for order updates
+
+A dot in the accent color shows on the member's picture, on the 交易 tab and
+on the order in the list when the order's status changed and not by their own
+doing: a new (paid) order, posted, received, cancelled, lapsed, money sent or
+refunded. Messages do not count. It goes once they open that order.
+
+`order_news` holds one row for each member and order until then.
+`workers/search/news.js` writes it in the same batch as the change;
+`GET /api/requests/:id` deletes it, and `GET /api/me/news` counts them. The
+site asks when it opens, and as the reader moves about or comes back to it, at
+most once a minute.
+
 ## How it fits together
 
 ```

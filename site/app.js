@@ -686,6 +686,7 @@
       (path === '/me' || path === '/requests' || (path === '/shelf' && !sharedShelf()));
     el.myTabs.hidden = !on;
     if (on && path !== '/requests') Market.countTrades(); // that page counts its own
+    else if (window.Market) Market.checkNews();
     el.myTabs.querySelectorAll('a').forEach(function (a) {
       if (on && a.getAttribute('href') === '#' + path) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');

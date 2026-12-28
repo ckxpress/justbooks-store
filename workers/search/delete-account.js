@@ -12,6 +12,7 @@
  * change them together. The app stores require it to be possible in the app.
  */
 import { bearer } from './auth.js';
+import { news } from './news.js';
 
 const FIREBASE = 'https://identitytoolkit.googleapis.com/v1/accounts:delete';
 
@@ -90,12 +91,14 @@ export async function deleteAccount(ctx, expireUnpaid) {
       " (SELECT copy_id FROM requests WHERE buyer_uid = ?1 AND status = 'accepted')", uid, at),
     run("UPDATE requests SET status = 'cancelled', updated_at = ?2 WHERE (buyer_uid = ?1 OR seller_uid = ?1)" +
       " AND status IN ('asked', 'accepted')", uid, at),
+    news(env, 'buyer', at, "seller_uid = ? AND status = 'cancelled' AND updated_at = ?", uid, at),
+    news(env, 'seller', at, "buyer_uid = ? AND status = 'cancelled' AND updated_at = ?", uid, at),
 
     // A copy someone once ordered is part of that order.
     run('DELETE FROM copies WHERE uid = ?1 AND id NOT IN (SELECT copy_id FROM requests WHERE seller_uid = ?1)', uid),
     run("UPDATE copies SET status = 'gone', note = '', district = NULL, updated_at = ?2 WHERE uid = ?1", uid, at),
     run("UPDATE messages SET body = '（訊息已刪除）' WHERE sender_uid = ?", uid),
-    ...['shelves', 'private_shelves', 'payout_accounts', 'sf_points', 'avatars', 'photo_reads', 'outside_lookups', 'blocks', 'accepted_terms', 'devices', 'publisher_claims', 'author_claims']
+    ...['shelves', 'private_shelves', 'payout_accounts', 'sf_points', 'avatars', 'photo_reads', 'outside_lookups', 'blocks', 'accepted_terms', 'devices', 'order_news', 'publisher_claims', 'author_claims']
       .map((table) => run('DELETE FROM ' + table + ' WHERE uid = ?', uid)),
     run('DELETE FROM blocks WHERE blocked_uid = ?', uid),
     // What they set on an author's page is about a person. A publisher's stays.

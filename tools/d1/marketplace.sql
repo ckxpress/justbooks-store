@@ -350,6 +350,15 @@ CREATE TABLE IF NOT EXISTS devices (
 );
 CREATE INDEX IF NOT EXISTS idx_devices_uid ON devices(uid);
 
+-- Orders whose status changed other than by this member's own doing, until
+-- they open the order (workers/search/news.js): the dot on the site.
+CREATE TABLE IF NOT EXISTS order_news (
+  uid TEXT NOT NULL,
+  request_id TEXT NOT NULL,
+  at TEXT NOT NULL,
+  PRIMARY KEY (uid, request_id)
+);
+
 -- Members who asked to run a publisher's page (workers/search/page-admin.js).
 -- An approved claim is what makes them its admin; only the shop's admins approve.
 CREATE TABLE IF NOT EXISTS publisher_claims (

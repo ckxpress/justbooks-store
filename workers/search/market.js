@@ -26,6 +26,7 @@ import { coverRights, coversOf, dropCover, putCover, COVER_BODY, PAGE_COVER } fr
 import { lookup } from './lookup.js';
 import { deleteAccount } from './delete-account.js';
 import { addDevice, dropDevice, tell } from './push.js';
+import { countNews, news, paymentNews, seen } from './news.js';
 import { offensive, offensiveUsername } from './words.js';
 import {
   TERMS, termsAccepted, mustAcceptTerms, acceptTerms, blockedList, blockedBetween, setBlock,
@@ -132,6 +133,7 @@ export async function handleMarket(request, env, respond, later) {
     else if (path === '/api/me/copies' && method === 'GET') out = await myCopies(ctx);
     else if (path === '/api/me/devices' && method === 'POST') out = await addDevice(ctx, await body(request));
     else if (path === '/api/me/devices' && method === 'DELETE') out = await dropDevice(ctx, await body(request));
+    else if (path === '/api/me/news' && method === 'GET') out = await countNews(ctx);
     else if (path === '/api/me/invites' && method === 'GET') out = await myInvites(ctx);
     else if (path === '/api/me/invites' && method === 'POST') out = await addInvite(ctx);
     else if (seg[0] === 'me' && seg[1] === 'invites' && seg[2] && method === 'DELETE') out = await dropInvite(ctx, decodeURIComponent(seg[2]));
@@ -843,23 +845,24 @@ async function patchCopy(ctx, id, input) {
   if (!keys.length) return { copy: publicCopy(c) };
   // Only while still listed: an order placed since the read above keeps the
   // price and condition it was placed at.
+  const at = nowIso();
   const statements = [
     env.DB.prepare('UPDATE copies SET ' + keys.map((k) => k + ' = ?').join(', ') + ", updated_at = ? WHERE id = ? AND status = 'available'")
-      .bind(...keys.map((k) => f[k]), nowIso(), id),
+      .bind(...keys.map((k) => f[k]), at, id),
   ];
   if (f.status === 'gone') {
     // Withdrawing a copy closes the open asks on it.
     statements.push(env.DB.prepare(
       "UPDATE requests SET status = 'declined', updated_at = ? WHERE copy_id = ? AND status = 'asked'" +
       " AND EXISTS (SELECT 1 FROM copies WHERE id = requests.copy_id AND status = 'gone')"
-    ).bind(nowIso(), id));
+    ).bind(at, id), declinedNews(env, id, at));
   }
   let shelf;
   if (keep) {
     // Their shelf may have it under another record of the same book. The
     // price is only for them, and fills in the form if they list it again.
     if (!(await onShelf(env, user.uid, c.book_id))) {
-      shelf = { id: c.book_id, p: c.price, at: nowIso() };
+      shelf = { id: c.book_id, p: c.price, at };
       statements.push(env.DB.prepare(
         "INSERT OR IGNORE INTO shelves (uid, book_id, price, added_at) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM copies WHERE id = ? AND status = 'gone')"
       ).bind(user.uid, shelf.id, shelf.p, shelf.at, id));
@@ -913,8 +916,14 @@ async function copyGone(ctx, c) {
     env.DB.prepare("UPDATE requests SET status = 'cancelled', updated_at = ? WHERE copy_id = ? AND status = 'accepted'").bind(at, c.id),
     env.DB.prepare("UPDATE requests SET status = 'declined', updated_at = ? WHERE copy_id = ? AND status = 'asked'").bind(at, c.id),
     env.DB.prepare("UPDATE copies SET status = 'gone', updated_at = ? WHERE id = ? AND status IN ('available', 'reserved')").bind(at, c.id),
+    news(env, 'buyer', at, "copy_id = ? AND status IN ('cancelled', 'declined') AND updated_at = ?", c.id, at),
   ]);
   for (const r of orders.results || []) tell(ctx, r.buyer_uid, 'cancelled', r.id);
+}
+
+/** Tells everyone whose ask for this copy was just declined. */
+function declinedNews(env, copyId, at) {
+  return news(env, 'buyer', at, "copy_id = ? AND status = 'declined' AND updated_at = ?", copyId, at);
 }
 
 /** An order for a priced copy that is not paid within this long lapses. */
@@ -942,7 +951,8 @@ async function expireUnpaid(env, bookId) {
       env.DB.prepare('INSERT INTO messages (id, request_id, sender_uid, body, created_at) VALUES (?, ?, ?, ?, ?)')
         .bind(newId(), r.id, 'system', '未在 ' + UNPAID_MINUTES + ' 分鐘內付款，訂單已自動取消。', at),
       env.DB.prepare('INSERT INTO revisions (uid, action, target, before, after, at) VALUES (?, ?, ?, ?, ?, ?)')
-        .bind('system', 'request.expire', 'request:' + r.id, '{"status":"accepted"}', '{"status":"cancelled"}', at)
+        .bind('system', 'request.expire', 'request:' + r.id, '{"status":"accepted"}', '{"status":"cancelled"}', at),
+      news(env, 'buyer', at, "id = ? AND status = 'cancelled' AND updated_at = ?", r.id, at)
     );
   }
   if (statements.length) await env.DB.batch(statements);
@@ -1124,7 +1134,11 @@ async function addRequest(ctx, input) {
     // Requests left over from before buying went direct are closed.
     env.DB.prepare("UPDATE requests SET status = 'declined', updated_at = ? WHERE copy_id = ? AND id <> ? AND status = 'asked'" +
       ' AND EXISTS (SELECT 1 FROM requests WHERE id = ?)').bind(at, copy.id, id, id),
+    declinedNews(env, copy.id, at),
   ];
+  // An order to be paid for here is news to the seller once it is paid.
+  const payFirst = paymentsEnabled(env) && copy.price > 0;
+  if (!payFirst) statements.push(news(env, 'seller', at, 'id = ?', id));
   if (message) {
     statements.push(env.DB.prepare('INSERT INTO messages (id, request_id, sender_uid, body, created_at)' +
       ' SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM requests WHERE id = ?)')
@@ -1136,8 +1150,7 @@ async function addRequest(ctx, input) {
     const now = await env.DB.prepare('SELECT status FROM copies WHERE id = ?').bind(copy.id).first('status');
     throw new HttpError(409, now === 'available' ? LISTING_CHANGED : 'someone has just bought this copy');
   }
-  // An order to be paid for here is news to the seller once it is paid.
-  if (!(paymentsEnabled(env) && copy.price > 0)) tell(ctx, copy.uid, 'order', id);
+  if (!payFirst) tell(ctx, copy.uid, 'order', id);
   return { request: { id, copy_id: copy.id, book_id: copy.book_id, status: 'accepted', created_at: at }, existing: false };
 }
 
@@ -1185,7 +1198,8 @@ async function moveRequest(ctx, id, action) {
       env.DB.prepare("UPDATE copies SET status = 'reserved', updated_at = ? WHERE id = ? AND status = 'available'").bind(at, r.copy_id),
       // One copy, one buyer: the others asking for it are told no.
       env.DB.prepare("UPDATE requests SET status = 'declined', updated_at = ? WHERE copy_id = ? AND id <> ? AND status = 'asked'")
-        .bind(at, r.copy_id, id)
+        .bind(at, r.copy_id, id),
+      declinedNews(env, r.copy_id, at)
     );
   } else if (action === 'cancel' && r.status === 'accepted') {
     statements.push(env.DB.prepare("UPDATE copies SET status = 'available', updated_at = ? WHERE id = ? AND status = 'reserved'")
@@ -1218,6 +1232,12 @@ async function moveRequest(ctx, id, action) {
       ).bind(user.uid, r.book_id, at, id));
     }
   }
+  // The seller never heard of an order that was not paid.
+  const heard = role === 'seller' || action !== 'cancel' || r.status !== 'accepted' ||
+    (payment && payment.status === 'paid') || !(await needsPayment(env, r));
+  if (heard) {
+    statements.push(news(env, role === 'seller' ? 'buyer' : 'seller', at, 'id = ? AND status = ? AND updated_at = ?', id, t[2], at));
+  }
   await write(ctx, 'request.' + action, 'request:' + id, { status: r.status }, { status: t[2] }, statements);
   // The book has arrived: pay the seller straight away when that is on.
   // A failure leaves it owed, with the reason, on the admin's list.
@@ -1226,10 +1246,8 @@ async function moveRequest(ctx, id, action) {
   }
   if (action === 'posted') tell(ctx, r.buyer_uid, 'posted', id);
   else if (action === 'received') tell(ctx, r.seller_uid, 'received', id);
-  else if (action === 'cancel' && r.status === 'accepted') {
-    // The seller never heard of an order that was not paid.
-    if (role === 'seller') tell(ctx, r.buyer_uid, 'cancelled', id);
-    else if ((payment && payment.status === 'paid') || !(await needsPayment(env, r))) tell(ctx, r.seller_uid, 'cancelled', id);
+  else if (action === 'cancel' && r.status === 'accepted' && heard) {
+    tell(ctx, role === 'seller' ? r.buyer_uid : r.seller_uid, 'cancelled', id);
   }
   return { ...(await getRequest(ctx, id)), shelf };
 }
@@ -1244,6 +1262,7 @@ async function moveRequest(ctx, id, action) {
 async function getRequest(ctx, id) {
   const { env, user } = ctx;
   const r = await loadRequest(ctx, id);
+  await seen(ctx, id);
   const [copy, book, buyer, seller, msgs] = await Promise.all([
     env.DB.prepare('SELECT * FROM copies WHERE id = ?').bind(r.copy_id).first(),
     env.DB.prepare('SELECT id, title_display AS title, authors, isbn, cover FROM books WHERE id = ?').bind(r.book_id).first(),
@@ -1280,16 +1299,17 @@ async function getRequest(ctx, id) {
 async function myRequests(ctx) {
   const res = await ctx.env.DB.prepare(
     'SELECT r.*, b.title_display AS title, b.isbn, b.cover, ub.name AS buyer_name, us.name AS seller_name,' +
+    ' EXISTS (SELECT 1 FROM order_news n WHERE n.uid = ?1 AND n.request_id = r.id) AS news,' +
     ' (SELECT body FROM messages m WHERE m.request_id = r.id ORDER BY created_at DESC LIMIT 1) AS last_message' +
     ' FROM requests r LEFT JOIN books b ON b.id = r.book_id' +
     ' LEFT JOIN users ub ON ub.uid = r.buyer_uid LEFT JOIN users us ON us.uid = r.seller_uid' +
-    ' WHERE r.buyer_uid = ? OR r.seller_uid = ? ORDER BY r.updated_at DESC LIMIT 200'
-  ).bind(ctx.user.uid, ctx.user.uid).all();
+    ' WHERE r.buyer_uid = ?1 OR r.seller_uid = ?1 ORDER BY r.updated_at DESC LIMIT 200'
+  ).bind(ctx.user.uid).all();
   const rows = res.results || [];
   const bare = rows.filter((r) => r.title && !r.cover).map((r) => r.book_id);
   const covers = bare.length ? await coversByBook(ctx.env, bare) : new Map();
   return {
-    requests: rows.map((r) => ({ ...r, cover: r.cover || covers.get(r.book_id) || '', role: r.buyer_uid === ctx.user.uid ? 'buyer' : 'seller' })),
+    requests: rows.map((r) => ({ ...r, news: !!r.news, cover: r.cover || covers.get(r.book_id) || '', role: r.buyer_uid === ctx.user.uid ? 'buyer' : 'seller' })),
   };
 }
 
@@ -1424,6 +1444,8 @@ async function markPaid(ctx, p, at) {
     env.DB.prepare('UPDATE requests SET updated_at = ? WHERE id = ?').bind(at, p.request_id),
     env.DB.prepare('INSERT INTO revisions (uid, action, target, before, after, at) VALUES (?, ?, ?, ?, ?, ?)')
       .bind('airwallex', 'payment.paid', 'request:' + p.request_id, '{"status":"pending"}', JSON.stringify({ status: to }), at),
+    // Paid is news to the seller; paid too late, so owed back, to the buyer.
+    paymentNews(env, to === 'paid' ? 'seller' : 'buyer', at, p.id, to, 'paid_at'),
   ]);
   if (to === 'paid' && r) tell(ctx, r.seller_uid, 'order', p.request_id);
 }
@@ -1504,6 +1526,7 @@ export async function autoPayout(env, paymentId) {
     await env.DB.batch([
       env.DB.prepare("UPDATE payments SET status = 'paid_out', settled_at = ?, settled_ref = ?, updated_at = ? WHERE id = ? AND status = 'payout_due'")
         .bind(at, 'airwallex:' + (t.id || ''), at, p.id),
+      paymentNews(env, 'seller', at, p.id, 'paid_out', 'settled_at'),
       note(t.id || null, t.status || null, null),
     ]);
     return { ok: true, transfer: t.id, status: t.status };
@@ -1537,6 +1560,7 @@ async function settlePayment(ctx, id, input) {
   await write(ctx, 'payment.' + done, 'payment:' + id, { status: p.status }, { status: done, ref }, [
     env.DB.prepare('UPDATE payments SET status = ?, settled_at = ?, settled_ref = ?, updated_at = ? WHERE id = ? AND status = ?')
       .bind(done, at, ref, at, id, p.status),
+    paymentNews(env, done === 'paid_out' ? 'seller' : 'buyer', at, id, done, 'settled_at'),
   ]);
   return { ok: true };
 }

@@ -1349,7 +1349,7 @@ env.OPEN_SIGNUP = '';
     for (const word of ['vera@example.com', '維拉書友', '維拉的簡介', '維拉的備註', '維拉的訊息', 'VERA WONG', '93456780']) if (text.includes(word)) left.push(name + ': ' + word);
   }
   check('nothing personal is left in any table', left.length === 0, left);
-  for (const t of ['shelves', 'payout_accounts', 'sf_points', 'avatars', 'usernames', 'blocks', 'accepted_terms']) {
+  for (const t of ['shelves', 'payout_accounts', 'sf_points', 'avatars', 'usernames', 'blocks', 'accepted_terms', 'order_news']) {
     check('no row of theirs in ' + t, !db.prepare('SELECT 1 FROM ' + t + ' WHERE uid = ?').get('leaver-v'));
   }
   check('an unused invite goes too', !db.prepare('SELECT 1 FROM invites WHERE code = ?').get(spare));
@@ -1477,6 +1477,85 @@ env.OPEN_SIGNUP = '';
   check('and does', !db.prepare('SELECT 1 FROM devices').get());
   for (const k of ['APNS_KEY', 'APNS_KEY_ID', 'APNS_TEAM_ID']) delete env[k];
   env.__pushFetch = keep.fetch;
+  env.OPEN_SIGNUP = '';
+}
+
+/* ---- the dot: an order's status changed, until it is opened */
+{
+  env.OPEN_SIGNUP = '1';
+  const S = await token('news-seller', 'news-seller@example.com');
+  const Y = await token('news-buyer', 'news-buyer@example.com');
+  for (const [t, phone] of [[S, '91110003'], [Y, '91110004']]) {
+    await call('POST', '/api/me/terms', t, { version: TERMS });
+    await call('PATCH', '/api/me', t, { phone, sf_point: SF[0].code });
+  }
+  await call('PATCH', '/api/me', S, { payout_fps: '91110003', payout_name: 'NEWS SELLER' });
+  const has = async (t) => (await call('GET', '/api/me/news', t)).json.orders;
+  const both = async () => (await has(S)) + '/' + (await has(Y)); // seller/buyer
+  const list = async (price) => (await call('POST', '/api/copies', S, { book_id: 'hkpl-2025:1', price })).json.copy.id;
+  const buy = async (copy) => (await call('POST', '/api/requests', Y, { copy_id: copy })).json.request.id;
+  const act = (t, id, what) => call('POST', '/api/requests/' + id + '/' + what, t);
+  const open = (t, id) => call('GET', '/api/requests/' + id, t);
+
+  check('the dot needs a sign-in', (await call('GET', '/api/me/news')).status === 401);
+  const id = await buy(await list(0));
+  check('a new order is news to the seller, not to who placed it', await both() === '1/0', await both());
+  r = await call('GET', '/api/requests', S);
+  check('the list says which order', r.json.requests[0].id === id && r.json.requests[0].news === true &&
+    (await call('GET', '/api/requests', Y)).json.requests[0].news === false, r.json);
+  check('looking at the list does not clear it', await both() === '1/0');
+  await open(Y, id);
+  check('nor does the other side opening the order', await both() === '1/0');
+  await open(S, id);
+  check('opening it does', await both() === '0/0');
+  await call('POST', '/api/requests/' + id + '/messages', Y, { body: '你好' });
+  check('a message is not a change of status', await both() === '0/0');
+  await act(S, id, 'posted');
+  check('posted: the buyer', await both() === '0/1');
+  await act(S, id, 'posted');
+  await act(Y, id, 'received');
+  check('received: the seller; and acting on an order is seeing it', await both() === '1/0', await both());
+  await open(S, id);
+
+  const second = await list(0);
+  const cancelled = await buy(second);
+  await open(S, cancelled);
+  await act(Y, cancelled, 'cancel');
+  check('cancelled by the buyer: the seller', await both() === '1/0');
+  await open(S, cancelled);
+  const gone = await buy(second);
+  await open(S, gone);
+  await call('PATCH', '/api/copies/' + second, S, { status: 'gone' });
+  check('the book is gone: the buyer', await both() === '0/1', await both());
+  await open(Y, gone);
+
+  // Paid for here.
+  Object.assign(env, { AIRWALLEX_CLIENT_ID: 'cid', AIRWALLEX_API_KEY: 'key', AIRWALLEX_WEBHOOK_SECRET: 'whsec', AIRWALLEX_BASE: 'https://aw.test' });
+  const priced = await list(50);
+  const unpaid = await buy(priced);
+  check('an order waiting for payment is not news yet', await both() === '0/0');
+  await act(Y, unpaid, 'cancel');
+  check('nor is cancelling it', await both() === '0/0');
+  const lapsed = await buy(priced);
+  db.prepare("UPDATE requests SET updated_at = '2026-01-01T00:00:00.000Z' WHERE id = ?").run(lapsed);
+  const bought = db.prepare('SELECT book_id FROM copies WHERE id = ?').get(priced).book_id;
+  await call('GET', '/api/copies?book=' + encodeURIComponent(bought));
+  await call('GET', '/api/book?id=' + encodeURIComponent(bought));
+  check('lapsed unpaid: the buyer', db.prepare('SELECT status FROM requests WHERE id = ?').get(lapsed).status === 'cancelled' && await both() === '0/1', await both());
+  await open(Y, lapsed);
+  const paid = await buy(priced);
+  await call('POST', '/api/requests/' + paid + '/pay', Y);
+  const row = () => db.prepare('SELECT * FROM payments WHERE request_id = ?').get(paid);
+  aw.intents[row().intent_id].status = 'SUCCEEDED';
+  await call('GET', '/api/requests/' + paid + '/pay', Y);
+  check('paid: the seller', row().status === 'paid' && await both() === '1/0', await both());
+  await open(S, paid);
+  await act(S, paid, 'posted');
+  await act(Y, paid, 'received');
+  await open(S, paid);
+  check('all seen', await both() === '0/0', await both());
+  r = await call('POST', '/api/admin/payouts/' + row().id, K, { done: 'paid_out', ref: 'x' });
+  check('the money sent on: the seller', r.status === 200 && await both() === '1/0', r);
   env.OPEN_SIGNUP = '';
 }
 

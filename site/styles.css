@@ -299,6 +299,41 @@ a {
   border-color: var(--text-soft);
 }
 
+/* An order's status changed: on the member's picture, the 交易 tab and the
+   order. */
+.news-dot,
+.account-link.has-news::after {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.news-dot {
+  display: inline-block;
+  vertical-align: middle;
+}
+.news-dot[hidden] {
+  display: none;
+}
+.my-tabs .news-dot {
+  margin-left: 6px;
+}
+.mk-trade .news-dot {
+  margin: -3px 7px 0 0;
+}
+.account-link.has-news {
+  position: relative;
+}
+.account-link.has-news::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 12px;
+  height: 12px;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
 /* ---------- buttons ---------- */
 .btn {
   font: inherit;
@@ -384,6 +419,11 @@ button.tab {
 .my-tabs .badge {
   font: 11px/1.6 var(--sans);
   vertical-align: middle;
+}
+/* How many are open. Grey, so that mint beside it means something is new. */
+#trades-count {
+  background: var(--bg-sunken);
+  color: var(--text-soft);
 }
 
 /* 瀏覽. The switch shows at every width here: there is no filter panel to
