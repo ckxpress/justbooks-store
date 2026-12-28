@@ -1798,8 +1798,8 @@
   }
 
   /* The dot, while an order's status has changed and the member has not opened
-     it since: on their picture in the top bar, on the 交易 tab, and in the list
-     on the order itself. The API keeps track (workers/search/news.js). */
+     it since: on their picture in the top bar and on the 交易 tab, with how many
+     such orders there are, and in the list on the order itself. The API keeps track (workers/search/news.js). */
   var NEWS_EVERY = 60000;
   var newsAsked = 0; // when
   var newsTurn = 0; // the latest question or answer; an older answer is dropped
@@ -1807,11 +1807,15 @@
   function showNews(n) {
     newsTurn++;
     var account = document.getElementById('account-link');
-    var label = '我的書架及帳戶' + (n ? '（交易有更新）' : '');
-    account.classList.toggle('has-news', !!n);
+    var label = '我的書架及帳戶' + (n ? '（' + n + ' 項交易有更新）' : '');
+    var few = n > 9 ? '9+' : String(n || '');
+    if (n) account.dataset.news = few; // the style sheet draws it
+    else delete account.dataset.news;
     account.title = label;
     account.setAttribute('aria-label', label);
-    document.getElementById('trades-news').hidden = !n;
+    var tab = document.getElementById('trades-news');
+    tab.innerHTML = n ? few + '<span class="sr-only"> 項有更新</span>' : '';
+    tab.hidden = !n;
   }
 
   /* Asked as the reader moves about and comes back to the page, at most once a

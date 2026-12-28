@@ -68,10 +68,11 @@ declined; a new order on the same copy declines them.
 
 ## The dot for order updates
 
-A dot in the accent color shows on the member's picture, on the 交易 tab and
-on the order in the list when the order's status changed and not by their own
+A dot in the accent color shows on the member's picture and on the 交易 tab,
+with the number of such orders in it, and on the order in the list, when the order's status changed and not by their own
 doing: a new (paid) order, posted, received, cancelled, lapsed, money sent or
-refunded. Messages do not count. It goes once they open that order.
+refunded. Messages do not count. It goes once they open that order. While there
+is such a number on the tab, it replaces the grey count of open orders.
 
 `order_news` holds one row for each member and order until then.
 `workers/search/news.js` writes it in the same batch as the change;
