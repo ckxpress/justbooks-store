@@ -1,11 +1,12 @@
 /**
- * PostHog: which pages are opened, by how many readers, from where.
+ * PostHog: which pages are opened, by how many readers, from where, and how
+ * many get from a shelf or a purchase's first step to its last (STEPS).
  *
  * Addresses here can hold what a reader typed or who they are looking at:
  * search words, order numbers, usernames, invite and sign-in codes. So nothing
  * PostHog's library collects is sent as it stands. clean() writes each event
  * anew, from page() and a short list of harmless properties, and drops every
- * kind of event but the two below. What is not named here is not sent.
+ * kind of event but those below. What is not named here is not sent.
  *
  * The random number that tells one browser from another is kept in
  * localStorage, not a cookie, and is never joined to an account: do not call
@@ -18,6 +19,11 @@
   var TOKEN = 'phc_zsgPTep3mJrcmSe3DBUFN4DAtXUkm7dgrNffzP4nJULK';
   var HOST = 'justbooks.store'; // nothing is counted anywhere else
   var EVENTS = ['$pageview', '$pageleave'];
+  // Counted by step() once the server has agreed. Only that it happened is
+  // sent: not which book, order or price, nor the page it happened on.
+  // book_shelved is once per press, however many books, and leaves out what
+  // the site itself puts on a shelf: a book bought, or taken off sale.
+  var STEPS = ['book_shelved', 'book_listed', 'order_placed', 'order_paid', 'order_completed'];
   var KEPT = [
     'token', 'distinct_id', '$device_id', '$session_id', '$window_id', '$pageview_id', '$insert_id', '$time',
     '$is_identified', '$process_person_profile', '$lib', '$lib_version',
@@ -49,15 +55,19 @@
 
   /** What is sent of an event, or null for nothing. */
   function clean(event, now, before) {
-    if (!event || EVENTS.indexOf(event.event) === -1) return null;
+    var isStep = !!event && STEPS.indexOf(event.event) !== -1;
+    if (!isStep && (!event || EVENTS.indexOf(event.event) === -1)) return null;
     var from = event.properties || {};
     var props = {};
     KEPT.forEach(function (key) {
+      if (isStep && /pageview/.test(key)) return;
       if (from[key] !== undefined && from[key] !== null) props[key] = from[key];
     });
     props.$host = HOST;
-    props.$pathname = now;
-    props.$current_url = 'https://' + HOST + now;
+    if (!isStep) {
+      props.$pathname = now;
+      props.$current_url = 'https://' + HOST + now;
+    }
     var site = siteOf(from.$referrer);
     props.$referrer = site;
     props.$referring_domain = site === '$direct' ? site : new URL(site).host;
@@ -118,5 +128,12 @@
     }, 0);
   }
 
-  root.Analytics = { view: view };
+  /** Counts one of STEPS. */
+  function step(name) {
+    if (location.hostname !== HOST) return;
+    if (!library) library = load();
+    library.then(function (posthog) { posthog.capture(name); }).catch(function () { /* as in view() */ });
+  }
+
+  root.Analytics = { view: view, step: step };
 })(typeof window !== 'undefined' ? window : null);

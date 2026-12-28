@@ -961,12 +961,15 @@
       return false;
     },
 
-    add: function (id, price) {
+    /* `quiet`: one of many, counted together by whoever adds them. */
+    add: function (id, price, quiet) {
       if (!Shelf.canWrite()) return false;
       var entry = { p: typeof price === 'number' ? price : null, at: new Date().toISOString() };
       Shelf._items[id] = entry;
       Shelf.changed();
-      Shelf.send(Shelf.remote() ? Market.shelfPut(id, entry.p) : null, function () { delete Shelf._items[id]; });
+      var saving = Shelf.remote() ? Market.shelfPut(id, entry.p) : null;
+      if (saving && !quiet) saving.then(Shelf.count, function () { /* send() says so */ });
+      Shelf.send(saving, function () { delete Shelf._items[id]; });
       return true;
     },
 
@@ -983,7 +986,12 @@
       return Market.shelfMerge(items).then(function (all) {
         Shelf._items = all;
         Shelf.changed();
+        Shelf.count();
       });
+    },
+
+    count: function () {
+      if (window.Analytics) Analytics.step('book_shelved');
     },
 
     /* One the database has already put there. */
@@ -5285,10 +5293,12 @@
           var incoming = Array.isArray(data) ? data : data.owned;
           if (!Array.isArray(incoming)) throw new Error('格式不符');
           // Merge rather than replace: an import should not silently drop books.
+          var had = Shelf.size();
           incoming.forEach(function (entry) {
-            if (typeof entry === 'string') { if (!Shelf.has(entry)) Shelf.add(entry, null); }
-            else if (entry && entry.id && !Shelf.has(entry.id)) Shelf.add(entry.id, entry.price);
+            if (typeof entry === 'string') { if (!Shelf.has(entry)) Shelf.add(entry, null, true); }
+            else if (entry && entry.id && !Shelf.has(entry.id)) Shelf.add(entry.id, entry.price, true);
           });
+          if (Shelf.remote() && Shelf.size() > had) Shelf.count();
           renderShelf();
         } catch (err) {
           alert('無法批量新增：' + err.message);

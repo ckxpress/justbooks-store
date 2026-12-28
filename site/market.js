@@ -254,6 +254,7 @@
 
   function leave() {
     saveSession(null);
+    setPaying([]);
     me = null;
     location.hash = '#/';
     // The shelf and anything else held in memory for this account go too.
@@ -277,6 +278,7 @@
               err.status = res.status;
               throw err;
             }
+            count(method, path, data);
             return data;
           });
         });
@@ -291,6 +293,30 @@
       if (!/accept the terms first/.test(err.message || '')) throw err;
       return askTerms().then(function () { return token().then(go); });
     });
+  }
+
+  /* The steps of a sale that site/analytics.js counts, once the server has
+     agreed to them. Payment is told by the bank, not by a press: see PAYING. */
+  function count(method, path, data) {
+    if (method !== 'POST' || !window.Analytics) return;
+    if (path === '/api/copies') Analytics.step('book_listed');
+    else if (path === '/api/requests' && !data.existing) Analytics.step('order_placed');
+    else if (/^\/api\/requests\/[^/]+\/received$/.test(path)) Analytics.step('order_completed');
+  }
+
+  /* The orders this browser has shown a payment QR for. The buyer may have left
+     before the money came in, so it is counted when they next see it has. */
+  var PAYING = 'market.paying';
+
+  function paying() {
+    try { return JSON.parse(localStorage.getItem(PAYING)) || []; } catch (e) { return []; }
+  }
+
+  function setPaying(ids) {
+    try {
+      if (ids.length) localStorage.setItem(PAYING, JSON.stringify(ids.slice(-20)));
+      else localStorage.removeItem(PAYING);
+    } catch (e) { /* private mode */ }
   }
 
   /* ---------------------------------------------------------------- sheets */
@@ -1829,6 +1855,10 @@
       var c = q.copy || {};
       var pay = q.payment;
       var paid = pay && pay.status !== 'pending';
+      if (paid && paying().indexOf(id) !== -1) {
+        setPaying(paying().filter(function (x) { return x !== id; }));
+        if (window.Analytics) Analytics.step('order_paid');
+      }
       // Paid through Jimbocho: nothing is posted or received before the money is in.
       var waitingPay = q.pay_online && q.status === 'accepted' && !paid;
       var actions = ((NEXT[q.role] || {})[q.status] || []).filter(function (a) {
@@ -1936,6 +1966,7 @@
     Promise.all([call('POST', '/api/requests/' + encodeURIComponent(id) + '/pay'), loadQrLib()]).then(function (r) {
       var d = r[0];
       if (!d.qrcode) { renderRequest(box, id); return; } // already paid
+      if (paying().indexOf(id) === -1) setPaying(paying().concat(id));
       var qr = r[1](0, 'M');
       qr.addData(d.qrcode);
       qr.make();

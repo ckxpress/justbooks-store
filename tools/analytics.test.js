@@ -48,7 +48,19 @@ assert.deepStrictEqual(sent.properties, {
   $host: 'justbooks.store', $pathname: '/request', $current_url: 'https://justbooks.store/request',
   $referrer: 'https://example.com', $referring_domain: 'example.com', $prev_pageview_pathname: '/shelf',
 });
+['book_shelved', 'book_listed', 'order_placed', 'order_paid', 'order_completed'].forEach((event) => {
+  const step = clean({
+    uuid: 'u', event, timestamp: 't', $set: { email: 'SECRET' },
+    properties: {
+      token: 'T', distinct_id: 'D', $session_id: 'S', book: 'SECRET', price: 'SECRET', $current_url: raw,
+      $pageview_id: 'SECRET', $prev_pageview_id: 'SECRET', $prev_pageview_pathname: '/isbn/SECRET',
+    },
+  }, '/isbn/SECRET', '/isbn/SECRET');
+  assert.deepStrictEqual(step.properties, {
+    token: 'T', distinct_id: 'D', $session_id: 'S', $host: 'justbooks.store', $referrer: '$direct', $referring_domain: '$direct',
+  }, event);
+});
 ['$autocapture', '$snapshot', '$identify', '$exception', '$web_vitals'].forEach((event) =>
   assert.strictEqual(clean({ event, properties: {} }, '/', null), null, event));
 
-console.log('analytics: ' + pages.length + ' addresses, 1 event ✓');
+console.log('analytics: ' + pages.length + ' addresses, 6 events ✓');
