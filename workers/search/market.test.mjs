@@ -669,6 +669,23 @@ check('refund shows for the admin', r.json.payouts.length === 1 && r.json.payout
   db.prepare('DELETE FROM copies WHERE id = ?').run(id);
 }
 
+// 清空書架 takes the books off the shelf, and nothing off sale.
+{
+  const size = async (tok) => Object.keys((await call('GET', '/api/me/shelf', tok)).json.items).length;
+  const forSale = () => db.prepare("SELECT COUNT(*) AS n FROM copies WHERE uid = 'seller-a' AND book_id = 'hkpl-2025:1' AND status = 'available'").get().n;
+  const id = (await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', condition: 'good', price: 45 })).json.copy.id;
+  const listed = forSale();
+  for (const tok of [A, B]) await call('POST', '/api/me/shelf/merge', tok, { items: { 'hkpl-2025:1': {}, 'gone:1': {} } });
+  const [mine, theirs] = [await size(A), await size(B)];
+  let r = await call('DELETE', '/api/me/shelf');
+  check('emptying a shelf needs sign-in', r.status === 401 && mine >= 2 && (await size(A)) === mine, r);
+  r = await call('DELETE', '/api/me/shelf', A);
+  check('it takes every book off the shelf', r.status === 200 && (await size(A)) === 0, r);
+  check('but not off anyone else\'s', theirs >= 2 && (await size(B)) === theirs, theirs);
+  check('and a book for sale stays for sale', listed >= 1 && forSale() === listed, listed);
+  await call('DELETE', '/api/copies/' + id, A);
+}
+
 // Free copies never involve payment.
 await call('PATCH', '/api/me', A, { payout_fps: '' });
 r = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', price: 0 });

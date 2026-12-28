@@ -145,6 +145,7 @@ export async function handleMarket(request, env, respond, later) {
     else if (path === '/api/me/invites' && method === 'POST') out = await addInvite(ctx);
     else if (seg[0] === 'me' && seg[1] === 'invites' && seg[2] && method === 'DELETE') out = await dropInvite(ctx, decodeURIComponent(seg[2]));
     else if (path === '/api/me/shelf' && method === 'GET') out = await getShelf(ctx);
+    else if (path === '/api/me/shelf' && method === 'DELETE') out = await emptyShelf(ctx);
     else if (path === '/api/me/shelf/merge' && method === 'POST') out = await mergeShelf(ctx, await body(request, SHELF_BODY_MAX));
     else if (seg[0] === 'me' && seg[1] === 'shelf' && seg[2] && method === 'PUT') out = await putShelf(ctx, decodeURIComponent(seg[2]), await body(request));
     else if (seg[0] === 'me' && seg[1] === 'shelf' && seg[2] && method === 'DELETE') out = await dropShelf(ctx, decodeURIComponent(seg[2]));
@@ -1065,6 +1066,13 @@ async function putShelf(ctx, id, input) {
     'INSERT INTO shelves (uid, book_id, price, added_at) VALUES (?, ?, ?, ?)' +
     ' ON CONFLICT (uid, book_id) DO UPDATE SET price = excluded.price'
   ).bind(user.uid, bookId, price, nowIso()).run();
+  return { ok: true };
+}
+
+/* Only the shelf: their listings and orders stay as they are. */
+async function emptyShelf(ctx) {
+  activeOnly(ctx.user);
+  await ctx.env.DB.prepare('DELETE FROM shelves WHERE uid = ?').bind(ctx.user.uid).run();
   return { ok: true };
 }
 

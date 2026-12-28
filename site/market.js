@@ -3195,6 +3195,10 @@
     return call('PUT', '/api/me/shelf/' + encodeURIComponent(id), { p: price });
   }
 
+  function shelfEmpty() {
+    return call('DELETE', '/api/me/shelf');
+  }
+
   function shelfDrop(id) {
     return call('DELETE', '/api/me/shelf/' + encodeURIComponent(id));
   }
@@ -3252,6 +3256,7 @@
     shelfGet: shelfGet,
     shelfPut: shelfPut,
     shelfDrop: shelfDrop,
+    shelfEmpty: shelfEmpty,
     handles: handles,
     render: render,
     decorateDetail: decorateDetail,
