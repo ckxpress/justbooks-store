@@ -34,6 +34,7 @@ on:
       - 'tools/d1/marketplace.sql'
       - 'tools/d1/drop-wants.sql'
       - 'tools/d1/shelve-bought.sql'
+      - 'tools/d1/unknown-publisher.sql'
       - 'tools/d1/book-numbers.sql'
       - 'tools/d1/outside.js'
       - 'tools/d1/editions.js'
@@ -213,6 +214,16 @@ jobs:
           [ -n "$CLOUDFLARE_API_TOKEN" ] || exit 0
           grep -q 'Current Version' /tmp/deploy.txt || { echo "Not deployed, so nothing was added."; exit 1; }
           npx -y wrangler@4 d1 execute jimbocho-search --remote --yes --file=tools/d1/shelve-bought.sql
+
+      # Once the Worker that writes the new words is there.
+      - name: Say 不詳 on members' books without a publisher
+        if: github.event_name != 'pull_request'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || exit 0
+          npx -y wrangler@4 d1 execute jimbocho-search --remote --yes --file=tools/d1/unknown-publisher.sql
 
       # After the deploy, which does not wait for it: a name not in the table
       # yet still has its page.

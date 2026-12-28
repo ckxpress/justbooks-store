@@ -1614,7 +1614,7 @@
       // Written in by the API when the line has only one of the two.
       var filled = to.own && r.state === 'new';
       return '<li><strong>' + esc(b.title || '（沒有書名）') + '</strong>' + (b.subtitle ? ' ' + esc(b.subtitle) : '') +
-        ' <span class="mk-faint">第 ' + b.line + ' 行' + [b.authors || (filled && '佚名'), to.own && (b.publisher || (filled && '出版者不詳')), b.year, b.isbn].filter(Boolean).map(function (x) { return ' · ' + esc(x); }).join('') + '</span>' + (more || '') + '</li>';
+        ' <span class="mk-faint">第 ' + b.line + ' 行' + [b.authors || (filled && '佚名'), to.own && (b.publisher || (filled && '不詳')), b.year, b.isbn].filter(Boolean).map(function (x) { return ' · ' + esc(x); }).join('') + '</span>' + (more || '') + '</li>';
     }
     function section(title, some, more, open) {
       return some.length ? '<details' + (open ? ' open' : '') + '><summary>' + title + '（' + some.length + '）</summary><ul class="mk-list">' + some.map(function (r) { return line(r, more && more(r)); }).join('') + '</ul></details>' : '';
@@ -1693,7 +1693,7 @@
     box.innerHTML = '<a class="backlink" href="#/shelf">← 返回我的書架</a><h1>批量新增</h1><div></div><div id="mk-lists"></div>';
     listEntry(box.querySelector('h1 + div'), {
       intro: LIST_HOW +
-        '<p class="mk-faint">每本書都要有書名，以及作者或出版社。沒有作者的會寫上「佚名」，沒有出版社的會寫上「出版者不詳」。其他可選：副題、出版年份、ISBN、叢書、語言、簡介。多位作者以頓號或逗號分隔。每天最多 ' + LIST_MOST.toLocaleString('en-US') + ' 本。</p>' +
+        '<p class="mk-faint">每本書都要有書名，以及作者或出版社。沒有作者的會寫上「佚名」，沒有出版社的會寫上「不詳」。其他可選：副題、出版年份、ISBN、叢書、語言、簡介。多位作者以頓號或逗號分隔。每天最多 ' + LIST_MOST.toLocaleString('en-US') + ' 本。</p>' +
         '<p class="mk-faint">目錄已有的書不會重複加入。你的第一份書單要由義守書店批核，管理員會看到你的登入電郵；批准後，之後的書單會即時加入。</p>' +
         '<p class="mk-faint">「匯出書架」存下的 JSON 檔案也可以在這裏選擇。</p>',
       extra: '<label class="mk-switch"><input type="checkbox" name="own" checked> 我有這些書，放上我的書架</label>',

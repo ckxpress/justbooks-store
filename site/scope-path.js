@@ -26,7 +26,7 @@ var SCOPE_PLACEHOLDERS = ['[s.n.]', '[出版者不詳]', 's.n.', '出版者不�
 function isPlaceholder(name) {
   if (SCOPE_PLACEHOLDERS.indexOf(String(name).trim()) !== -1) return true;
   var bare = String(name).toLowerCase().replace(/[\s.,;:?!'"()[\]{}<>\-\u3000-\u303f\uff00-\uff0f\uff1a-\uff20]/g, '');
-  return !bare || /^(sn|np|publishernotidentified|(the)?author|出版[者社地]不[詳详]|(作|著)者|(作者)?自印|自費出版|自费出版)$/.test(bare);
+  return !bare || /^(sn|np|publishernotidentified|(the)?author|(出版[者社地])?不[詳详]|(作|著)者|(作者)?自印|自費出版|自费出版)$/.test(bare);
 }
 
 function scopeSlug(value) {

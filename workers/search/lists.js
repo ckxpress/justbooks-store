@@ -21,7 +21,7 @@ const NOTE_CHARS = 500;
 /* Written where a line does not say. Neither gets a page, or counts as
    something two books have in common: AuthorNames and ScopePath know them. */
 const NO_AUTHOR = '佚名';
-const NO_PUBLISHER = '出版者不詳';
+const NO_PUBLISHER = '不詳';
 
 const now = () => new Date().toISOString();
 const holes = (list) => list.map(() => '?').join(',');
@@ -69,7 +69,7 @@ const onShelf = (env, uid, id) => env.DB.prepare('INSERT OR IGNORE INTO shelves 
  * names neither: such a book could not be told from others of its title. */
 function namesMissing(row) {
   const author = row.authors && !AuthorNames.nobody(row.authors);
-  const publisher = row.publisher && !ScopePath.isPlaceholder(row.publisher) && !/^(?:[不未][詳详]|佚名|[無无]|n\/?a|unknown)$/i.test(row.publisher);
+  const publisher = row.publisher && !ScopePath.isPlaceholder(row.publisher) && !/^(?:未[詳详]|佚名|[無无]|n\/?a|unknown)$/i.test(row.publisher);
   if (!author && !publisher) return null;
   return { ...(row.authors ? {} : { authors: NO_AUTHOR }), ...(publisher ? {} : { publisher: NO_PUBLISHER }) };
 }

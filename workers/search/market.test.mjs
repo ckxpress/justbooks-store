@@ -1903,11 +1903,16 @@ env.OPEN_SIGNUP = '';
 
     r = await mine([lines[3], lines[4]], { save: true });
     const [byAuthor, byPublisher] = r.json.results.map((x) => db.prepare('SELECT * FROM books WHERE id = ?').get(x.id));
-    check('the one that is missing is said to be', states(r) === 'added added' && byAuthor.authors === '何立' && byAuthor.publisher === '出版者不詳' &&
+    check('the one that is missing is said to be', states(r) === 'added added' && byAuthor.authors === '何立' && byAuthor.publisher === '不詳' &&
       byPublisher.authors === '佚名' && byPublisher.publisher === '遠岸書屋', [byAuthor, byPublisher]);
-    check('neither has a page to ask for', (await call('GET', '/api/publisher?name=' + encodeURIComponent('出版者不詳'), G)).status === 404 &&
+    db.prepare("UPDATE books SET publisher = '出版者不詳' WHERE id = ?").run(byAuthor.id);
+    db.prepare("UPDATE community_docs SET doc = json_set(doc, '$.publisher', '出版者不詳') WHERE id = ?").run(byAuthor.id);
+    for (let i = 0; i < 2; i++) db.exec(fs.readFileSync(path.join(root, 'tools/d1/unknown-publisher.sql'), 'utf8'));
+    check('also on books saved when it was said another way', db.prepare('SELECT publisher FROM books WHERE id = ?').get(byAuthor.id).publisher === '不詳' &&
+      JSON.parse(db.prepare('SELECT doc FROM community_docs WHERE id = ?').get(byAuthor.id).doc).publisher === '不詳');
+    check('neither has a page to ask for', (await call('GET', '/api/publisher?name=' + encodeURIComponent('不詳'), G)).status === 404 &&
       (await call('GET', '/api/author?name=' + encodeURIComponent('佚名'), G)).status === 404 &&
-      (await call('POST', '/api/publisher/claim', G, { publisher: '出版者不詳' })).status === 404 &&
+      (await call('POST', '/api/publisher/claim', G, { publisher: '不詳' })).status === 404 &&
       (await call('POST', '/api/author/claim', G, { author: '佚名' })).status === 404);
     r = await mine([{ title: '沒有出版社', authors: '周行' }, { title: '沒有作者', publisher: '海角出版社' }, { title: '沒有出版社', authors: '何立' }, { title: '沒有作者', publisher: '遠岸書屋' }]);
     check('and neither makes two books one', states(r) === 'new new have have', r);

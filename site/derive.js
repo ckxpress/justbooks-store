@@ -21,7 +21,7 @@ var DERIVE_DERIVED = 'derived';
 
 /** The publisher, unless the record only says that it is not known. */
 function derivePublisher(rec) {
-  return /^\[?出版[者社]不[詳详]\]?$/.test(rec.publisher || '') ? '' : rec.publisher || '';
+  return /^\[?(出版[者社])?不[詳详]\]?$/.test(rec.publisher || '') ? '' : rec.publisher || '';
 }
 
 function buildDescription(rec) {

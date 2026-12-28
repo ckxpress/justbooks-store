@@ -37,6 +37,7 @@ g = group({ Tor: [9], 'Tor Books': [3], 'T.O.R.': [1] }, { same: [['Tor Books', 
 check('hand.json overrules', g.Tor === 'Tor Books' && g['T.O.R.'] === 'T.O.R.', g);
 g = group({ 'A/B': [2], 'A-B': [1], '[s.n.]': [5], '[S.n]': [5], '出版者不詳]': [2], '[The Author?]': [1] });
 check('one address, one publisher; and none for no name', g['A-B'] === 'A/B' && Object.keys(g).length === 2, g);
+check('不詳 is none', ['不詳', '[不详]', '出版社不詳'].every(ScopePath.isPlaceholder));
 check('names that only look like none', !['Author House', 'SNP', '自印集', 'Un', '東立'].some(ScopePath.isPlaceholder));
 
 process.exit(failures ? 1 : 0);
