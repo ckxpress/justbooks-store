@@ -1,4 +1,4 @@
--- The marketplace: people, the copies they hold, what they want, and the
+-- The marketplace: people, the copies they hold, and the
 -- exchanges between them. Additive and idempotent, so it is safe to run on
 -- every deploy and every import — the same contract as migrate.sql.
 --
@@ -105,6 +105,8 @@ CREATE TABLE IF NOT EXISTS copies (
 CREATE INDEX IF NOT EXISTS idx_copies_book ON copies(book_id, status);
 CREATE INDEX IF NOT EXISTS idx_copies_uid ON copies(uid, status);
 
+-- No longer used: the wish list was removed in December 2026. Nothing reads or
+-- adds to it; deleting an account still clears that member's rows.
 CREATE TABLE IF NOT EXISTS wants (
   uid TEXT NOT NULL,
   book_id TEXT NOT NULL,
@@ -112,7 +114,6 @@ CREATE TABLE IF NOT EXISTS wants (
   created_at TEXT NOT NULL,
   PRIMARY KEY (uid, book_id)
 );
-CREATE INDEX IF NOT EXISTS idx_wants_book ON wants(book_id);
 
 -- B asks A for a copy. Payment is settled between them for now (FPS, PayMe,
 -- cash at a meet-up); the states are the same ones a paid flow will need.

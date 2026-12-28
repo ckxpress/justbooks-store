@@ -23,7 +23,7 @@ Titles do not tell the two apart, because libraries word one book's title in
 different ways. The ISBN registries do: they hold one record per registered
 book, so two titles for one ISBN there are two books.
 
-Copies, wants and shelves still point at record ids. The marketplace API looks
+Copies and shelves still point at record ids. The marketplace API looks
 under every record of the book, so nothing had to be moved.
 
 ## The numbers

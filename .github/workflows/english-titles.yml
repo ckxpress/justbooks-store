@@ -4,7 +4,7 @@
 # live database: it picks the books, and the run's summary shows how many would
 # be added, how much they would take up, and a sample. "load" adds them, most
 # read first, and links their covers, and "remove" takes out all but those a member has on a shelf, for
-# sale, on a wish list or in an order. A load that fails is continued by running
+# sale or in an order. A load that fails is continued by running
 # it again.
 #
 # The books live only in D1 (tools/d1/outside.js): nothing is committed, and

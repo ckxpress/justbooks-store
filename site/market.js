@@ -859,11 +859,10 @@
   function renderMe(box) {
     if (!signedIn()) { location.hash = '#/signin'; return; }
     box.classList.add('mk-me');
-    Promise.all([loadMe(true), call('GET', '/api/me/copies'), call('GET', '/api/me/wants')])
+    Promise.all([loadMe(true), call('GET', '/api/me/copies')])
       .then(function (r) {
         var u = r[0];
         var copies = r[1].copies;
-        var wants = r[2].wants;
         var paid = u.payout ? splitMobile(u.payout.fps_id) : null;
         // Someone paid by FPS but with no phone saved: offer that mobile.
         var tel = splitMobile(u.phone || (paid && !paid.other ? u.payout.fps_id : ''));
@@ -909,10 +908,7 @@
           '<h2 class="section-title">邀請朋友</h2><div id="mk-invites"><p class="mk-faint">載入中…</p></div>' +
           '<h2 class="section-title">我放售的書（' + copies.length + '）</h2>' +
           (copies.length ? '<ul class="mk-list" id="mk-mine">' + copies.map(function (c) { return copyRowMine(c); }).join('') + '</ul>'
-            : '<p class="mk-faint">還沒有。打開任何一本書的頁面，按「我有這本，放售」。</p>') +
-          '<h2 class="section-title">想要的書（' + wants.length + '）</h2>' +
-          (wants.length ? '<ul class="mk-list">' + wants.map(wantRow).join('') + '</ul>'
-            : '<p class="mk-faint">在書的頁面按「想要這本」，有人放售時這裏會顯示。</p>') +
+            : '<p class="mk-faint">還沒有。在我的書架，按書下面的「放售」。</p>') +
           '<div id="mk-publishers"></div><div id="mk-authors"></div>' +
           (u.blocked.length ? '<h2 class="section-title">已封鎖的書友（' + u.blocked.length + '）</h2><ul class="mk-list">' + u.blocked.map(function (b) {
             return '<li>' + userLink(b) + ' ' + blockLink(b.uid) + '</li>';
@@ -1002,13 +998,6 @@
             return;
           }
           withdraw(b, function () { renderMe(box); }, b.closest('li'));
-        });
-        box.querySelectorAll('[data-unwant]').forEach(function (b) {
-          b.addEventListener('click', function () {
-            call('DELETE', '/api/wants/' + encodeURIComponent(b.dataset.unwant)).then(function () {
-              renderMe(box);
-            }, function (err) { handle(err, box); });
-          });
         });
         if (u.role === 'admin') renderReports(box.querySelector('#mk-reports'));
         if (u.role === 'admin') renderClaims(box.querySelector('#mk-claims'));
@@ -1263,13 +1252,6 @@
         '<button class="linkish" type="button" data-withdraw="' + esc(c.id) + '">停止放售</button>' : '') +
       (typeof saved === 'string' ? ' <span class="mk-faint" role="status">' + esc(saved) + '</span>' : '') +
       '</li>';
-  }
-
-  function wantRow(w) {
-    return '<li>' + bookLink(w.book_id, w.title) +
-      (w.available ? ' <span class="mk-tag mk-good">' + w.available + ' 本放售中</span>' : '') +
-      '<div class="mk-faint">' + (w.max_price !== null && w.max_price !== undefined ? '預算 ' + esc(price(w.max_price)) : '不限預算') + '</div>' +
-      '<button class="linkish" type="button" data-unwant="' + esc(w.book_id) + '">移除</button></li>';
   }
 
   function renderReports(host) {
@@ -2205,8 +2187,8 @@
   /* ---------------------------------------------------------------- book page */
 
   /**
-   * Who has this book, and the two things a reader can do about it: list
-   * their own copy, or ask for someone else's. Drawn below the book's links,
+   * Who has this book, and asking for a copy of it. A reader's own copy is
+   * listed from 我的書架, which opens the form here. Drawn below the book's links,
    * after the record itself, so a slow or failed answer never delays it.
    * `ids` are all the records the page combines: a reader may have come here
    * to list the one on their shelf.
@@ -2215,10 +2197,7 @@
     if (!ENABLED || !api || !book || !book.id) return;
     var head = root.querySelector('.detail-head');
     if (!head) return;
-    var offer = ids.indexOf(photographed) === -1 ? null : offerSale(book.id, head, ownButton, function () {
-      var lower = host.querySelector('#mk-form-host');
-      if (lower) lower.innerHTML = ''; // one form at a time
-    });
+    var offer = ids.indexOf(photographed) === -1 ? null : offerSale(book.id, head, ownButton);
     photographed = '';
     var host = document.createElement('section');
     host.className = 'mk mk-book';
@@ -2231,8 +2210,8 @@
     knowMe().then(function () { return call('GET', '/api/book?id=' + encodeURIComponent(id), null, false); }).then(function (d) {
       var copies = (d.copies || []).filter(function (c) { return !blocked(c.uid); });
       var mine = me && me.uid;
-      // To the seller the page is about their own listing: neither listing
-      // it again nor wanting it is offered until it is sold or taken off sale.
+      // To the seller the page is about their own listing: the form does not
+      // open to list it again until it is sold or taken off sale.
       var selling = !!mine && copies.some(function (c) { return c.uid === mine; });
       // Said once, over the copies, and only to someone who could ask for one.
       var canAsk = copies.some(function (c) { return c.uid !== mine && c.status === 'available'; });
@@ -2249,10 +2228,8 @@
             (own ? '<span class="mk-faint">（你放售的）</span>' +
               (c.status === 'available' ? ' <button class="linkish" type="button" data-edit="' + esc(c.id) + '">更改</button> · ' +
                 '<button class="linkish" type="button" data-withdraw="' + esc(c.id) + '">停止放售</button>' : '') : ' ' + reportLink('copy', c.id)) + '</li>';
-        }).join('') + '</ul>' : '<p class="mk-faint">暫時沒有人放售這本書。你手上有的話，按「我有這本，放售」並填上價錢，其他書友就可以向你購買或索取。</p>') +
-        (d.wanted ? '<p class="mk-faint">' + d.wanted + ' 位書友想要這本書。</p>' : '') +
-        (selling ? '' : '<div class="mk-actions"><button class="btn primary" type="button" id="mk-list">我有這本，放售</button>' +
-        '<button class="btn ghost" type="button" id="mk-want">想要這本</button></div>') + '<div id="mk-form-host"></div>' +
+        }).join('') + '</ul>' : '<p class="mk-faint">暫時沒有人放售這本書。你手上有的話，先加入我的書架，再在書架上按書下面的「放售」，其他書友就可以向你購買或索取。</p>') +
+        '<div id="mk-form-host"></div>' +
         (/^community:/.test(id) ? '<p class="mk-faint">這項書目由書友新增。' + reportLink('book', id) + '</p>' : '');
       safetyLinks(host, function () {});
 
@@ -2269,19 +2246,6 @@
       });
       host.querySelectorAll('[data-withdraw]').forEach(function (b) {
         b.addEventListener('click', function () { withdraw(b, function () { location.reload(); }, b.closest('li')); });
-      });
-      if (!selling) host.querySelector('#mk-want').addEventListener('click', function (e) {
-        var b = e.currentTarget;
-        call('POST', '/api/wants', { book_id: id }).then(function () {
-          b.textContent = '已加入想要清單';
-          b.disabled = true;
-        }, function (err) { handle(err, host); });
-      });
-      if (!selling) host.querySelector('#mk-list').addEventListener('click', function () {
-        if (!signedIn()) { handle({ status: 401 }); return; }
-        closeEdit(host);
-        if (offer) offer.remove();
-        listForm(host.querySelector('#mk-form-host'), id);
       });
       if (signedIn()) {
         var draft = takeDraft(ids);
@@ -2317,7 +2281,7 @@
    * shelf. Only an offer, as a photo is also how to look a book up; the price
    * is asked once they say they are selling.
    */
-  function offerSale(id, head, ownButton, opening) {
+  function offerSale(id, head, ownButton) {
     var box = document.createElement('section');
     box.className = 'mk-panel mk-offer';
     box.innerHTML = '<h2>要賣出這本書嗎？</h2><p class="mk-faint">現在就可以放售，或者先放進書架，日後再賣。</p>' +
@@ -2326,7 +2290,6 @@
     if (ownButton) actions.appendChild(ownButton());
     actions.firstChild.addEventListener('click', function () {
       if (!signedIn()) { keepDraft(id); handle({ status: 401 }); return; }
-      opening();
       var ask = function (on) { actions.hidden = actions.previousSibling.hidden = !on; };
       ask(false);
       listForm(box.lastChild, id, null, null, { cancel: function () { ask(true); } });
@@ -2799,7 +2762,7 @@
         }).then(function (d) {
           if (edit) { edit.done(d.copy); return; }
           if (inside && inside.done) { host.innerHTML = ''; inside.done(d); return; }
-          host.innerHTML = '<p>已開始放售。' + (d.wanted ? d.wanted + ' 位書友想要這本書，他們會在帳戶頁看到。' : '') + '</p>';
+          host.innerHTML = '<p>已開始放售。</p>';
           setTimeout(function () { location.reload(); }, 1200);
         }, function (err) {
           if (drafts && (needsProfile(err) || (err && err.status === 401))) {

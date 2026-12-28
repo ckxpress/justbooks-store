@@ -15,8 +15,8 @@
  * hold in the end, not how many more to add. Titles it holds already get the
  * link to their cover, where that is missing or has changed.
  *
- * Removing keeps any book a member has on a shelf, for sale or on a wish list,
- * or that an order is about.
+ * Removing keeps any book a member has on a shelf, or for sale, or that an
+ * order is about.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -84,7 +84,7 @@ fs.writeFileSync(path.join(OUT, 'plan.json'), JSON.stringify({
 console.log('  ' + chunks.length + ' chunk files → build/d1/sync');
 
 function planRemoval() {
-  const kept = 'id NOT IN (SELECT book_id FROM copies UNION SELECT book_id FROM wants' +
+  const kept = 'id NOT IN (SELECT book_id FROM copies' +
     ' UNION SELECT book_id FROM requests UNION SELECT book_id FROM shelves)';
   books.deleted = query('SELECT COUNT(*) AS n FROM books WHERE ' + OURS + ' AND ' + kept).rows[0].n;
   console.log('  ' + books.deleted.toLocaleString('en-US') + ' to remove; ' +

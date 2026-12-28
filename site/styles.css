@@ -2623,10 +2623,6 @@ label ~ .scan-sell {
   background: var(--bg-sunken);
   color: var(--text-soft);
 }
-.mk-tag.mk-good {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-}
 .mk-quote {
   margin: 4px 0;
   padding-left: 10px;

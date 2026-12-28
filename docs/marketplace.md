@@ -19,11 +19,10 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 | Add a book the catalogue lacks, searchable at once | photograph it (camera icon): with no match, the form appears under the photo, filled in. From a shelf photo, `#/add` |
 | Add an English book without typing it | the same, but when its ISBN starts 978-0, 978-1 or 979-8, or its title is in English, the details come from Open Library to be checked first (`GET /api/lookup`, `lookup.js`). 200 a day per member; the search box never asks it |
 | See all trades | 交易 tab next to 我的帳戶 → `#/requests` |
-| List a copy: price (0 = free), condition (needs a mobile, and an FPS account name for a priced copy) | any book page → 我有這本，放售; not shown, nor is 想要這本, to someone already selling the book |
+| List a copy: price (0 = free), condition (needs a mobile, and an FPS account name for a priced copy) | `#/shelf` → 放售 under the book, which opens the form on its page. Someone already selling the book is shown that listing instead |
 | List a book just photographed | one book: 放售這本書 over its page, where the photo led. Several: 放售 under each book once it is on the shelf, with the form in the list. The price is asked only after that tap |
 | Change the price, condition or note of a listed copy, until someone orders it | `#/me` → 我放售的書 → 更改, or the book page |
 | See who has a copy | any book page → 書友手上的這本書 |
-| Mark a book as wanted, and see when copies appear | book page → 想要這本; `#/me` |
 | Buy or take a copy at once, then talk and settle | book page → 購買 / 免費索取 → `#/request/<id>` |
 | Take a book off sale and keep it: it stays on 我的書架, and joins it if it was not there | `#/me` → 我放售的書 → 停止放售, or the book page |
 | Say a sold book is gone: cancels the order, unlists the copy | order page → 這本書已沒有了 |
@@ -74,7 +73,7 @@ browser ── Firebase Auth REST (email link) ──► ID token
    │
    └──► Worker (workers/search) ──► D1 jimbocho-search
           /api/search          catalogue search, as before
-          /api/me, /api/books, /api/copies, /api/wants,
+          /api/me, /api/books, /api/copies,
           /api/requests, /api/admin/*        marketplace
 ```
 
@@ -296,7 +295,6 @@ npm run test:worker   # the search API's metering, as before
 ## Not yet
 
 - Automatic payouts to sellers (made by hand from Airwallex for now).
-- Email alerts when a wanted book is listed; for now they show on `#/me`.
 - Community books reach the R2 database, and so offline use and the static
   browse pages, only once the nightly export exists. Search and book pages
   have them at once.

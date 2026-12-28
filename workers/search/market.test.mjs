@@ -203,9 +203,6 @@ const copyId = r.json.copy.id;
 r = await call('POST', '/api/copies', A, { book_id: bookId, condition: 'mint' });
 check('unknown condition → 400', r.status === 400, r);
 
-r = await call('POST', '/api/wants', B, { book_id: 'hkpl-2025:1', max_price: 50 });
-check('want a registry book', r.status === 200, r);
-
 r = await call('GET', '/api/copies?book=' + encodeURIComponent(bookId));
 check('anyone sees who has a copy, without email or phone',
   r.status === 200 && r.json.copies.length === 1 && r.json.copies[0].owner.name === nameA &&
@@ -837,7 +834,7 @@ env.OPEN_SIGNUP = '';
   check('CORS allows PUT and the invite header', /PUT/.test(r.headers.get('access-control-allow-methods')) && /x-invite/.test(r.headers.get('access-control-allow-headers')));
 }
 
-/* A second record of the same book shares its page, so its copies and wants
+/* A second record of the same book shares its page, so its copies
  * show there whichever record they were filed under. */
 {
   db.exec(`INSERT INTO books (rowid, id, dataset, title, title_display, zh_first, isbn, language)
@@ -849,10 +846,6 @@ env.OPEN_SIGNUP = '';
     const r = await call('GET', '/api/book?id=' + id);
     check('copies under every record of the book: ' + id, r.json.copies.length === own + 1, r.json);
   }
-  const N = await token('newcomer-n', 'n@example.com');
-  await call('POST', '/api/wants', N, { book_id: 'hkpl-2025:1', max_price: 5 });
-  const r = await call('GET', '/api/me/wants', N);
-  check('a want sees a copy filed under the other record', r.json.wants[0].available >= 1, r.json);
 }
 
 /* ------------------------------------------------ usernames and pictures */
@@ -1258,7 +1251,7 @@ env.OPEN_SIGNUP = '';
   const username = (await call('GET', '/api/me', V)).json.user.username;
   await call('PUT', '/api/me/avatar', V, { image: '/9j/' + 'A'.repeat(200) });
   await call('PUT', '/api/me/shelf/' + encodeURIComponent('hkpl-2025:1'), V, {});
-  await call('POST', '/api/wants', V, { book_id: 'hkpl-2025:1' });
+  db.exec("INSERT INTO wants (uid, book_id, created_at) VALUES ('leaver-v', 'hkpl-2025:1', '2026')"); // from when there was a wish list
   const spare = (await call('POST', '/api/me/invites', V)).json.invites[0].code;
   const added = (await call('POST', '/api/books', V, { title: '維拉加的書', authors: '某人' })).json.book.id;
   const list = async (tok, note) => (await call('POST', '/api/copies', tok, { book_id: 'hkpl-2025:1', price: 0, note: note || '維拉的備註' })).json.copy.id;

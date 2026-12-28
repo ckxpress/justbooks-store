@@ -1,5 +1,5 @@
 /**
- * The marketplace API: people list the copies they have, say what they want,
+ * The marketplace API: people list the copies they have
  * and ask each other for books. Jimbocho holds no stock. When Airwallex is
  * configured (pay.js), a priced copy is paid for by FPS through Jimbocho: the
  * buyer pays once the seller accepts, the seller posts once paid, and the
@@ -97,7 +97,7 @@ export async function handleMarket(request, env, respond, later) {
     // Asked before the sign-in email is sent, so there is no token yet.
     if (method === 'POST' && path === '/api/signin-check') return respond(await signinCheck(ctx, await body(request)), 200, noStore);
 
-    const owned = ['me', 'books', 'copies', 'wants', 'requests', 'recognize', 'lookup', 'reports', 'publisher', 'author', 'covers', 'admin'];
+    const owned = ['me', 'books', 'copies', 'requests', 'recognize', 'lookup', 'reports', 'publisher', 'author', 'covers', 'admin'];
     if (!owned.includes(seg[0])) return null;
 
     ctx.user = await authenticate(ctx);
@@ -139,9 +139,9 @@ export async function handleMarket(request, env, respond, later) {
     else if (path === '/api/me/shelf/merge' && method === 'POST') out = await mergeShelf(ctx, await body(request, SHELF_BODY_MAX));
     else if (seg[0] === 'me' && seg[1] === 'shelf' && seg[2] && method === 'PUT') out = await putShelf(ctx, decodeURIComponent(seg[2]), await body(request));
     else if (seg[0] === 'me' && seg[1] === 'shelf' && seg[2] && method === 'DELETE') out = await dropShelf(ctx, decodeURIComponent(seg[2]));
-    else if (path === '/api/wants' && method === 'POST') out = await addWant(ctx, await body(request));
-    else if (seg[0] === 'wants' && seg[1] && method === 'DELETE') out = await removeWant(ctx, decodeURIComponent(seg[1]));
-    else if (path === '/api/me/wants' && method === 'GET') out = await myWants(ctx);
+    // The wish list is gone, but an app still open from before 29 Dec 2026
+    // cannot draw 我的帳戶 without this answer.
+    else if (path === '/api/me/wants' && method === 'GET') out = { wants: [] };
     else if (path === '/api/requests' && method === 'POST') out = await addRequest(ctx, await body(request));
     else if (path === '/api/requests' && method === 'GET') out = await myRequests(ctx);
     else if (seg[0] === 'requests' && seg[1] && !seg[2] && method === 'GET') out = await getRequest(ctx, seg[1]);
@@ -717,17 +717,15 @@ async function getBook(ctx) {
   const ids = await recordsOf(env, id);
   for (const one of ids) await expireUnpaid(env, one);
   const copies = await copiesFor(env, ids);
-  const wanted = await env.DB.prepare('SELECT COUNT(DISTINCT uid) AS n FROM wants WHERE book_id IN (' + holes(ids) + ')')
-    .bind(...ids).first('n');
-  return { book: row, doc, copies, wanted: wanted || 0 };
+  return { book: row, doc, copies };
 }
 
 /* ------------------------------------------------------------------ copies */
 
 const holes = (list) => list.map(() => '?').join(',');
 
-/* A book page combines the records of one book, and a copy or a want may be
- * filed under any of them. Capped under D1's 100-binding limit. */
+/* A book page combines the records of one book, and a copy may be filed
+ * under any of them. Capped under D1's 100-binding limit. */
 async function recordsOf(env, id) {
   return (await sameBookIds(env, [id])).get(id).slice(0, 90);
 }
@@ -806,10 +804,7 @@ async function addCopy(ctx, input) {
       " VALUES (?, ?, ?, ?, ?, 'HKD', 'post', ?, 'available', ?, ?)"
     ).bind(id, bookId, user.uid, f.condition, f.price, f.note, at, at),
   ]);
-  const ids = await recordsOf(env, bookId);
-  const wanters = await env.DB.prepare('SELECT COUNT(DISTINCT uid) AS n FROM wants WHERE uid <> ? AND book_id IN (' + holes(ids) + ')')
-    .bind(user.uid, ...ids).first('n');
-  return { copy: { id, book_id: bookId, uid: user.uid, ...f, status: 'available', created_at: at }, wanted: wanters || 0 };
+  return { copy: { id, book_id: bookId, uid: user.uid, ...f, status: 'available', created_at: at } };
 }
 
 /**
@@ -962,61 +957,6 @@ async function myCopies(ctx) {
     " WHERE c.uid = ? AND c.status <> 'gone' ORDER BY c.updated_at DESC LIMIT 500"
   ).bind(ctx.user.uid).all();
   return { copies: (res.results || []).map(publicCopy) };
-}
-
-/* ------------------------------------------------------------------ wants */
-
-async function addWant(ctx, input) {
-  const { env, user } = ctx;
-  const bookId = String(input.book_id || '');
-  const book = await env.DB.prepare('SELECT id FROM books WHERE id = ?').bind(bookId).first();
-  if (!book) throw new HttpError(404, 'no such book in the catalogue');
-  let max = null;
-  if (input.max_price !== undefined && input.max_price !== null && input.max_price !== '') {
-    max = Number(input.max_price);
-    if (!Number.isFinite(max) || max < 0 || max > MAX_PRICE) throw new HttpError(400, 'bad max_price');
-  }
-  await write(ctx, 'want.add', 'want:' + user.uid + ':' + bookId, null, { book_id: bookId, max_price: max }, [
-    env.DB.prepare('INSERT OR REPLACE INTO wants (uid, book_id, max_price, created_at) VALUES (?, ?, ?, ?)')
-      .bind(user.uid, bookId, max, nowIso()),
-  ]);
-  return { want: { book_id: bookId, max_price: max } };
-}
-
-async function removeWant(ctx, bookId) {
-  await write(ctx, 'want.remove', 'want:' + ctx.user.uid + ':' + bookId, null, null, [
-    ctx.env.DB.prepare('DELETE FROM wants WHERE uid = ? AND book_id = ?').bind(ctx.user.uid, bookId),
-  ]);
-  return { ok: true };
-}
-
-/** My wants, each with how many copies are available right now. */
-async function myWants(ctx) {
-  const { env, user } = ctx;
-  const res = await env.DB.prepare(
-    'SELECT w.book_id, w.max_price, w.created_at, b.title_display AS title, b.authors, b.isbn' +
-    ' FROM wants w LEFT JOIN books b ON b.id = w.book_id WHERE w.uid = ? ORDER BY w.created_at DESC LIMIT 500'
-  ).bind(user.uid).all();
-  const wants = res.results || [];
-  const same = await sameBookIds(env, wants.map((w) => w.book_id));
-  const ids = [...new Set([...same.values()].flat())];
-  const copies = [];
-  for (let i = 0; i < ids.length; i += 90) {
-    const chunk = ids.slice(i, i + 90);
-    const got = await env.DB.prepare(
-      "SELECT book_id, price FROM copies WHERE status = 'available' AND uid <> ?1 AND uid NOT IN" +
-      ' (SELECT blocked_uid FROM blocks WHERE uid = ?1) AND book_id IN (' + holes(chunk) + ')'
-    ).bind(user.uid, ...chunk).all();
-    copies.push(...(got.results || []));
-  }
-  for (const w of wants) {
-    const mine = new Set(same.get(w.book_id));
-    w.available = copies.filter((c) => mine.has(c.book_id) &&
-      (w.max_price === null || c.price === null || c.price <= w.max_price)).length;
-  }
-  // Array sort is stable, so the newest first still holds within a count.
-  wants.sort((a, b) => b.available - a.available);
-  return { wants };
 }
 
 /* ------------------------------------------------------------------ shelf */
