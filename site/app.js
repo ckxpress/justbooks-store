@@ -665,6 +665,7 @@
       renderAbout();
     } else if (path === '/shelf') {
       showView('shelf');
+      Shelf.reload();
       renderShelf();
     } else if (path === '/scan') {
       showView('scan');
@@ -900,6 +901,7 @@
     // no longer shown; it fills in the form when the book is put up for sale.
     _items: {}, // id -> { p, at: when added }
     loaded: false,
+    loadError: '', // why the last load failed; '' when it did not
 
     remote: function () {
       return !!(window.Market && Market.enabled && Market.enabled());
@@ -986,6 +988,7 @@
       }
       return Market.shelfMerge(items).then(function (all) {
         Shelf._items = all;
+        Shelf.loadError = '';
         Shelf.changed();
         Shelf.count();
       });
@@ -1040,12 +1043,14 @@
 
     /**
      * Reads the shelf from the account, once per page load after sign-in has
-     * been settled. A shelf still waiting in this browser is merged in first
-     * and then removed from the browser.
+     * been settled, and again after a failure (see reload). A shelf still
+     * waiting in this browser is merged in first and then removed from the
+     * browser.
      */
     load: function () {
       var done = function (items) {
-        Shelf._items = items || {};
+        // What is here before the shelf arrives was added meanwhile.
+        Shelf._items = Object.assign({}, items, Shelf._items);
         Shelf.loaded = true;
         Shelf.changed();
         if (!el.shelf.hidden) renderShelf();
@@ -1053,8 +1058,9 @@
       if (!Shelf.remote()) { done(Shelf.local()); return Promise.resolve(); }
       if (!Shelf.signedIn()) { done({}); return Promise.resolve(); }
       var waiting = Shelf.local();
-      var start = Object.keys(waiting).length ? Market.shelfMerge(waiting) : Market.shelfGet();
-      return start.then(function (items) {
+      return askAgain(function () {
+        return Object.keys(waiting).length ? Market.shelfMerge(waiting) : Market.shelfGet();
+      }).then(function (items) {
         if (Object.keys(waiting).length) {
           try { localStorage.removeItem(Shelf.key); } catch (e) { /* ignore */ }
         }
@@ -1064,7 +1070,21 @@
         done({});
       });
     },
+
+    /* Asks again if the last load failed: on 再試一次, when the shelf is opened,
+       and when the reader or the connection comes back. An installed app can
+       stay open for days, so one failure must not last until it is restarted. */
+    reload: function () {
+      if (!Shelf.loadError) return;
+      Shelf.loadError = '';
+      Shelf.loaded = false;
+      if (!el.shelf.hidden) renderShelf();
+      Shelf.load();
+    },
   };
+
+  window.addEventListener('online', Shelf.reload);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) Shelf.reload(); });
 
   /**
    * The site moved from jimbocho.app to justbooks.store, and a shelf kept in
@@ -1222,23 +1242,35 @@
   var API_TIMEOUT = 12000;
   var API_RETRY_AFTER = [500, 1500];
 
-  function askApi(url, attempt) {
+  /* `ask` is called with a signal and returns a promise. Only for requests that
+     may be sent twice: one that timed out may still have been carried out. */
+  function askAgain(ask, attempt) {
     attempt = attempt || 0;
     var stop = new AbortController();
-    var timer = setTimeout(function () { stop.abort(); }, API_TIMEOUT);
-    return fetch(url, { signal: stop.signal }).then(function (res) {
-      if (res.ok) return res.json();
-      var err = new Error('search API ' + res.status);
-      err.final = res.status < 500 && res.status !== 429; // asking again changes nothing
-      throw err;
-    }).then(function (data) {
+    var timer;
+    var tooLong = new Promise(function (ok, fail) {
+      timer = setTimeout(function () { stop.abort(); fail(new Error('timed out')); }, API_TIMEOUT);
+    });
+    return Promise.race([ask(stop.signal), tooLong]).then(function (data) {
       clearTimeout(timer);
       return data;
     }, function (err) {
       clearTimeout(timer);
-      if (err.final || attempt >= API_RETRY_AFTER.length) throw err;
+      var refused = err.status && err.status < 500 && err.status !== 429; // asking again changes nothing
+      if (refused || attempt >= API_RETRY_AFTER.length) throw err;
       return new Promise(function (go) { setTimeout(go, API_RETRY_AFTER[attempt]); })
-        .then(function () { return askApi(url, attempt + 1); });
+        .then(function () { return askAgain(ask, attempt + 1); });
+    });
+  }
+
+  function askApi(url) {
+    return askAgain(function (signal) {
+      return fetch(url, { signal: signal }).then(function (res) {
+        if (res.ok) return res.json();
+        var err = new Error('search API ' + res.status);
+        err.status = res.status;
+        throw err;
+      });
     });
   }
 
@@ -5117,7 +5149,8 @@
         ? '<p class="shelf-empty">書架儲存在你的帳戶。<a href="#/signin">登入</a>後就會看到你的書，換部裝置也一樣。' +
           (Shelf.size() || Object.keys(Shelf.local()).length ? '這部裝置上原有的書會在登入後併入帳戶。' : '') + '</p>'
         : !Shelf.loaded ? '<p class="shelf-empty">載入中…</p>'
-        : Shelf.loadError ? '<p class="shelf-empty">書架暫時載入不到（' + escapeHtml(Shelf.loadError) + '），稍後再試。</p>'
+        : Shelf.loadError ? '<p class="shelf-empty">書架暫時載入不到（' + escapeHtml(Shelf.loadError) + '）。書架本身沒有遺失。<br><br>' +
+          '<button type="button" class="btn" id="shelf-again">再試一次</button></p>'
         : '';
     if (notYet) {
       if (Shelf.remote() && !Shelf.signedIn()) {
@@ -5125,6 +5158,8 @@
       }
       out.push(notYet + '</div>');
       el.shelf.innerHTML = out.join('');
+      var again = document.getElementById('shelf-again');
+      if (again) again.addEventListener('click', Shelf.reload);
       document.title = '我的書架 — 義守書店';
       return;
     }
