@@ -2,7 +2,7 @@
  * DELETE /api/me: a member deletes their own account, for good.
  *
  * What goes: the Firebase sign-in, the email, names, picture, phone, pickup
- * point, bank details, shelf, wants, listings, the messages they wrote, the
+ * point, bank details, shelf, listings, the messages they wrote, the
  * name, photo and text they set on an author's page, and what `revisions` held of any of these. What stays: orders and payments, which
  * both sides and the accounts need, under a uid that no longer leads to
  * anyone; the books and covers they added or corrected in the catalogue, without their name; and their
@@ -95,7 +95,7 @@ export async function deleteAccount(ctx, expireUnpaid) {
     run('DELETE FROM copies WHERE uid = ?1 AND id NOT IN (SELECT copy_id FROM requests WHERE seller_uid = ?1)', uid),
     run("UPDATE copies SET status = 'gone', note = '', district = NULL, updated_at = ?2 WHERE uid = ?1", uid, at),
     run("UPDATE messages SET body = '（訊息已刪除）' WHERE sender_uid = ?", uid),
-    ...['shelves', 'private_shelves', 'wants', 'payout_accounts', 'sf_points', 'avatars', 'photo_reads', 'outside_lookups', 'blocks', 'accepted_terms', 'devices', 'publisher_claims', 'author_claims']
+    ...['shelves', 'private_shelves', 'payout_accounts', 'sf_points', 'avatars', 'photo_reads', 'outside_lookups', 'blocks', 'accepted_terms', 'devices', 'publisher_claims', 'author_claims']
       .map((table) => run('DELETE FROM ' + table + ' WHERE uid = ?', uid)),
     run('DELETE FROM blocks WHERE blocked_uid = ?', uid),
     // What they set on an author's page is about a person. A publisher's stays.
@@ -111,7 +111,6 @@ export async function deleteAccount(ctx, expireUnpaid) {
     run("UPDATE covers SET uid = 'deleted' WHERE uid = ?", uid),
     run("UPDATE community_docs SET uid = 'deleted', doc = json_remove(doc, '$.contributor') WHERE uid = ?", uid),
 
-    run("DELETE FROM revisions WHERE uid = ? AND action LIKE 'want.%'", uid),
     run('UPDATE revisions SET before = NULL, after = NULL WHERE target = ?', 'user:' + uid),
     run("UPDATE revisions SET before = NULL, after = NULL WHERE uid = ? AND action LIKE 'copy.%'", uid),
     run("UPDATE revisions SET after = json_remove(after, '$.contributor') WHERE uid = ? AND action = 'book.add'", uid),

@@ -105,16 +105,6 @@ CREATE TABLE IF NOT EXISTS copies (
 CREATE INDEX IF NOT EXISTS idx_copies_book ON copies(book_id, status);
 CREATE INDEX IF NOT EXISTS idx_copies_uid ON copies(uid, status);
 
--- No longer used: the wish list was removed in December 2026. Nothing reads or
--- adds to it; deleting an account still clears that member's rows.
-CREATE TABLE IF NOT EXISTS wants (
-  uid TEXT NOT NULL,
-  book_id TEXT NOT NULL,
-  max_price REAL,
-  created_at TEXT NOT NULL,
-  PRIMARY KEY (uid, book_id)
-);
-
 -- B asks A for a copy. Payment is settled between them for now (FPS, PayMe,
 -- cash at a meet-up); the states are the same ones a paid flow will need.
 --   asked → accepted → posted → received

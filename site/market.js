@@ -1020,7 +1020,7 @@
       '<button class="btn" type="button">刪除帳戶…</button>';
     host.querySelector('button').addEventListener('click', function () {
       host.innerHTML = '<div class="mk-form mk-elsewhere"><p><strong>確定刪除帳戶？刪除後無法復原。</strong></p>' +
-        '<p>會刪除：電郵、名稱、頭像、簡介、手機號碼、自提點、收款資料、書架、想要的書、放售的書、管理出版社或作者頁面的申請和身分、你為作者頁面設定的內容，以及你寫的訊息。</p>' +
+        '<p>會刪除：電郵、名稱、頭像、簡介、手機號碼、自提點、收款資料、書架、放售的書、管理出版社或作者頁面的申請和身分、你為作者頁面設定的內容，以及你寫的訊息。</p>' +
         '<p>會保留：已完成的訂單和付款紀錄，以及你新增到目錄的書，但不再顯示你的名稱。你的用戶名不會再給其他人使用。</p>' +
         '<p>想保留書單，請先按上面的「匯出書架」。日後想再加入，需要新的邀請。</p>' +
         '<div class="mk-actions"><button class="btn mk-delete" type="button">永久刪除</button>' +

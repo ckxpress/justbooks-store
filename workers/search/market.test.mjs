@@ -1251,7 +1251,6 @@ env.OPEN_SIGNUP = '';
   const username = (await call('GET', '/api/me', V)).json.user.username;
   await call('PUT', '/api/me/avatar', V, { image: '/9j/' + 'A'.repeat(200) });
   await call('PUT', '/api/me/shelf/' + encodeURIComponent('hkpl-2025:1'), V, {});
-  db.exec("INSERT INTO wants (uid, book_id, created_at) VALUES ('leaver-v', 'hkpl-2025:1', '2026')"); // from when there was a wish list
   const spare = (await call('POST', '/api/me/invites', V)).json.invites[0].code;
   const added = (await call('POST', '/api/books', V, { title: '維拉加的書', authors: '某人' })).json.book.id;
   const list = async (tok, note) => (await call('POST', '/api/copies', tok, { book_id: 'hkpl-2025:1', price: 0, note: note || '維拉的備註' })).json.copy.id;
@@ -1319,7 +1318,7 @@ env.OPEN_SIGNUP = '';
     for (const word of ['vera@example.com', '維拉書友', '維拉的簡介', '維拉的備註', '維拉的訊息', 'VERA WONG', '93456780']) if (text.includes(word)) left.push(name + ': ' + word);
   }
   check('nothing personal is left in any table', left.length === 0, left);
-  for (const t of ['shelves', 'wants', 'payout_accounts', 'sf_points', 'avatars', 'usernames', 'blocks', 'accepted_terms']) {
+  for (const t of ['shelves', 'payout_accounts', 'sf_points', 'avatars', 'usernames', 'blocks', 'accepted_terms']) {
     check('no row of theirs in ' + t, !db.prepare('SELECT 1 FROM ' + t + ' WHERE uid = ?').get('leaver-v'));
   }
   check('an unused invite goes too', !db.prepare('SELECT 1 FROM invites WHERE code = ?').get(spare));
