@@ -194,8 +194,8 @@ function page(shell, scope, name, siblings) {
     : '';
 
   const body = '<div id="scope-view">\n' +
-    '<div class="browse-head"><a class="btn to-filters" href="' + all + '">篩選</a>' +
-    '<a class="btn on" href="/browse/">瀏覽</a>' +
+    '<div class="browse-head"><a class="tab to-filters" href="' + all + '">篩選</a>' +
+    '<a class="tab on" href="/browse/">瀏覽</a>' +
     '<p class="count"><strong>' + scope.total.toLocaleString('en-US') + '</strong> 筆書目' + which + '</p></div>\n' +
     '<div class="scope-title">' + logo + '<h1>' + esc(name) + ' <small>' + esc(scope.spec.label) + '</small></h1>' + VIEW_TOGGLE + '</div>\n' +
     (about.description ? '<p class="scope-about">' + esc(about.description) + '</p>\n' : '') +

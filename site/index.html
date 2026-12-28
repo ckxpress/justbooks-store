@@ -233,13 +233,13 @@
         <!-- Narrow screens only: the panel starts folded, so the switch is
              here rather than in its heading. 瀏覽 is a real path, not a hash
              route: see #scopes-view. The result count moves in here beside the
-             buttons; on a wide screen it stays in the toolbar next to the sort
+             tabs; on a wide screen it stays in the toolbar next to the sort
              control, and this whole row is hidden. -->
         <div class="browse-head" id="browse-head">
-          <button class="filters-toggle btn on" id="filters-toggle" type="button" aria-expanded="false">
+          <button class="filters-toggle tab on" id="filters-toggle" type="button" aria-expanded="false">
             篩選 <span class="badge" id="filters-count" hidden>0</span>
           </button>
-          <a class="btn" href="/browse/">瀏覽</a>
+          <a class="tab" href="/browse/">瀏覽</a>
         </div>
 
         <aside class="sidebar" id="sidebar" aria-label="篩選">
@@ -248,9 +248,9 @@
                  on a narrow one and on 瀏覽 itself. The plain heading is for
                  the folded panel, which has the switch above it. -->
             <h2>篩選</h2>
-            <span class="btn on" aria-current="page">篩選</span>
-            <a class="btn" href="/browse/">瀏覽</a>
-            <span class="sidebar-reset">（<button class="linkish" id="clear-filters" type="button">重設</button>）</span>
+            <span class="tab on" aria-current="page">篩選</span>
+            <a class="tab" href="/browse/">瀏覽</a>
+            <button class="linkish sidebar-reset" id="clear-filters" type="button">重設</button>
           </div>
           <div id="facets"></div>
         </aside>
@@ -292,8 +292,8 @@
            Coming from another view, app.js takes it from there. -->
       <div id="scopes-view" hidden>
         <div class="browse-head">
-          <a class="btn" id="scopes-filter" href="/">篩選</a>
-          <a class="btn on" href="/browse/" aria-current="page">瀏覽</a>
+          <a class="tab" id="scopes-filter" href="/">篩選</a>
+          <a class="tab on" href="/browse/" aria-current="page">瀏覽</a>
           <p class="count" id="scopes-count"></p>
         </div>
         <div id="scopes"></div>
