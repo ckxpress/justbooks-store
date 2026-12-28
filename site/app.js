@@ -551,7 +551,9 @@
           // Often the only record is the e-book's, and the copy is on paper.
           delete row.format;
         }
-        host.appendChild(card(row, []));
+        var el2 = card(row, []);
+        if (r.offers) el2.classList.add('for-sale');
+        host.appendChild(el2);
       });
     }
     host.redraw = function () { host.textContent = ''; draw(all); };

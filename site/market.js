@@ -1971,27 +1971,51 @@
     knowMe().then(function () { return call('GET', '/api/users/' + encodeURIComponent(key), null, false); }).then(function (d) {
       if (location.href !== from) return; // gone elsewhere since
       var u = d.user;
-      if (u.username) Nav.rename(UserUrl.href(u));
       document.title = u.name + ' — 義守書店';
       var books = forSale(d.copies);
       // The Worker is deployed apart from this file; one a version behind says only `shelf`.
       var rest = (d.unlisted === undefined ? d.shelf : d.unlisted) || 0;
+      // 放售 or 收藏, in the address so that it can be shared and come back to.
+      var both = books.length && rest;
+      var only = both && (/[?&]show=(sale|shelf)\b/.exec(location.search) || [])[1] || '';
+      if (u.username) Nav.rename(UserUrl.href(u) + (only && '?show=' + only));
       box.innerHTML = '<div class="mk-profile-head">' + face(u, true) + '<div><h1>' + esc(u.name) + '</h1>' +
         (u.username ? '<div class="mk-username">@' + esc(u.username) + '</div>' : '') + '</div></div>' +
         '<p class="mk-faint">' + '自 ' + esc(when(u.since)) + ' 加入</p>' +
         (u.bio && !blocked(u.uid) ? '<p>' + esc(u.bio) + '</p>' : '') +
         (me && me.uid === u.uid ? '' : '<p>' + reportLink('user', u.uid) + ' · ' + blockLink(u.uid) + '</p>') +
         (blocked(u.uid) ? '<p class="mk-faint">你已封鎖這位書友。</p>' : books.length + rest
-          ? '<div class="mk-shelf-head"><h2 class="section-title">' +
+          ? '<div class="mk-shelf-head">' +
             // A private shelf is not mentioned, only what is for sale.
-            (d.shelf === null ? '放售中的書（' + books.length + '）'
-              : '書架（' + (books.length + rest) + '）' + (books.length ? '<small>' + books.length + ' 本放售中</small>' : '')) + '</h2>' +
+            (both ? '<h2 class="sr-only">書架</h2><div class="mk-shelf-tabs" role="group" aria-label="篩選書架">' +
+                [['', '全部', books.length + rest], ['sale', '放售', books.length], ['shelf', '收藏', rest]].map(function (t) {
+                  return '<button type="button" class="tab" data-show="' + t[0] + '">' + t[1] + ' <small>' + t[2] + '</small></button>';
+                }).join('') + '</div>'
+              : '<h2 class="section-title">' + (rest ? '書架（' + rest + '）' : '放售中的書（' + books.length + '）') + '</h2>') +
             '<div class="viewtoggle" role="group" aria-label="版面"><button type="button" data-view="grid" title="格狀">▦</button>' +
             '<button type="button" data-view="list" title="列表">☰</button></div></div><div id="mk-shelf"></div>' +
             '<div class="mk-actions"><button class="btn" type="button" id="mk-shelf-more" hidden>顯示更多</button></div>'
           : '');
       safetyLinks(box, function () { renderUser(box, key); });
-      if (box.querySelector('#mk-shelf')) renderUserShelf(box, u.uid, books, rest);
+      var host = box.querySelector('#mk-shelf');
+      if (!host) return;
+      renderUserShelf(box, u.uid, books, rest);
+      var tabs = box.querySelectorAll('.mk-shelf-tabs .tab');
+      function show(what) {
+        // The style sheet hides the others, so books still to load follow it too.
+        host.setAttribute('data-show', what);
+        tabs.forEach(function (b) {
+          b.classList.toggle('on', b.dataset.show === what);
+          b.setAttribute('aria-pressed', String(b.dataset.show === what));
+        });
+      }
+      tabs.forEach(function (b) {
+        b.addEventListener('click', function () {
+          show(b.dataset.show);
+          if (u.username) Nav.rename(UserUrl.href(u) + (b.dataset.show && '?show=' + b.dataset.show));
+        });
+      });
+      show(only);
     }, function (err) {
       if (err && err.status === 404) box.innerHTML = '<h1>找不到這位書友</h1><p><a href="#/">返回全部書刊</a></p>';
       else handle(err, box);
