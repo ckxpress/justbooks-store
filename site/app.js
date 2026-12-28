@@ -533,6 +533,8 @@
     return onHome() ? location.hash || '#/' : location.pathname;
   }
 
+  /** For site/market.js: a book taken off sale has joined the shelf. */
+  window.ShelfKept = function (id, entry) { Shelf.kept(id, entry); };
   window.Nav = { go: go, here: here, rename: rename };
 
   /** A grid of book cards, for site/market.js. Returns how to add the API's rows to it.
@@ -980,6 +982,12 @@
         Shelf._items = all;
         Shelf.changed();
       });
+    },
+
+    /* One the database has already put there. */
+    kept: function (id, entry) {
+      Shelf._items[id] = entry;
+      Shelf.changed();
     },
 
     remove: function (id) {

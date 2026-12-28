@@ -24,6 +24,7 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 | See who has a copy | any book page → 書友手上的這本書 |
 | Mark a book as wanted, and see when copies appear | book page → 想要這本; `#/me` |
 | Buy or take a copy at once, then talk and settle | book page → 購買 / 免費索取 → `#/request/<id>` |
+| Take a book off sale and keep it: it stays on 我的書架, and joins it if it was not there | `#/me` → 我放售的書 → 停止放售, or the book page |
 | Say a sold book is gone: cancels the order, unlists the copy | order page → 這本書已沒有了 |
 | Delete the account, for good | `#/me` → 刪除帳戶; explained at `/delete-account` |
 | Report a member, listing, order or added book; block a member | their page, the book page, the order |
@@ -54,6 +55,9 @@ ordered it, so an order keeps the price and condition it was placed at. The
 buyer's page sends what it was showing (`seen` on `POST /api/requests`); if the
 seller has changed it since, the order is refused and the page reloads. An
 order that is cancelled or lapses frees the copy to be edited again.
+
+**停止放售** is `PATCH /api/copies/:id` with `{ status: 'gone', keep: true }`. If
+someone has ordered the copy meanwhile it is refused, and the order stands.
 
 The seller can press **這本書已沒有了** (`POST /api/requests/:id/gone`, or
 `PATCH /api/copies/:id` with status `gone`) until the book is posted: the

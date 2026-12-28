@@ -822,10 +822,13 @@ async function patchCopy(ctx, id, input) {
   const c = await env.DB.prepare('SELECT * FROM copies WHERE id = ?').bind(id).first();
   if (!c || c.uid !== user.uid) throw new HttpError(404, 'no such copy of yours');
   if (c.status === 'hidden') throw new HttpError(409, 'this copy was hidden by a moderator');
+  // Taken off sale by a seller who still has the book, so it stays on their
+  // shelf. Never cancels an order: that takes 'gone' without this.
+  const keep = input.status === 'gone' && input.keep === true;
   if (c.status === 'reserved') {
     // Sold but not yet sent: the only change left is "the book is gone",
     // which cancels the order and takes the copy off the shelf.
-    if (input.status !== 'gone') throw new HttpError(409, 'this copy has been ordered; you can only mark it gone');
+    if (input.status !== 'gone' || keep) throw new HttpError(409, 'this copy has been ordered; you can only mark it gone');
     await copyGone(ctx, c);
     return { copy: publicCopy({ ...c, status: 'gone' }) };
   }
@@ -856,10 +859,24 @@ async function patchCopy(ctx, id, input) {
       " AND EXISTS (SELECT 1 FROM copies WHERE id = requests.copy_id AND status = 'gone')"
     ).bind(nowIso(), id));
   }
+  let shelf;
+  if (keep) {
+    // Their shelf may have it under another record of the same book. The
+    // price is only for them, and fills in the form if they list it again.
+    const ids = await recordsOf(env, c.book_id);
+    const held = await env.DB.prepare('SELECT 1 FROM shelves WHERE uid = ? AND book_id IN (' + holes(ids) + ')')
+      .bind(user.uid, ...ids).first();
+    if (!held) {
+      shelf = { id: c.book_id, p: c.price, at: nowIso() };
+      statements.push(env.DB.prepare(
+        "INSERT OR IGNORE INTO shelves (uid, book_id, price, added_at) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM copies WHERE id = ? AND status = 'gone')"
+      ).bind(user.uid, shelf.id, shelf.p, shelf.at, id));
+    }
+  }
   await write(ctx, 'copy.update', 'copy:' + id, pick(c, keys), f, statements);
   const now = await env.DB.prepare('SELECT status FROM copies WHERE id = ?').bind(id).first('status');
   if (now === 'reserved') throw new HttpError(409, 'this copy has been ordered; you can only mark it gone');
-  return { copy: publicCopy({ ...c, ...f }) };
+  return { copy: publicCopy({ ...c, ...f }), shelf };
 }
 
 /**

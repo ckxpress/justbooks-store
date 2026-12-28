@@ -601,6 +601,46 @@ check('refund shows for the admin', r.json.payouts.length === 1 && r.json.payout
   check('a copy no longer listed cannot be edited', r.status === 409 && row().price === 70, r);
 }
 
+// Taken off sale, a book is still the seller's: it stays on their shelf.
+{
+  const list = async () => (await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', condition: 'good', price: 45 })).json.copy.id;
+  const shelf = async () => (await call('GET', '/api/me/shelf', A)).json.items;
+  const status = (id) => db.prepare('SELECT status FROM copies WHERE id = ?').get(id).status;
+  const off = { status: 'gone', keep: true };
+  let id = await list();
+  check('listing alone does not put it on the shelf', !(await shelf())['hkpl-2025:1']);
+  r = await call('PATCH', '/api/copies/' + id, B, off);
+  check('only the seller takes it off sale', r.status === 404 && status(id) === 'available', r);
+  r = await call('PATCH', '/api/copies/' + id, A, off);
+  check('off sale, it joins the shelf', r.status === 200 && status(id) === 'gone' && r.json.shelf.id === 'hkpl-2025:1' && (await shelf())['hkpl-2025:1'].p === 45, r);
+
+  await call('PUT', '/api/me/shelf/' + encodeURIComponent('hkpl-2025:1'), A, { p: 12 });
+  id = await list();
+  r = await call('PATCH', '/api/copies/' + id, A, off);
+  check('one already there is left as it was', r.status === 200 && !r.json.shelf && (await shelf())['hkpl-2025:1'].p === 12, r);
+  await call('DELETE', '/api/me/shelf/' + encodeURIComponent('hkpl-2025:1'), A);
+
+  id = await list();
+  const order = (await call('POST', '/api/requests', B, { copy_id: id })).json.request.id;
+  r = await call('PATCH', '/api/copies/' + id, A, off);
+  check('an ordered one is refused, and the order stands', r.status === 409 && status(id) === 'reserved' &&
+    db.prepare('SELECT status FROM requests WHERE id = ?').get(order).status === 'accepted' && !(await shelf())['hkpl-2025:1'], r);
+  await call('POST', '/api/requests/' + order + '/gone', A);
+  check('a sold book that is gone does not join the shelf', status(id) === 'gone' && !(await shelf())['hkpl-2025:1']);
+
+  // The order lands between the read of the copy and the write.
+  id = await list();
+  const real = env.DB;
+  env.DB = { ...real, batch: async (stmts) => {
+    if (stmts[0].sql.startsWith('UPDATE copies')) db.prepare("UPDATE copies SET status = 'reserved' WHERE id = ?").run(id);
+    return real.batch(stmts);
+  } };
+  r = await call('PATCH', '/api/copies/' + id, A, off);
+  env.DB = real;
+  check('nor does one ordered at the same moment', r.status === 409 && status(id) === 'reserved' && !(await shelf())['hkpl-2025:1'], r);
+  db.prepare('DELETE FROM copies WHERE id = ?').run(id);
+}
+
 // Free copies never involve payment.
 await call('PATCH', '/api/me', A, { payout_fps: '' });
 r = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', price: 0 });

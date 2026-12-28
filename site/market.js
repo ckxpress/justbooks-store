@@ -1001,10 +1001,7 @@
             });
             return;
           }
-          if (!confirm('停止放售這本書？')) return;
-          call('DELETE', '/api/copies/' + encodeURIComponent(b.dataset.withdraw)).then(function () {
-            renderMe(box);
-          }, function (err) { handle(err, box); });
+          withdraw(b, function () { renderMe(box); }, b.closest('li'));
         });
         box.querySelectorAll('[data-unwant]').forEach(function (b) {
           b.addEventListener('click', function () {
@@ -1244,6 +1241,16 @@
       };
       img.src = url;
     });
+  }
+
+  /* Off sale but still theirs: the API puts it on their shelf if it was not there. */
+  function withdraw(b, done, host) {
+    if (!confirm('停止放售這本書？書會保留在你的書架。')) return;
+    b.disabled = true;
+    call('PATCH', '/api/copies/' + encodeURIComponent(b.dataset.withdraw), { status: 'gone', keep: true }).then(function (d) {
+      if (d.shelf) window.ShelfKept(d.shelf.id, { p: d.shelf.p, at: d.shelf.at });
+      done();
+    }, function (err) { b.disabled = false; handle(err, host); });
   }
 
   /* `saved` is said beside the buttons of a row just changed. */
@@ -2187,7 +2194,8 @@
             (c.status === 'available' && !own ? '<button class="btn primary" type="button" data-ask="' + esc(c.id) + '">' +
               (c.price === null || c.price === undefined ? '我想要' : Number(c.price) === 0 ? '免費索取' : '購買 ' + esc(price(c.price))) + '</button>' : '') +
             (own ? '<span class="mk-faint">（你放售的）</span>' +
-              (c.status === 'available' ? ' <button class="linkish" type="button" data-edit="' + esc(c.id) + '">更改</button>' : '') : ' ' + reportLink('copy', c.id)) + '</li>';
+              (c.status === 'available' ? ' <button class="linkish" type="button" data-edit="' + esc(c.id) + '">更改</button> · ' +
+                '<button class="linkish" type="button" data-withdraw="' + esc(c.id) + '">停止放售</button>' : '') : ' ' + reportLink('copy', c.id)) + '</li>';
         }).join('') + '</ul>' : '<p class="mk-faint">暫時沒有人放售這本書。你手上有的話，按「我有這本，放售」並填上價錢，其他書友就可以向你購買或索取。</p>') +
         (d.wanted ? '<p class="mk-faint">' + d.wanted + ' 位書友想要這本書。</p>' : '') +
         '<div class="mk-actions"><button class="btn primary" type="button" id="mk-list">我有這本，放售</button>' +
@@ -2205,6 +2213,9 @@
       });
       host.querySelectorAll('[data-edit]').forEach(function (b) {
         b.addEventListener('click', function () { openEdit(b); });
+      });
+      host.querySelectorAll('[data-withdraw]').forEach(function (b) {
+        b.addEventListener('click', function () { withdraw(b, function () { location.reload(); }, b.closest('li')); });
       });
       host.querySelector('#mk-want').addEventListener('click', function (e) {
         var b = e.currentTarget;
