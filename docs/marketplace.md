@@ -198,7 +198,9 @@ A member's shelf is on their public page (`GET /api/users/:key/shelf`, 60 books
 at a time), without the prices they noted. The page is one list: the books they
 have for sale first, one card a book with the price and condition of each copy
 (`copies` of `GET /api/users/:key`, each with its `book`), then the rest of the
-shelf (`?unlisted=1`), so no book is there twice. They can turn that off in 我的帳戶
+shelf (`?unlisted=1`), so no book is there twice. A book for sale does
+not say its format: often the only record is the e-book's, and the copy is on
+paper. A member can turn the shelf off in 我的帳戶
 (`shelf_private` on `PATCH /api/me`, a row in `private_shelves`); the API then
 refuses the shelf to everyone else, and the page says nothing about it. A
 private shelf still counts in the ranking, which names nobody.

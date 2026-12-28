@@ -548,6 +548,8 @@
           // What it cost new would read as a second asking price.
           delete row.price;
           delete row.forSale;
+          // Often the only record is the e-book's, and the copy is on paper.
+          delete row.format;
         }
         host.appendChild(card(row, []));
       });
