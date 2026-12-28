@@ -800,6 +800,12 @@ async function patchCopy(ctx, id, input) {
     await copyGone(ctx, c);
     return { copy: publicCopy({ ...c, status: 'gone' }) };
   }
+  if (c.status === 'gone') {
+    // Sold or withdrawn. The order's page reads the price from here, so it
+    // stays as it was sold.
+    if (input.status === 'gone') return { copy: publicCopy(c) };
+    throw new HttpError(409, 'this copy is no longer listed');
+  }
   const f = copyFields(input, c);
   if ('price' in f && f.price > 0) await mustTakeOrders(env, user, f.price);
   if ('status' in input) {
@@ -808,17 +814,22 @@ async function patchCopy(ctx, id, input) {
   }
   const keys = Object.keys(f);
   if (!keys.length) return { copy: publicCopy(c) };
+  // Only while still listed: an order placed since the read above keeps the
+  // price and condition it was placed at.
   const statements = [
-    env.DB.prepare('UPDATE copies SET ' + keys.map((k) => k + ' = ?').join(', ') + ', updated_at = ? WHERE id = ?')
+    env.DB.prepare('UPDATE copies SET ' + keys.map((k) => k + ' = ?').join(', ') + ", updated_at = ? WHERE id = ? AND status = 'available'")
       .bind(...keys.map((k) => f[k]), nowIso(), id),
   ];
   if (f.status === 'gone') {
     // Withdrawing a copy closes the open asks on it.
     statements.push(env.DB.prepare(
-      "UPDATE requests SET status = 'declined', updated_at = ? WHERE copy_id = ? AND status = 'asked'"
+      "UPDATE requests SET status = 'declined', updated_at = ? WHERE copy_id = ? AND status = 'asked'" +
+      " AND EXISTS (SELECT 1 FROM copies WHERE id = requests.copy_id AND status = 'gone')"
     ).bind(nowIso(), id));
   }
   await write(ctx, 'copy.update', 'copy:' + id, pick(c, keys), f, statements);
+  const now = await env.DB.prepare('SELECT status FROM copies WHERE id = ?').bind(id).first('status');
+  if (now === 'reserved') throw new HttpError(409, 'this copy has been ordered; you can only mark it gone');
   return { copy: publicCopy({ ...c, ...f }) };
 }
 
@@ -1063,6 +1074,8 @@ const TRANSITIONS = {
   received: ['buyer', ['accepted', 'posted'], 'received'],
 };
 
+const LISTING_CHANGED = 'the seller has just changed this listing';
+
 /**
  * Buying is direct: the order is placed and the copy reserved for the buyer
  * at once, with no answer needed from the seller. A priced copy paid through
@@ -1085,6 +1098,11 @@ async function addRequest(ctx, input) {
     copy = await env.DB.prepare('SELECT * FROM copies WHERE id = ?').bind(copyId).first();
   }
   if (copy.status !== 'available') throw new HttpError(409, 'someone has just bought this copy');
+  // The page sends what the buyer was looking at. The seller may have edited
+  // it since, and nobody should owe a price they did not see.
+  const shown = publicCopy(copy);
+  const seen = input.seen;
+  if (seen && ['price', 'condition', 'note'].some((k) => seen[k] !== shown[k])) throw new HttpError(409, LISTING_CHANGED);
   const seller = await env.DB.prepare('SELECT * FROM users WHERE uid = ?').bind(copy.uid).first();
   if (!seller || seller.status !== 'active') throw new HttpError(404, 'that copy is not available');
   try {
@@ -1099,12 +1117,14 @@ async function addRequest(ctx, input) {
   const id = newId();
   const at = nowIso();
   // One batch, so two buyers pressing at once cannot both get the copy:
-  // the order is only written while the copy is still available.
+  // the order is only written while the copy is still available, and still
+  // as it was read above.
   const statements = [
     env.DB.prepare(
       'INSERT INTO requests (id, copy_id, book_id, buyer_uid, seller_uid, status, created_at, updated_at)' +
-      " SELECT ?, ?, ?, ?, ?, 'accepted', ?, ? WHERE EXISTS (SELECT 1 FROM copies WHERE id = ? AND status = 'available')"
-    ).bind(id, copy.id, copy.book_id, user.uid, copy.uid, at, at, copy.id),
+      " SELECT ?, ?, ?, ?, ?, 'accepted', ?, ? WHERE EXISTS (SELECT 1 FROM copies WHERE id = ? AND status = 'available'" +
+      ' AND price IS ? AND condition IS ? AND note IS ?)'
+    ).bind(id, copy.id, copy.book_id, user.uid, copy.uid, at, at, copy.id, copy.price, copy.condition, copy.note),
     env.DB.prepare("UPDATE copies SET status = 'reserved', updated_at = ? WHERE id = ? AND status = 'available'" +
       ' AND EXISTS (SELECT 1 FROM requests WHERE id = ?)').bind(at, copy.id, id),
     // Requests left over from before buying went direct are closed.
@@ -1118,7 +1138,10 @@ async function addRequest(ctx, input) {
   }
   await write(ctx, 'request.add', 'request:' + id, null, { copy_id: copy.id }, statements);
   const made = await env.DB.prepare('SELECT id FROM requests WHERE id = ?').bind(id).first();
-  if (!made) throw new HttpError(409, 'someone has just bought this copy');
+  if (!made) {
+    const now = await env.DB.prepare('SELECT status FROM copies WHERE id = ?').bind(copy.id).first('status');
+    throw new HttpError(409, now === 'available' ? LISTING_CHANGED : 'someone has just bought this copy');
+  }
   // An order to be paid for here is news to the seller once it is paid.
   if (!(paymentsEnabled(env) && copy.price > 0)) tell(ctx, copy.uid, 'order', id);
   return { request: { id, copy_id: copy.id, book_id: copy.book_id, status: 'accepted', created_at: at }, existing: false };

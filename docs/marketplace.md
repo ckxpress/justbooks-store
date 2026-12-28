@@ -20,6 +20,7 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 | Add an English book without typing it | the same, but when its ISBN starts 978-0, 978-1 or 979-8, or its title is in English, the details come from Open Library to be checked first (`GET /api/lookup`, `lookup.js`). 200 a day per member; the search box never asks it |
 | See all trades | 交易 tab next to 我的帳戶 → `#/requests` |
 | List a copy: price (0 = free), condition (needs a mobile, and an FPS account name for a priced copy) | any book page → 我有這本，放售 |
+| Change the price, condition or note of a listed copy, until someone orders it | `#/me` → 我放售的書 → 更改, or the book page |
 | See who has a copy | any book page → 書友手上的這本書 |
 | Mark a book as wanted, and see when copies appear | book page → 想要這本; `#/me` |
 | Buy or take a copy at once, then talk and settle | book page → 購買 / 免費索取 → `#/request/<id>` |
@@ -47,6 +48,12 @@ order, and only while the order is open. The list of points is
 (`site/sf-points.js`) runs in the browser, so what someone types about where
 they live is not sent anywhere. The locker list lags SF's, so a well-formed
 number that is not on it is accepted and shown as unlisted.
+
+A listed copy can be edited (`PATCH /api/copies/:id`) only while nobody has
+ordered it, so an order keeps the price and condition it was placed at. The
+buyer's page sends what it was showing (`seen` on `POST /api/requests`); if the
+seller has changed it since, the order is refused and the page reloads. An
+order that is cancelled or lapses frees the copy to be edited again.
 
 The seller can press **這本書已沒有了** (`POST /api/requests/:id/gone`, or
 `PATCH /api/copies/:id` with status `gone`) until the book is posted: the

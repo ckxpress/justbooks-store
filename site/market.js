@@ -541,6 +541,8 @@
     else if (/payment provider/.test(msg)) msg = '付款服務暫時出錯，請稍後再試。';
     else if (/just bought this copy|not available/.test(msg)) msg = '這本書剛剛被其他書友買了。';
     else if (/cannot take orders/.test(msg)) msg = '這位賣家暫時未能接單。';
+    else if (/just changed this listing/.test(msg)) msg = '賣家剛剛更改了這本書的價錢或資料，請看過後再決定。';
+    else if (/no longer listed/.test(msg)) msg = '這本書已不再放售，不能更改。';
     else if (/already been sent/.test(msg)) msg = '書已經寄出，不能再標記為沒有了。';
     else if (/only mark it gone/.test(msg)) msg = '這本書已有人落單，只可以標記為「已沒有了」。';
     else if (/username is taken/.test(msg)) msg = '此用戶名已被使用，請另選一個。';
@@ -902,7 +904,7 @@
           (window.AppNotices ? '<h2 class="section-title">通知</h2><div id="mk-notices"></div>' : '') +
           '<h2 class="section-title">邀請朋友</h2><div id="mk-invites"><p class="mk-faint">載入中…</p></div>' +
           '<h2 class="section-title">我放售的書（' + copies.length + '）</h2>' +
-          (copies.length ? '<ul class="mk-list">' + copies.map(copyRowMine).join('') + '</ul>'
+          (copies.length ? '<ul class="mk-list" id="mk-mine">' + copies.map(function (c) { return copyRowMine(c); }).join('') + '</ul>'
             : '<p class="mk-faint">還沒有。打開任何一本書的頁面，按「我有這本，放售」。</p>') +
           '<h2 class="section-title">想要的書（' + wants.length + '）</h2>' +
           (wants.length ? '<ul class="mk-list">' + wants.map(wantRow).join('') + '</ul>'
@@ -982,13 +984,23 @@
             }
           }, function (err) { handle(err, form); });
         });
-        box.querySelectorAll('[data-withdraw]').forEach(function (b) {
-          b.addEventListener('click', function () {
-            if (!confirm('停止放售這本書？')) return;
-            call('DELETE', '/api/copies/' + encodeURIComponent(b.dataset.withdraw)).then(function () {
-              renderMe(box);
-            }, function (err) { handle(err, box); });
-          });
+        var mineList = box.querySelector('#mk-mine');
+        if (mineList) mineList.addEventListener('click', function (e) {
+          var b = e.target.closest('[data-withdraw], [data-edit]');
+          if (!b) return;
+          if (b.dataset.edit) {
+            var c = copies.filter(function (x) { return x.id === b.dataset.edit; })[0];
+            var row = b.closest('li');
+            editCopy(mineList, row, c, false, function (now) {
+              Object.assign(c, now);
+              row.outerHTML = copyRowMine(c, '已儲存');
+            });
+            return;
+          }
+          if (!confirm('停止放售這本書？')) return;
+          call('DELETE', '/api/copies/' + encodeURIComponent(b.dataset.withdraw)).then(function () {
+            renderMe(box);
+          }, function (err) { handle(err, box); });
         });
         box.querySelectorAll('[data-unwant]').forEach(function (b) {
           b.addEventListener('click', function () {
@@ -1230,11 +1242,15 @@
     });
   }
 
-  function copyRowMine(c) {
+  /* `saved` is said beside the buttons of a row just changed. */
+  function copyRowMine(c, saved) {
     var status = c.status === 'reserved' ? '<span class="mk-tag">已有人落單</span>' : c.status === 'hidden' ? '<span class="mk-tag">已被隱藏</span>' : '';
     return '<li>' + bookLink(c.book_id, c.title) + ' ' + status +
       '<div class="mk-faint">' + esc(price(c.price)) + ' · ' + esc(CONDITION[c.condition] || '狀況未填') + '</div>' +
-      (c.status === 'available' ? '<button class="linkish" type="button" data-withdraw="' + esc(c.id) + '">停止放售</button>' : '') +
+      (c.note ? '<div class="mk-quote">' + esc(c.note) + '</div>' : '') +
+      (c.status === 'available' ? '<button class="linkish" type="button" data-edit="' + esc(c.id) + '">更改</button> · ' +
+        '<button class="linkish" type="button" data-withdraw="' + esc(c.id) + '">停止放售</button>' : '') +
+      (typeof saved === 'string' ? ' <span class="mk-faint" role="status">' + esc(saved) + '</span>' : '') +
       '</li>';
   }
 
@@ -2127,9 +2143,10 @@
           return '<li><strong>' + esc(price(c.price)) + '</strong> · ' + esc(CONDITION[c.condition] || '狀況未填') + ' · 寄到你的順豐自提點' +
             '<div>' + person(c.owner) + (c.status === 'reserved' ? ' <span class="mk-tag">已售出</span>' : '') + '</div>' +
             (c.note ? '<div class="mk-quote">' + esc(c.note) + '</div>' : '') +
-            (c.status === 'available' && !own ? '<button class="btn primary" type="button" data-ask="' + esc(c.id) + '" data-price="' + esc(c.price === null || c.price === undefined ? '' : c.price) + '">' +
+            (c.status === 'available' && !own ? '<button class="btn primary" type="button" data-ask="' + esc(c.id) + '">' +
               (c.price === null || c.price === undefined ? '我想要' : Number(c.price) === 0 ? '免費索取' : '購買 ' + esc(price(c.price))) + '</button>' : '') +
-            (own ? '<span class="mk-faint">（你放售的）</span>' : ' ' + reportLink('copy', c.id)) + '</li>';
+            (own ? '<span class="mk-faint">（你放售的）</span>' +
+              (c.status === 'available' ? ' <button class="linkish" type="button" data-edit="' + esc(c.id) + '">更改</button>' : '') : ' ' + reportLink('copy', c.id)) + '</li>';
         }).join('') + '</ul>' : '<p class="mk-faint">暫時沒有人放售這本書。你手上有的話，按「我有這本，放售」並填上價錢，其他書友就可以向你購買或索取。</p>') +
         (d.wanted ? '<p class="mk-faint">' + d.wanted + ' 位書友想要這本書。</p>' : '') +
         '<div class="mk-actions"><button class="btn primary" type="button" id="mk-list">我有這本，放售</button>' +
@@ -2137,8 +2154,16 @@
         (/^community:/.test(id) ? '<p class="mk-faint">這項書目由書友新增。' + reportLink('book', id) + '</p>' : '');
       safetyLinks(host, function () {});
 
+      function copyOf(copyId) { return copies.filter(function (c) { return c.id === copyId; })[0]; }
+      function openEdit(b, draft) {
+        host.querySelector('#mk-form-host').innerHTML = '';
+        editCopy(host, b.closest('li'), copyOf(b.dataset.edit), true, function () { location.reload(); }, draft);
+      }
       host.querySelectorAll('[data-ask]').forEach(function (b) {
-        b.addEventListener('click', function () { askFor(b.dataset.ask, b.dataset.price, host, b); });
+        b.addEventListener('click', function () { askFor(copyOf(b.dataset.ask), host, b); });
+      });
+      host.querySelectorAll('[data-edit]').forEach(function (b) {
+        b.addEventListener('click', function () { openEdit(b); });
       });
       host.querySelector('#mk-want').addEventListener('click', function (e) {
         var b = e.currentTarget;
@@ -2149,11 +2174,20 @@
       });
       host.querySelector('#mk-list').addEventListener('click', function () {
         if (!signedIn()) { handle({ status: 401 }); return; }
+        closeEdit(host);
         listForm(host.querySelector('#mk-form-host'), id);
       });
       if (signedIn()) {
         var draft = takeDraft(ids);
-        if (draft) {
+        // A change they were making to a copy already listed. If it has been
+        // sold or withdrawn meanwhile there is nothing to change, and it must
+        // not turn into a second listing.
+        var editing = draft && draft.copy;
+        var editButton = editing && Array.prototype.filter.call(host.querySelectorAll('[data-edit]'), function (b) { return b.dataset.edit === editing; })[0];
+        if (editButton) {
+          openEdit(editButton, draft);
+          host.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else if (draft && !editing) {
           var draftHost = host.querySelector('#mk-form-host');
           draftHost.insertAdjacentHTML('beforebegin', '<p class="mk-status">還差一步：核對資料後按「放售」，其他書友才會看到這本書。</p>');
           listForm(draftHost, id, draft);
@@ -2207,17 +2241,27 @@
   }
 
   /* Buying is direct: the order is placed at once, then paid on its page. */
-  function askFor(copyId, priceText, host, b) {
+  function askFor(c, host, b) {
     if (!signedIn()) { handle({ status: 401 }); return; }
-    var p = priceText === '' ? null : Number(priceText);
+    var p = c.price === null || c.price === undefined ? null : Number(c.price);
     var ask = p === null ? '確定要這本書？價錢未定，請之後在訊息中與賣家商討。'
       : p === 0 ? '確定索取這本免費的書？'
       : '確定以 ' + price(p) + ' 購買？' + (payOn ? '落單後請在 30 分鐘內以 FPS 付款。' : '');
     if (!confirm(ask)) return;
     b.disabled = true;
-    call('POST', '/api/requests', { copy_id: copyId }).then(function (d) {
+    // With what the page shows, so an edit made since is not agreed to unseen.
+    var seen = { price: p, condition: c.condition, note: c.note };
+    call('POST', '/api/requests', { copy_id: c.id, seen: seen }).then(function (d) {
       location.hash = '#/request/' + encodeURIComponent(d.request.id);
-    }, function (err) { b.disabled = false; handle(err, host); });
+    }, function (err) {
+      b.disabled = false;
+      if (/just changed this listing/.test((err && err.message) || '')) {
+        handle(err); // an alert, so it is read before the page changes
+        location.reload();
+        return;
+      }
+      handle(err, host);
+    });
   }
 
   /* A listing not finished yet: carried from 我的書架 to the book page, and
@@ -2245,7 +2289,24 @@
     Nav.go(BookUrl.href({ id: bookId }));
   }
 
-  function listForm(host, bookId, draft) {
+  function closeEdit(root) {
+    root.querySelectorAll('.mk-edit').forEach(function (n) { n.remove(); });
+  }
+
+  /* The listing form under a copy's own row, one open at a time under `root`.
+     `keep` says the page can reopen it from a draft, as the book page does. */
+  function editCopy(root, row, c, keep, done, draft) {
+    var open = row.querySelector('.mk-edit');
+    closeEdit(root);
+    if (open) return; // pressed again: closed
+    var host = document.createElement('div');
+    host.className = 'mk-edit';
+    row.appendChild(host);
+    listForm(host, c.book_id, draft || { price: c.price, condition: c.condition, note: c.note }, { copy: c, keep: keep, done: done });
+  }
+
+  /* Lists a copy, or with `edit` changes one already listed. */
+  function listForm(host, bookId, draft, edit) {
     loadMe().then(function () {
       host.innerHTML = '<form class="mk-form" id="mk-copy">' +
         '<label><span>價錢 (HK$)</span><input name="price" type="number" min="0" step="1" inputmode="decimal" placeholder="0 = 免費送出；留空 = 未定價"></label>' +
@@ -2257,8 +2318,10 @@
         '<div class="mk-payee" id="mk-payee" hidden><label><span>收款戶口名稱</span><input name="payout_name" maxlength="80" placeholder="銀行戶口上的英文名"></label>' +
         '<p class="mk-faint">須與銀行戶口姓名相同，只用於轉賬給你。書款會以 FPS 轉到你的手機號碼' + (me.phone ? ' ' + esc(me.phone) : '') + '。</p></div>' +
         '<p class="mk-faint">有人購買後，你會看到對方的順豐自提點，把書寄到那裏。</p>' +
-        '<button class="btn primary" type="submit">放售</button></form>';
+        (edit ? '<div class="mk-actions"><button class="btn primary" type="submit">儲存</button><button class="btn ghost" type="button" data-cancel>取消</button></div></form>'
+          : '<button class="btn primary" type="submit">放售</button></form>');
       var form = host.querySelector('#mk-copy');
+      if (edit) form.querySelector('[data-cancel]').addEventListener('click', function () { host.remove(); });
       ['price', 'condition', 'note', 'payout_name'].forEach(function (k) {
         if (draft && draft[k] !== null && draft[k] !== undefined) form[k].value = draft[k];
       });
@@ -2284,17 +2347,21 @@
           ? call('PATCH', '/api/me', { payout_fps: me.phone, payout_name: name }).then(function (d) { me = d.user; showPayee(); })
           : Promise.resolve();
         ready.then(function () {
-          return call('POST', '/api/copies', Object.assign({ book_id: bookId }, fields));
+          return edit ? call('PATCH', '/api/copies/' + encodeURIComponent(edit.copy.id), fields)
+            : call('POST', '/api/copies', Object.assign({ book_id: bookId }, fields));
         }).then(function (d) {
+          if (edit) { edit.done(d.copy); return; }
           host.innerHTML = '<p>已開始放售。' + (d.wanted ? d.wanted + ' 位書友想要這本書，他們會在帳戶頁看到。' : '') + '</p>';
           setTimeout(function () { location.reload(); }, 1200);
         }, function (err) {
-          if (needsProfile(err) || (err && err.status === 401)) keepDraft(bookId, Object.assign({ payout_name: name }, fields));
+          if ((!edit || edit.keep) && (needsProfile(err) || (err && err.status === 401))) {
+            keepDraft(bookId, Object.assign({ payout_name: name }, fields, edit ? { copy: edit.copy.id } : {}));
+          }
           handle(err, form);
         });
       });
     }, function (err) {
-      if (draft) keepDraft(bookId, draft);
+      if (draft && !edit) keepDraft(bookId, draft);
       handle(err, host);
     });
   }

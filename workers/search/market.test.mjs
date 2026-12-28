@@ -547,6 +547,53 @@ check('refund shows for the admin', r.json.payouts.length === 1 && r.json.payout
     /自動取消/.test(db.prepare("SELECT body FROM messages WHERE request_id = ? AND sender_uid = 'system'").get(er).body));
 }
 
+// A seller changes a listed copy; an order keeps what it was placed at.
+{
+  let x = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', condition: 'good', price: 45, note: '有筆記' });
+  const id = x.json.copy.id;
+  const seen = { price: 45, condition: 'good', note: '有筆記' };
+  const row = () => db.prepare('SELECT price, condition, note, status FROM copies WHERE id = ?').get(id);
+  r = await call('PATCH', '/api/copies/' + id, B, { price: 1 });
+  check('nobody else can edit a copy', r.status === 404 && row().price === 45, r);
+  r = await call('PATCH', '/api/copies/' + id, A, { price: 55, condition: 'fair' });
+  check('the seller changes price and condition', r.status === 200 && r.json.copy.price === 55 && row().price === 55 && row().condition === 'fair' && row().note === '有筆記', r);
+  r = await call('POST', '/api/requests', B, { copy_id: id, seen });
+  check('a buyer who saw the old price is not held to the new one', r.status === 409 && /changed this listing/.test(r.json.error) && row().status === 'available', r);
+
+  // The edit lands between the order's read of the copy and its write.
+  const real = env.DB;
+  const during = (sql, act) => {
+    let done = false;
+    env.DB = { ...real, batch: async (list) => {
+      if (!done && list.some((s) => s.sql.startsWith(sql))) { done = true; act(); }
+      return real.batch(list);
+    } };
+  };
+  during('INSERT INTO requests', () => db.prepare('UPDATE copies SET price = 65 WHERE id = ?').run(id));
+  r = await call('POST', '/api/requests', B, { copy_id: id, seen: { price: 55, condition: 'fair', note: '有筆記' } });
+  env.DB = real;
+  check('nor one caught by an edit at the same moment', r.status === 409 && /changed this listing/.test(r.json.error) && row().status === 'available', r);
+
+  // The order lands between the edit's read and its write.
+  during('UPDATE copies', () => db.prepare("UPDATE copies SET status = 'reserved' WHERE id = ?").run(id));
+  r = await call('PATCH', '/api/copies/' + id, A, { price: 99 });
+  env.DB = real;
+  check('an order placed during an edit keeps its price', r.status === 409 && row().price === 65, r);
+  db.prepare("UPDATE copies SET status = 'available' WHERE id = ?").run(id);
+
+  r = await call('POST', '/api/requests', B, { copy_id: id, seen: { price: 65, condition: 'fair', note: '有筆記' } });
+  check('ordering at the price shown works', r.status === 200, r);
+  const rid = r.json.request.id;
+  r = await call('PATCH', '/api/copies/' + id, A, { price: 70 });
+  check('and it cannot be edited while ordered', r.status === 409 && row().price === 65, r);
+  await call('POST', '/api/requests/' + rid + '/cancel', B);
+  r = await call('PATCH', '/api/copies/' + id, A, { price: 70 });
+  check('once cancelled it can', r.status === 200 && row().price === 70, r);
+  await call('DELETE', '/api/copies/' + id, A);
+  r = await call('PATCH', '/api/copies/' + id, A, { price: 80 });
+  check('a copy no longer listed cannot be edited', r.status === 409 && row().price === 70, r);
+}
+
 // Free copies never involve payment.
 await call('PATCH', '/api/me', A, { payout_fps: '' });
 r = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', price: 0 });
