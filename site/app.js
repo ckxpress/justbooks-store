@@ -2740,10 +2740,8 @@
 
   function paintOwn(b, mode) {
     var owned = b.classList.contains('owned');
-    if (mode === 'icon') b.textContent = owned ? '✓' : '＋';
-    else if (mode === 'long') b.textContent = owned ? '✓ 已在我的書架' : '＋ 加入我的書架';
-    else if (owned) b.innerHTML = '<span class="own-tick">✓</span> 我有';
-    else b.textContent = '＋ 我有';
+    if (mode === 'long') b.textContent = owned ? '✓ 已在我的書架' : '＋ 加入我的書架';
+    else b.textContent = owned ? '✓' : '＋';
     var label = owned ? '從我的書架移除' : '加入我的書架';
     b.setAttribute('aria-pressed', String(owned));
     b.setAttribute('aria-label', label);
@@ -5037,7 +5035,7 @@
     if (!ids.length) {
       out.push(
         mine
-          ? '<p class="shelf-empty">書架還是空的。在任何書刊上按「＋ 我有」，就會收進這裡。' +
+          ? '<p class="shelf-empty">書架還是空的。在任何書刊上按「＋」，就會收進這裡。' +
             '<br>或者 <a href="#/scan">拍一張書架的照片</a>，自動逐本辨認。</p>'
           : '<p class="shelf-empty">這個分享連結沒有包含任何書刊。</p>'
       );

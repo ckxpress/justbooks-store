@@ -970,11 +970,11 @@ mark {
   align-self: stretch;
   min-width: 0;
 }
-/* The tags on the left and 我有 on the right, at the bottom of the row even
+/* The tags on the left and the shelf button on the right, at the bottom of the row even
    when the text is shorter than the cover. */
 .card-foot {
   display: flex;
-  flex-wrap: wrap; /* on a very narrow phone 我有 drops under the ISBN */
+  flex-wrap: wrap; /* on a very narrow phone the button drops under the ISBN */
   align-items: flex-end;
   gap: 6px 10px;
   margin-top: auto;
@@ -983,8 +983,8 @@ mark {
   flex: 1 1 0;
   min-width: min-content;
 }
-/* A wide screen puts 我有 right after the ISBN, not across the page from it.
-   The space belongs to the tags, so a book without any has 我有 at the left,
+/* A wide screen puts the shelf button right after the ISBN, not across the page from it.
+   The space belongs to the tags, so a book without any has it at the left,
    in line with its text. */
 @media (min-width: 901px) {
   .card-foot {
@@ -997,7 +997,7 @@ mark {
   }
   .card-notes .tagrow:not(:empty) {
     align-items: center;
-    min-height: 27px; /* 我有, so the tags sit level with it */
+    min-height: 27px; /* the button, so the tags sit level with it */
     margin: 0 16px 0 0;
   }
   .card-foot .own-inline {
@@ -1501,15 +1501,26 @@ a.tag-link:focus-visible {
 }
 .own-inline {
   flex: none;
+  box-sizing: border-box;
+  width: 44px; /* the same for + and the tick, so a tap moves nothing */
+  min-height: 27px;
   margin-left: auto;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 15px; /* a sign on its own, so larger than the words beside it */
+  line-height: 19px;
   color: var(--text-soft);
   background: var(--bg-elev);
   border: 1px solid var(--line-strong);
   border-radius: 999px;
-  padding: 3px 11px;
+  padding: 3px 0;
+  text-align: center;
   cursor: pointer;
+}
+/* Room for a finger above and below. */
+.own-inline::after {
+  content: '';
+  position: absolute;
+  inset: -9px 0;
 }
 /* Only where there is a pointer: a phone keeps :hover after a tap, which
    would leave the whole button in the accent color. */
@@ -1519,8 +1530,8 @@ a.tag-link:focus-visible {
     color: var(--accent-ink);
   }
 }
-/* On the shelf, only the tick takes the accent color. */
-.own-tick {
+/* On the shelf, only the tick takes the accent color, not the outline. */
+.own-inline.owned {
   color: var(--accent-ink);
 }
 

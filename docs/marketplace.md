@@ -191,7 +191,7 @@ Setup:
 The shelf lives in the `shelves` table (`GET /api/me/shelf`, `POST
 /api/me/shelf/merge`, `PUT`/`DELETE /api/me/shelf/:id`) and is read from there
 on each page load; the page keeps it in memory only. Adding a book needs an
-account, so ＋ 我有 sends a signed-out reader to sign in. A shelf left in a
+account, so ＋ sends a signed-out reader to sign in. A shelf left in a
 browser from before (localStorage `shelf.owned`, or carried from jimbocho.app)
 is merged into the account at the next signed-in load and then removed.
 Writes are optimistic and undone with a message if the API refuses them.
