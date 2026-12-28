@@ -106,13 +106,18 @@ function authors(value) {
     .slice(0, 10);
 }
 
+/** Whether the import keeps a feed record. tools/new-3ook.js asks this too. */
+function hasTitle(b) {
+  return Boolean(b && b.id && text(b.name));
+}
+
 function parse(ctx) {
   const data = JSON.parse(ctx.text);
   const rows = Array.isArray(data) ? data : data.list || data.records || [];
   if (!Array.isArray(rows)) throw new Error('3ook feed did not contain an array of records');
 
   return rows
-    .filter((b) => b && b.id && text(b.name))
+    .filter(hasTitle)
     .map((b) => {
       const price = (b.prices && b.prices[0]) || {};
       const hkd = price.priceInDecimalByCurrency && price.priceInDecimalByCurrency.hkd;
@@ -146,4 +151,4 @@ function parse(ctx) {
     });
 }
 
-module.exports = { parse, id: '3ook', label: '3ook.com store feed' };
+module.exports = { parse, hasTitle, id: '3ook', label: '3ook.com store feed' };

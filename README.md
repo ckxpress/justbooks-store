@@ -149,7 +149,7 @@ GitHub Actions does all of it:
 | Deploy site | when `site/` changes on `main` | Publishes to GitHub Pages |
 | Deploy API Worker | when the Worker changes on `main` | Tests it, updates the tables, deploys to Cloudflare |
 | Refresh 3ook availability | daily | Updates the links to 3ook.com |
-| Rebuild catalogue | weekly for 3ook.com, monthly for every source | Imports, rebuilds the database, updates D1 and R2, publishes |
+| Rebuild catalogue | weekly for 3ook.com and on days it has new titles, monthly for every source | Imports, rebuilds the database, updates D1 and R2, publishes |
 | English titles | by hand | Adds the most read English books on Open Library to search, or removes them. By default it only shows the plan |
 
 Deploying the Worker and rebuilding the catalogue need repository secrets. They

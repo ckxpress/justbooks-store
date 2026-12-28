@@ -187,7 +187,8 @@ build four times. Every module-level `const` goes above `main()`.
 
 This part is for the maintainer. GitHub Actions does all of it, so it needs no
 computer: the site and the Worker deploy when a change reaches `main`, and
-**Rebuild catalogue** runs weekly for 3ook.com and monthly for every source.
+**Rebuild catalogue** runs weekly for 3ook.com, on any day 3ook.com has new
+titles, and monthly for every source.
 
 To rebuild by hand, run **Rebuild catalogue** from the Actions tab. Name the
 datasets to import only those, and tick the D1 option, or search will not see

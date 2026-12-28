@@ -1,9 +1,12 @@
-# Keeps the 3ook.com links and covers fresh, without rebuilding anything.
+# Keeps the 3ook.com links fresh, and starts a rebuild when 3ook.com has titles
+# the catalogue does not hold yet.
 #
 # site/data/3ook-links.json is a standalone file: nothing but the browser reads
 # it does not feed the database, and it does not touch R2 or D1. So it can be
 # refreshed on its own schedule rather than waiting for a catalogue rebuild,
-# which uploads 473 MiB and should be asked for rather than triggered.
+# which uploads about 500 MB. New titles do need that rebuild, so the last step
+# starts one, on the days there are any (k's choice, 28 Dec 2026; they used to
+# wait for the weekly import, up to a week).
 #
 # Cheap because 3ook publishes its catalogue: tools/fetch-3ook.js reads it in
 # about 24 requests, where it used to fetch 1,909 store pages and 267 MB. It
@@ -20,7 +23,7 @@ on:
 
 permissions:
   contents: write
-  actions: write   # to start Deploy site; see the note on GITHUB_TOKEN below
+  actions: write   # to start the other workflows; see the note on GITHUB_TOKEN below
 
 # Never two of these at once, and never while a catalogue rebuild is running:
 # both commit to main and the loser would be rejected.
@@ -41,6 +44,13 @@ jobs:
       - name: Read 3ook's catalogue
         run: npm run 3ook
 
+      - name: Look for titles the catalogue does not hold
+        id: titles
+        run: |
+          count=$(node tools/new-3ook.js)
+          echo "$count new"
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+
       - name: Commit if anything changed
         id: commit
         run: |
@@ -55,6 +65,9 @@ jobs:
               const m = require('./site/data/3ook-links.json');
               process.stdout.write(Object.keys(m.books).length.toLocaleString('en-US') + ' ISBNs of ' + m.catalogue.toLocaleString('en-US') + ' titles');
             ")"
+            # Main may have moved since the checkout: a merged pull request
+            # made this push fail on 23 Dec 2026.
+            git pull -q --rebase origin main
             git push origin HEAD:main
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
@@ -65,10 +78,21 @@ jobs:
       # copy of the publish steps here, this asks deploy.yml to run, which it
       # accepts because it declares workflow_dispatch.
       - name: Publish the site
-        if: steps.commit.outputs.changed == 'true'
+        # A rebuild publishes the site itself.
+        if: steps.commit.outputs.changed == 'true' && steps.titles.outputs.count == '0'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run deploy.yml --ref main
+
+      # It waits for this job to end, because both are in the `catalogue` group.
+      # If it fails, the titles are still new tomorrow and it is started again.
+      - name: Import the new titles
+        if: steps.titles.outputs.count != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh workflow run rebuild.yml --ref main
+          -f datasets=3ook -f cover_limit=0 -f publish=true -f sync_d1=true
 
       - name: Summary
         if: always()
@@ -84,6 +108,7 @@ jobs:
                 console.log('| titles in their store | ' + m.catalogue.toLocaleString('en-US') + ' |');
                 console.log('| carrying a usable ISBN | ' + m.withIsbn.toLocaleString('en-US') + ' |');
                 console.log('| linkable from here | ' + Object.keys(m.books).length.toLocaleString('en-US') + ' |');
+                console.log('| new, being imported | ${{ steps.titles.outputs.count }} |');
                 console.log('| changed this run | ${{ steps.commit.outputs.changed }} |');
               "
             fi

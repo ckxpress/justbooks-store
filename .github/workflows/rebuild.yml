@@ -44,7 +44,10 @@ on:
   schedule:
     # Two cadences, because the sources move at two speeds.
     #
-    # Weekly, 3ook only. It is a working bookshop rather than a registry: new
+    # Weekly, 3ook only. New titles do not wait for this: 3ook.yml starts the
+    # same import on any day there are some. This run is for what that check
+    # does not look at: changed details, new covers and titles taken down.
+    # It is a working bookshop rather than a registry: new
     # titles appear continuously, and about five hundred of them exist in no
     # national bibliography, so until this runs they are in no catalogue at
     # all. Importing one dataset skips re-fetching fifteen others and the
@@ -310,6 +313,9 @@ jobs:
               const m = require('./site/data/manifest.json');
               process.stdout.write(m.totalBooks.toLocaleString('en-US') + ' books, ' + m.coversFound.toLocaleString('en-US') + ' covers');
             ")"
+            # Main may have moved in the quarter of an hour since the checkout,
+            # and a refused push here stops the site from being published.
+            git pull -q --rebase origin main
             git push origin HEAD:main
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
