@@ -533,7 +533,7 @@
     return onHome() ? location.hash || '#/' : location.pathname;
   }
 
-  /** For site/market.js: a book taken off sale has joined the shelf. */
+  /** For site/market.js: a book taken off sale, or bought, has joined the shelf. */
   window.ShelfKept = function (id, entry) { Shelf.kept(id, entry); };
   window.Nav = { go: go, here: here, rename: rename };
 

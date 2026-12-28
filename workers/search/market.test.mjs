@@ -267,9 +267,36 @@ check('seller cannot mark received', r.status === 403, r);
 r = await call('POST', '/api/requests/' + reqId + '/posted', A);
 check('seller marks posted', r.status === 200 && r.json.request.status === 'posted', r);
 r = await call('POST', '/api/requests/' + reqId + '/received', B);
+const arrived = r;
 check('buyer marks received', r.status === 200 && r.json.request.status === 'received', r);
 r = await call('GET', '/api/requests/' + reqId, A);
 check('once received, the seller no longer sees the pickup point', !r.json.request.ship_to, r.json.request.ship_to);
+{
+  const book = arrived.json.request.book_id;
+  const shelf = async (tok) => (await call('GET', '/api/me/shelf', tok)).json.items;
+  check('received, the book joins the buyer\'s shelf, without a price', arrived.json.shelf.id === book && (await shelf(B))[book].p === null, arrived.json.shelf);
+  check('and not the seller\'s', !(await shelf(A))[book]);
+
+  // Orders finished before that was built.
+  const BOUGHT = fs.readFileSync(path.join(root, 'tools', 'd1', 'shelve-bought.sql'), 'utf8');
+  const drop = () => call('DELETE', '/api/me/shelf/' + encodeURIComponent(book), B);
+  const again = () => { db.exec("DELETE FROM revisions WHERE action = 'shelf.bought'"); db.exec(BOUGHT); };
+  await drop();
+  db.exec(BOUGHT);
+  const at = db.prepare("SELECT at FROM revisions WHERE action = 'request.received' AND target = ?").get('request:' + reqId).at;
+  check('an earlier purchase is put there, as of the day it came', (await shelf(B))[book].at === at && Object.keys(await shelf(A)).length === 0);
+  await drop();
+  db.exec(BOUGHT);
+  check('only once: a book since removed stays removed', !(await shelf(B))[book]);
+  db.exec("INSERT INTO copies (id, book_id, uid, status, created_at, updated_at) VALUES ('resold', '" + book + "', 'buyer-b', 'gone', '2999', '2999')");
+  again();
+  check('nor one they have sold on', !(await shelf(B))[book]);
+  db.exec("DELETE FROM copies WHERE id = 'resold'");
+  await call('PUT', '/api/me/shelf/' + encodeURIComponent(book), B, { p: 30 });
+  again();
+  check('one already there is left as it was', (await shelf(B))[book].p === 30);
+  await drop();
+}
 check('received copy is gone', db.prepare('SELECT status FROM copies WHERE id = ?').get(copyId).status === 'gone');
 
 r = await call('GET', '/api/requests', B);
@@ -687,7 +714,7 @@ check('suspended account cannot write', r.status === 403, r);
 
 /* ------------------------------------------------ held books rank first */
 {
-  db.exec("DELETE FROM copies");
+  db.exec("DELETE FROM copies; DELETE FROM shelves");
   db.exec(`INSERT INTO books (rowid, id, dataset, title, title_display, zh_first, authors, publisher, year, isbn, language, cover)
     VALUES (20, 'hkpl-2025:a', 'hkpl-2025', '香港小說選甲', '香港小說選甲', 0, '甲', '商務', 2020, '', 'zh', ''),
            (21, 'hkpl-2025:b', 'hkpl-2025', '香港小說選乙', '香港小說選乙', 0, '乙', '商務', 2021, '', 'zh', ''),

@@ -1821,7 +1821,8 @@
       (q.role === 'buyer' && q.status === 'accepted' ? '<a href="#/me">' + (q.ship_to ? '更改' : '選擇自提點') + '</a>' : '') + '</div>';
   }
 
-  function renderRequest(box, id) {
+  /* `shelved`: the book has just joined the buyer's shelf, which is said once. */
+  function renderRequest(box, id, shelved) {
     call('GET', '/api/requests/' + encodeURIComponent(id)).then(function (d) {
       var q = d.request;
       var other = q.role === 'buyer' ? q.seller : q.buyer;
@@ -1864,7 +1865,7 @@
         (pay ? '<p class="mk-faint">付款：' + esc(PAYMENT_STATUS[pay.status] || pay.status) + ' · HK$' + esc(pay.amount) +
           (q.role === 'seller' && pay.payout !== undefined ? '，你會收到 HK$' + esc(pay.payout) + (pay.fee ? '（扣除平台費 HK$' + esc(pay.fee) + '）' : '') : '') +
           '</p>' : '') +
-        '<p>' + esc(guide) + '</p><div class="mk-actions">' + actions + '</div><div id="mk-pay"></div>' +
+        '<p>' + esc(guide) + (shelved ? '書已加入<a href="#/shelf">我的書架</a>。' : '') + '</p><div class="mk-actions">' + actions + '</div><div id="mk-pay"></div>' +
         '<h2 class="section-title">訊息</h2><ul class="mk-messages">' +
         q.messages.map(function (m) {
           if (m.sender_uid === 'system') return '<li class="mk-system"><span class="mk-faint">' + esc(m.body) + '</span></li>';
@@ -1884,8 +1885,9 @@
           if (b.dataset.act === 'gone' && !confirm('確定這本書已沒有了？訂單會取消，書會停止放售' +
             (paid ? '，已付的款項會退回買家' : '') + '。')) return;
           b.disabled = true;
-          call('POST', '/api/requests/' + encodeURIComponent(id) + '/' + b.dataset.act).then(function () {
-            renderRequest(box, id);
+          call('POST', '/api/requests/' + encodeURIComponent(id) + '/' + b.dataset.act).then(function (d) {
+            if (d.shelf) window.ShelfKept(d.shelf.id, { p: d.shelf.p, at: d.shelf.at });
+            renderRequest(box, id, !!d.shelf);
           }, function (err) { b.disabled = false; handle(err, b.parentNode); });
         });
       });

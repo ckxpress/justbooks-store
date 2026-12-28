@@ -858,10 +858,7 @@ async function patchCopy(ctx, id, input) {
   if (keep) {
     // Their shelf may have it under another record of the same book. The
     // price is only for them, and fills in the form if they list it again.
-    const ids = await recordsOf(env, c.book_id);
-    const held = await env.DB.prepare('SELECT 1 FROM shelves WHERE uid = ? AND book_id IN (' + holes(ids) + ')')
-      .bind(user.uid, ...ids).first();
-    if (!held) {
+    if (!(await onShelf(env, user.uid, c.book_id))) {
       shelf = { id: c.book_id, p: c.price, at: nowIso() };
       statements.push(env.DB.prepare(
         "INSERT OR IGNORE INTO shelves (uid, book_id, price, added_at) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM copies WHERE id = ? AND status = 'gone')"
@@ -981,6 +978,17 @@ function shelfPrice(p) {
   const n = Number(p);
   if (!Number.isFinite(n) || n < 0 || n > MAX_PRICE) throw new HttpError(400, 'bad price');
   return n;
+}
+
+/** Whether they have the book, under any of its records. */
+async function onShelf(env, uid, bookId) {
+  const ids = await recordsOf(env, bookId);
+  return !!(await env.DB.prepare('SELECT 1 FROM shelves WHERE uid = ? AND book_id IN (' + holes(ids) + ')').bind(uid, ...ids).first());
+}
+
+/** Whether a book is still to be added to a shelf, and fits. */
+async function roomOnShelf(env, uid, bookId) {
+  return !(await onShelf(env, uid, bookId)) && (await shelfCount(env, uid)) < SHELF_MAX;
 }
 
 function activeOnly(user) {
@@ -1164,6 +1172,7 @@ async function moveRequest(ctx, id, action) {
       .bind(t[2], at, id, r.status),
   ];
   const payment = await env.DB.prepare('SELECT * FROM payments WHERE request_id = ?').bind(id).first();
+  let shelf;
   if (action === 'accept') {
     const copy = await env.DB.prepare('SELECT status, price FROM copies WHERE id = ?').bind(r.copy_id).first();
     if (!copy || copy.status !== 'available') throw new HttpError(409, 'that copy is no longer available');
@@ -1201,6 +1210,13 @@ async function moveRequest(ctx, id, action) {
         "UPDATE payments SET status = 'payout_due', released_at = ?, updated_at = ? WHERE id = ? AND status = 'paid'"
       ).bind(at, at, payment.id));
     }
+    // The book is the buyer's now. No price: what they paid is not an asking price.
+    if (await roomOnShelf(env, user.uid, r.book_id)) {
+      shelf = { id: r.book_id, p: null, at };
+      statements.push(env.DB.prepare(
+        "INSERT OR IGNORE INTO shelves (uid, book_id, price, added_at) SELECT ?, ?, NULL, ? WHERE EXISTS (SELECT 1 FROM requests WHERE id = ? AND status = 'received')"
+      ).bind(user.uid, r.book_id, at, id));
+    }
   }
   await write(ctx, 'request.' + action, 'request:' + id, { status: r.status }, { status: t[2] }, statements);
   // The book has arrived: pay the seller straight away when that is on.
@@ -1215,7 +1231,7 @@ async function moveRequest(ctx, id, action) {
     if (role === 'seller') tell(ctx, r.buyer_uid, 'cancelled', id);
     else if ((payment && payment.status === 'paid') || !(await needsPayment(env, r))) tell(ctx, r.seller_uid, 'cancelled', id);
   }
-  return getRequest(ctx, id);
+  return { ...(await getRequest(ctx, id)), shelf };
 }
 
 /**
