@@ -269,7 +269,7 @@ function schemaOrg({ row }, name, url) {
     url,
     name,
     ...(authors.length ? { author: authors.map((a) => ({ '@type': 'Person', name: a })) } : {}),
-    ...(row.publisher ? { publisher: { '@type': 'Organization', name: row.publisher } } : {}),
+    ...(row.publisher && !ScopePath.isPlaceholder(row.publisher) ? { publisher: { '@type': 'Organization', name: row.publisher } } : {}),
     ...(row.year ? { datePublished: String(row.year) } : {}),
     ...(row.show_isbn || BookUrl.isbnOf(row) ? { isbn: row.show_isbn || row.isbn } : {}),
     ...(row.language && row.language !== 'und' ? { inLanguage: row.language } : {}),

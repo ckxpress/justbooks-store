@@ -206,7 +206,7 @@ export async function editPage(ctx, write, kind, id, input) {
     if (name && name !== page.chosen) {
       const slug = ScopePath.scopeSlug(name);
       if ([...name].length > NAME_MAX) throw new ClaimError(400, 'name is too long');
-      if (ScopePath.isPlaceholder(name) || (slug === 'x' && name.toLowerCase() !== 'x')) throw new ClaimError(400, 'that is not a name');
+      if (ScopePath.isPlaceholder(name) || (kind === 'author' && AuthorNames.nobody(name)) || (slug === 'x' && name.toLowerCase() !== 'x')) throw new ClaimError(400, 'that is not a name');
       if (offensive(name)) throw new ClaimError(400, 'offensive words');
       if (await taken(env, kind, found, name, slug)) throw new ClaimError(409, 'another ' + kind + ' has that name');
       statements.push(env.DB.prepare(`INSERT OR IGNORE INTO ${kind}_addresses (slug, ${kind}) VALUES (?, ?)`).bind(slug, page.anchor));

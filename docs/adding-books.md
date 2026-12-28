@@ -38,8 +38,11 @@ list has up to 2,000 books, and so has a day.
 any member: a collector's spreadsheet, mostly of books the catalogue lacks. The
 file that 匯出書架 saves goes in there too. It differs from a publisher's list:
 
-- 書名, 作者 and 出版社 are needed for a book that is added. One the catalogue
-  has needs only enough to be found.
+- 書名, and 作者 or 出版社, are needed for a book that is added. One the
+  catalogue has needs only enough to be found.
+- A missing author is saved as 佚名, a missing publisher as 出版者不詳. Neither
+  has a page, so nobody can ask to run one, and two books that both have it do
+  not count as alike for that.
 - Old books have no ISBN. A line with the very title, and the publisher or an
   author, of a book in the catalogue counts as that book, unless the years
   differ. The member can say it is not.

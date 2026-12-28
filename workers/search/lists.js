@@ -7,6 +7,8 @@
  * approved, and not hidden since, is trusted: their next goes straight in.
  * docs/adding-books.md says how it behaves.
  */
+import AuthorNames from '../../site/author-names.js';
+import ScopePath from '../../site/scope-path.js';
 import { sameBookIds } from './book.js';
 import { BookError, checkLines, LIST_ROWS, recordOf, save } from './books.js';
 import { bookRow } from './record.js';
@@ -16,6 +18,10 @@ import { findSimilar, likely } from './similar.js';
 export const MEMBER_BOOKS_DAILY = 2000;
 export const SHELF_MAX = 3000;
 const NOTE_CHARS = 500;
+/* Written where a line does not say. Neither gets a page, or counts as
+   something two books have in common: AuthorNames and ScopePath know them. */
+const NO_AUTHOR = '佚名';
+const NO_PUBLISHER = '出版者不詳';
 
 const now = () => new Date().toISOString();
 const holes = (list) => list.map(() => '?').join(',');
@@ -59,6 +65,15 @@ async function shelve(env, uid, ids) {
 
 const onShelf = (env, uid, id) => env.DB.prepare('INSERT OR IGNORE INTO shelves (uid, book_id, price, added_at) VALUES (?, ?, NULL, ?)').bind(uid, id, now());
 
+/** What to write for the author and publisher a line leaves out, or null if it
+ * names neither: such a book could not be told from others of its title. */
+function namesMissing(row) {
+  const author = row.authors && !AuthorNames.nobody(row.authors);
+  const publisher = row.publisher && !ScopePath.isPlaceholder(row.publisher) && !/^(?:[不未][詳详]|佚名|[無无]|n\/?a|unknown)$/i.test(row.publisher);
+  if (!author && !publisher) return null;
+  return { ...(row.authors ? {} : { authors: NO_AUTHOR }), ...(publisher ? {} : { publisher: NO_PUBLISHER }) };
+}
+
 /**
  * POST /api/lists: up to LIST_ROWS books of a member's list. Answers for each
  * line as addList() in books.js does, and besides:
@@ -85,17 +100,22 @@ export async function addMemberList(ctx, write, newId, input) {
       if (!have) throw new BookError(404, 'no such book');
       return { have };
     }
-    const rec = recordOf(one || {});
-    const row = bookRow(rec);
+    let rec = recordOf(one || {});
+    let row = bookRow(rec);
     const sure = !!(one && one.new);
     const found = await findSimilar(env, row);
     if (found.have) return found;
     if (!sure && found.same) return { have: found.same, guess: true };
-    if (!sure && waiting.some((w) => likely(row, w))) return { waiting: true };
+    // 1 is the same title and nothing else to go by.
+    if (!sure && waiting.some((w) => likely(row, w) > 1)) return { waiting: true };
     // Asked last: a book the catalogue has needs no more details.
     if (!found.similar.length || sure) {
-      if (!row.publisher) throw new BookError(400, 'a publisher is required');
-      if (!row.authors) throw new BookError(400, 'an author is required');
+      const missing = namesMissing(row);
+      if (!missing) throw new BookError(400, 'an author or a publisher is required');
+      if (Object.keys(missing).length) {
+        rec = recordOf({ ...one, ...missing });
+        row = bookRow(rec);
+      }
     }
     return { rec, row, sure, similar: found.similar };
   });

@@ -19,16 +19,22 @@
 
 var DERIVE_DERIVED = 'derived';
 
+/** The publisher, unless the record only says that it is not known. */
+function derivePublisher(rec) {
+  return /^\[?出版[者社]不[詳详]\]?$/.test(rec.publisher || '') ? '' : rec.publisher || '';
+}
+
 function buildDescription(rec) {
   var zh = rec.language === 'zh';
   var bits = [];
+  var publisher = derivePublisher(rec);
 
   var kind = rec.classification || (zh ? '書刊' : 'Title');
   var place = rec.place || (zh ? '香港' : 'Hong Kong');
 
   if (zh) {
     bits.push(
-      (kind + '類書刊，' + (rec.publisher ? '由' + rec.publisher : '') + (rec.year ? '於' + rec.year + '年' : '') +
+      (kind + '類書刊，' + (publisher ? '由' + publisher : '') + (rec.year ? '於' + rec.year + '年' : '') +
         '在' + place + '出版。').replace(/，，/g, '，')
     );
     if (rec.edition) bits.push(rec.edition + '。');
@@ -39,7 +45,7 @@ function buildDescription(rec) {
   }
 
   var s = kind + ' published in ' + place;
-  if (rec.publisher) s += ' by ' + rec.publisher;
+  if (publisher) s += ' by ' + publisher;
   if (rec.year) s += ' in ' + rec.year;
   bits.push(s + '.');
 
@@ -56,8 +62,8 @@ function buildDescription(rec) {
  * publisher + year of publication, so state it and mark it derived.
  */
 function buildCopyright(rec) {
-  if (!rec.year && !rec.publisher) return null;
-  var holder = rec.publisher || '';
+  var holder = derivePublisher(rec);
+  if (!rec.year && !holder) return null;
   var parts = ['©'];
   if (rec.year) parts.push(String(rec.year));
   if (holder) parts.push(holder);

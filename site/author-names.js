@@ -163,6 +163,8 @@ var AuthorNames = (function () {
     return [part];
   }
 
+  var lettersOf = function (s) { return s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); };
+
   /** The name in one of those texts, or '' where there is none. */
   function nameOf(text) {
     var s = bare(String(text || '').replace(/\s+/g, ' '));
@@ -200,7 +202,7 @@ var AuthorNames = (function () {
     if (depth(s) < 0) s = s.replace(/[)）]$/, '');
     // [] is a character the source could not write: 釋德[] is many people.
     if (/\[\]|\ufffd|^\d{3,4}\??-/.test(s) || ONLY_ROLES.test(s) || ONLY_LONG.test(s) || LEFTOVER.test(s) || SUFFIX.test(s)) return '';
-    var letters = s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    var letters = lettersOf(s);
     if (NOBODY.test(letters)) return '';
     // What search can find (site/tokenize.js), and more than a stray letter.
     if (!CJK.test(s) && !/[a-z]/i.test(s)) return '';
@@ -208,12 +210,17 @@ var AuthorNames = (function () {
     return s;
   }
 
+  /** Whether a text only says that the author is not known: 佚名, Various. */
+  function nobody(text) {
+    return NOBODY.test(lettersOf(bare(String(text || ''))));
+  }
+
   /** The names in a whole line, each once. */
   function names(line) {
     return split(line).map(nameOf).filter(function (n, i, all) { return n && all.indexOf(n) === i; });
   }
 
-  return { split: split, nameOf: nameOf, names: names, CJK: CJK };
+  return { split: split, nameOf: nameOf, names: names, nobody: nobody, CJK: CJK };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = AuthorNames;

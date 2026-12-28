@@ -1851,13 +1851,15 @@ env.OPEN_SIGNUP = '';
     size = total();
     check('only members send lists', (await mine(lines, {}, null)).status === 401);
     r = await mine(lines);
-    check('a list is checked', states(r) === 'new have similar error error new' && r.json.results[1].guess === true && r.json.status === 'open' &&
-      /publisher is required/.test(r.json.results[3].error) && /author is required/.test(r.json.results[4].error) && r.json.list === '', r);
+    check('a list is checked', states(r) === 'new have similar new new new' && r.json.results[1].guess === true && r.json.status === 'open' &&
+      r.json.list === '', r);
     r = await mine([lines[1]].map((b) => ({ ...b, new: true })));
     check('the member can say it is another book', states(r) === 'new', r);
-    r = await mine(lines, { save: true, own: true });
+    r = await mine([{ title: '甚麼都沒有' }, { title: '等於沒有', authors: '佚名', publisher: '不詳' }]);
+    check('an author or a publisher is needed', states(r) === 'error error' && r.json.results.every((x) => /author or a publisher is required/.test(x.error)), r);
+    r = await mine([...lines.slice(0, 3), ...lines.slice(5)], { save: true, own: true });
     const id = r.json.list;
-    check('the first waits, and nothing is added', states(r) === 'waiting have similar error error waiting' && r.json.results[0].sent && r.json.status === 'open' && total() === size, r);
+    check('the first waits, and nothing is added', states(r) === 'waiting have similar waiting' && r.json.results[0].sent && r.json.status === 'open' && total() === size, r);
     check('but what we have is on the shelf', r.json.shelved === 1 && await shelf() === 'hkpl-2025:w5', await shelf());
     r = await mine([lines[0], { title: '山中來信', same: 'ncl-2025:w1' }], { save: true, own: true, list: id });
     check('nothing waits twice', states(r) === 'waiting have' && !r.json.results[0].sent && r.json.shelved === 1, r);
@@ -1899,6 +1901,16 @@ env.OPEN_SIGNUP = '';
     r = (await call('GET', '/api/admin/recent', K)).json.recent.filter((x) => x.target === 'list:' + big);
     check('the shop sees one line for it', r.length === 1 && r[0].n === 25 && r[0].uid === 'reader-g', r);
 
+    r = await mine([lines[3], lines[4]], { save: true });
+    const [byAuthor, byPublisher] = r.json.results.map((x) => db.prepare('SELECT * FROM books WHERE id = ?').get(x.id));
+    check('the one that is missing is said to be', states(r) === 'added added' && byAuthor.authors === '何立' && byAuthor.publisher === '出版者不詳' &&
+      byPublisher.authors === '佚名' && byPublisher.publisher === '遠岸書屋', [byAuthor, byPublisher]);
+    check('neither has a page to ask for', (await call('GET', '/api/publisher?name=' + encodeURIComponent('出版者不詳'), G)).status === 404 &&
+      (await call('GET', '/api/author?name=' + encodeURIComponent('佚名'), G)).status === 404 &&
+      (await call('POST', '/api/publisher/claim', G, { publisher: '出版者不詳' })).status === 404 &&
+      (await call('POST', '/api/author/claim', G, { author: '佚名' })).status === 404);
+    r = await mine([{ title: '沒有出版社', authors: '周行' }, { title: '沒有作者', publisher: '海角出版社' }, { title: '沒有出版社', authors: '何立' }, { title: '沒有作者', publisher: '遠岸書屋' }]);
+    check('and neither makes two books one', states(r) === 'new new have have', r);
     r = await mine([{ title: '第二份書單', publisher: '遠岸書屋', authors: '何立' }], { save: true, own: true });
     check('later lists go straight in', states(r) === 'added' && r.json.status === 'approved' && (await shelf()).includes(r.json.results[0].id), r);
     await call('POST', '/api/admin/hide', K, { kind: 'list', id: big });
