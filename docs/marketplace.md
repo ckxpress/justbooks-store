@@ -18,7 +18,7 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 | Set a display name, phone and 順豐自提點 (found by address, area or number) | `#/me` |
 | Add a book the catalogue lacks, searchable at once | photograph it (camera icon): with no match, the form appears under the photo, filled in. From a shelf photo, `#/add` |
 | Add an English book without typing it | the same, but when its ISBN starts 978-0, 978-1 or 979-8, or its title is in English, the details come from Open Library to be checked first (`GET /api/lookup`, `lookup.js`). 200 a day per member; the search box never asks it |
-| See all trades | 交易 tab next to 我的帳戶 → `#/requests` |
+| See all trades, or only 出售 / 買入, as a grid or a list | 交易 tab next to 我的帳戶 → `#/requests`, `?show=sold`, `?show=bought` |
 | List a copy: price (0 = free), condition (needs a mobile, and an FPS account name for a priced copy) | `#/shelf` → 放售 under the book, which opens the form on its page. Someone already selling the book is shown that listing instead |
 | List a book just photographed | one book: 放售這本書 over its page, where the photo led. Several: 放售 under each book once it is on the shelf, with the form in the list. The price is asked only after that tap |
 | Change the price, condition or note of a listed copy, until someone orders it | `#/me` → 我放售的書 → 更改, or the book page |

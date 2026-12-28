@@ -2079,26 +2079,63 @@
     askTrades().catch(function () { /* the tab works without it */ });
   }
 
+  /* One trade among the others. The last message is only in the list, which has the room. */
+  function tradeItem(q, list) {
+    var li = document.createElement('li');
+    var who = q.role === 'buyer' ? '向 ' + esc(q.seller_name) + ' 索取' : esc(q.buyer_name) + ' 想要';
+    var href = '#/request/' + encodeURIComponent(q.id);
+    // The cover opens the trade too; the title already says so to a keyboard or a screen reader.
+    li.innerHTML = '<a class="mk-trade-cover" href="' + href + '" tabindex="-1" aria-hidden="true"></a>' +
+      '<div class="mk-trade"><a href="' + href + '">' + (q.news ? '<span class="news-dot"><span class="sr-only">有更新：</span></span>' : '') +
+      esc(q.title || q.book_id) + '</a>' +
+      ' <span class="mk-tag">' + esc(REQUEST_STATUS[q.status] || q.status) + '</span>' +
+      '<div class="mk-faint">' + who + (list ? ' · ' : '<br>') + esc(when(q.updated_at)) + '</div>' +
+      (list && q.last_message ? '<div class="mk-quote">' + esc(q.last_message) + '</div>' : '') + '</div>';
+    li.firstChild.appendChild(window.BookCover({ id: q.book_id, title: q.title || q.book_id, isbn: q.isbn, cover: q.cover }));
+    return li;
+  }
+
   function renderRequests(box) {
     if (!signedIn()) { sessionStorage.setItem('market.after', location.hash); location.hash = '#/signin'; return; }
     box.classList.add('mk-me');
     askTrades().then(function (d) {
-      var rows = d.requests;
-      box.innerHTML = '<h1 class="sr-only">交易</h1>' +
-        (rows.length ? '<ul class="mk-list mk-trades">' + rows.map(function (q) {
-          var who = q.role === 'buyer' ? '向 ' + esc(q.seller_name) + ' 索取' : esc(q.buyer_name) + ' 想要';
-          var href = '#/request/' + encodeURIComponent(q.id);
-          // The cover opens the trade too; the title already says so to a keyboard or a screen reader.
-          return '<li><a class="mk-cover" href="' + href + '" tabindex="-1" aria-hidden="true"></a>' +
-            '<div class="mk-trade"><a href="' + href + '">' + (q.news ? '<span class="news-dot"><span class="sr-only">有更新：</span></span>' : '') +
-            esc(q.title || q.book_id) + '</a>' +
-            ' <span class="mk-tag">' + esc(REQUEST_STATUS[q.status] || q.status) + '</span>' +
-            '<div class="mk-faint">' + who + ' · ' + esc(when(q.updated_at)) + '</div>' +
-            (q.last_message ? '<div class="mk-quote">' + esc(q.last_message) + '</div>' : '') + '</div></li>';
-        }).join('') + '</ul>' : '<p class="mk-faint">還沒有交易。</p>');
-      box.querySelectorAll('.mk-cover').forEach(function (a, i) {
-        var q = rows[i];
-        a.appendChild(window.BookCover({ id: q.book_id, title: q.title || q.book_id, isbn: q.isbn, cover: q.cover }));
+      var all = d.requests;
+      if (!all.length) {
+        box.innerHTML = '<h1 class="sr-only">交易</h1><p class="mk-faint">還沒有交易。</p>';
+        return;
+      }
+      // 出售 or 買入, in the address so that coming back from an order leads to it.
+      var only = (/[?&]show=(sold|bought)\b/.exec(location.hash) || [])[1] || '';
+      function rowsOf(what) {
+        return what ? all.filter(function (q) { return (q.role === 'buyer') === (what === 'bought'); }) : all;
+      }
+      box.innerHTML = '<h1 class="sr-only">交易</h1><div class="mk-shelf-head">' +
+        '<div class="mk-shelf-tabs" role="group" aria-label="篩選交易">' +
+        [['', '全部'], ['sold', '出售'], ['bought', '買入']].map(function (t) {
+          return '<button type="button" class="tab" data-show="' + t[0] + '">' + t[1] + ' <small>' + rowsOf(t[0]).length + '</small></button>';
+        }).join('') + '</div>' +
+        '<div class="viewtoggle" role="group" aria-label="版面"><button type="button" data-view="grid" title="格狀">▦</button>' +
+        '<button type="button" data-view="list" title="列表">☰</button></div></div>' +
+        '<ul class="grid mk-trades"></ul><p class="mk-faint" id="mk-no-trades" hidden></p>';
+      var tabs = box.querySelectorAll('.mk-shelf-tabs .tab');
+      var host = box.querySelector('.mk-trades');
+      var none = box.querySelector('#mk-no-trades');
+      var redraw = window.ViewGrid(host, function (list) {
+        var rows = rowsOf(only);
+        rows.forEach(function (q) { host.appendChild(tradeItem(q, list)); });
+        none.textContent = only === 'sold' ? '還沒有賣出的書。' : '還沒有買入的書。';
+        none.hidden = !!rows.length;
+        tabs.forEach(function (b) {
+          b.classList.toggle('on', b.dataset.show === only);
+          b.setAttribute('aria-pressed', String(b.dataset.show === only));
+        });
+      });
+      tabs.forEach(function (b) {
+        b.addEventListener('click', function () {
+          only = b.dataset.show;
+          Nav.rename('#/requests' + (only && '?show=' + only));
+          redraw();
+        });
       });
     }, function (err) { handle(err, box); });
   }

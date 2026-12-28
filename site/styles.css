@@ -2736,12 +2736,40 @@ label ~ .scan-sell {
 .mk-list li .btn {
   margin-top: 6px;
 }
-/* A trade: the cover, the size it has in the list view, then what is said of it. */
-.mk-trades li {
+/* The trades, as wide as the shelf: in the list, the cover at the size it has
+   there, then what is said of it; in the grid, that goes under the cover. */
+.mk-me > .mk-shelf-head,
+.mk-me > .mk-trades {
+  max-width: none;
+}
+.mk-me > .mk-shelf-head {
+  margin-top: 0;
+}
+.mk-trades {
+  list-style: none;
+  padding: 0;
+  margin: 18px 0 20px;
+}
+.mk-trades.list {
+  margin-top: 4px;
+}
+.mk-trades.list li {
   display: flex;
   gap: 16px;
   align-items: flex-start;
   padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.mk-trade-cover {
+  display: block;
+  flex: none;
+}
+.mk-trades:not(.list) .mk-trade-cover {
+  margin-bottom: 9px;
+}
+.mk-trades:not(.list) .mk-trade {
+  font-size: 14.5px;
+  line-height: 1.45;
 }
 .mk-cover {
   flex: 0 0 62px;

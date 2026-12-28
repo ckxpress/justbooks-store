@@ -563,6 +563,20 @@
     return function (rows) { all = all.concat(rows); draw(rows); };
   };
 
+  /** For site/market.js: `draw(isList)` fills `host`, a .grid, and does so again
+      whenever 格狀 / 列表 changes. Returns how to draw it at any other time. */
+  window.ViewGrid = function (host, draw) {
+    host.redraw = function () {
+      var list = state.view === 'list';
+      host.classList.toggle('list', list);
+      host.textContent = '';
+      draw(list);
+    };
+    setViewButtons();
+    host.redraw();
+    return host.redraw;
+  };
+
   /** One book's cover, for site/market.js, from the API's row of the book. */
   window.BookCover = function (row) {
     return coverEl(mapSqlRow(row));
