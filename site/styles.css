@@ -250,7 +250,7 @@ a {
 /* An island at the foot of the window, as on 3ook.com: five of equal width, and
    a pill that slides to the current one. */
 .has-island {
-  --island: calc(68px + max(8px, env(safe-area-inset-bottom))); /* what it covers, and a gap */
+  --island: calc(64px + max(8px, env(safe-area-inset-bottom))); /* what it covers, and a gap */
   padding: 0 env(safe-area-inset-right) var(--island) env(safe-area-inset-left);
 }
 .island {
@@ -294,15 +294,11 @@ a {
 .island a {
   position: relative;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  height: 52px;
+  height: 48px;
   border-radius: 999px;
   color: var(--text);
-  font: 500 11px/1 var(--sans);
-  text-decoration: none;
   -webkit-tap-highlight-color: transparent;
 }
 .island a:focus-visible {
@@ -354,8 +350,8 @@ a {
 #account-link[data-news]::after {
   content: attr(data-news);
   position: absolute;
-  top: 1px;
-  left: calc(50% + 6px);
+  top: 4px;
+  left: calc(50% + 5px);
   min-width: 18px;
   padding: 0 4px;
   border-radius: 999px;
