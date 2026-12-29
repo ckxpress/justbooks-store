@@ -156,6 +156,7 @@ function appPage(shell, { title, name, desc, image, url, head }, parts) {
   meta('name', 'twitter:description', desc);
   if (image) {
     meta('property', 'og:image', image);
+    meta('name', 'twitter:card', 'summary');
     meta('name', 'twitter:image', image);
   }
   put('<div id="browse-view">', '<div id="browse-view" hidden>');

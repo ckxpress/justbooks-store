@@ -189,6 +189,7 @@ let r = await get('/isbn/9786267792230');
 check('a book page', r.status === 200 && r.html.includes('<link rel="canonical" href="' + at('9786267792230') + '" />'), r.status);
 check('title, preview and cover', /<title>徹底的信仰[^<]*— 義守書店<\/title>/.test(r.html) &&
   r.html.includes('property="og:image" content="https://books.google.com/c?a=1&amp;b=2"') &&
+  r.html.includes('name="twitter:card" content="summary"') &&
   r.html.includes('property="og:url" content="' + at('9786267792230') + '"'));
 check('the record is in the page', JSON.parse(/id="book-data">([^]*?)<\/script>/.exec(r.html)[1]).path === '9786267792230');
 check('schema.org', JSON.parse(/ld\+json">([^]*?)<\/script>/.exec(r.html)[1]).isbn === '9786267792230');

@@ -205,6 +205,7 @@ function renderUser(html, { user, copies }) {
   html = meta(html, 'property', 'og:url', url);
   html = meta(html, 'name', 'twitter:title', title);
   html = meta(html, 'name', 'twitter:description', desc);
+  html = meta(html, 'name', 'twitter:card', 'summary');
   html = meta(html, 'name', 'twitter:image', image);
   // The app draws the page itself; until then, not the catalogue.
   html = put(html, '<div id="browse-view">', '<div id="browse-view" hidden>');
@@ -249,6 +250,7 @@ export function render(html, book) {
   html = meta(html, 'property', 'og:url', url);
   html = meta(html, 'name', 'twitter:title', full);
   html = meta(html, 'name', 'twitter:description', desc);
+  html = meta(html, 'name', 'twitter:card', 'summary');
   html = meta(html, 'name', 'twitter:image', image);
   html = put(html, '</head>',
     '<link rel="canonical" href="' + esc(url) + '" />\n' +
