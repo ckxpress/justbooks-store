@@ -4979,7 +4979,6 @@
     if (inIphoneApp() && !photoAllowed()) {
       return Market.sheet('<h3>用 AI 辨認照片？</h3>' +
         '<p>這張照片找不到條碼。你同意的話，照片會送到義守書店的伺服器，由 Cloudflare 的 AI 辨認書上的文字。我們不會保存照片。</p>' +
-        '<p>如果拍的是封面，而目錄裡這本書還沒有封面，照片會在你的裝置上裁剪，成為它的封面，所有人都看得到。</p>' +
         '<p>同意後，這部裝置不會再問。詳情請看<a href="/privacy" target="_blank">私隱政策</a>。</p>' +
         '<menu><button value="cancel" class="btn ghost">不同意</button>' +
         '<button value="ok" class="btn primary">同意</button></menu>').then(function (answer) {
@@ -4998,15 +4997,14 @@
 
   /* Asked before the first photo leaves the device, in the iPhone app only:
      the App Store wants a yes before anything personal goes to an AI. The
-     website and the Android app say it under the photo instead. '1' was a yes
-     from before a photo could become a cover, so it is asked again. Remembered here in case the browser keeps no storage. */
+     website and the Android app say it under the photo instead. Remembered here in case the browser keeps no storage. */
   var photoYes = false;
   function photoAllowed() {
-    try { return photoYes || localStorage.getItem('photo.ai') === '2'; } catch (e) { return photoYes; }
+    try { return photoYes || !!localStorage.getItem('photo.ai'); } catch (e) { return photoYes; }
   }
   function allowPhoto() {
     photoYes = true;
-    try { localStorage.setItem('photo.ai', '2'); } catch (e) { /* asked again next time */ }
+    try { localStorage.setItem('photo.ai', '1'); } catch (e) { /* asked again next time */ }
   }
 
   function sendPhoto(current) {
