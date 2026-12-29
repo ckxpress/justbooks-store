@@ -2454,7 +2454,7 @@
     returnToApi();
     state.page = 1;
     // What the usual order is depends on whether there are words to fit.
-    el.sort.options[0].textContent = state.q ? '最相關' : '最多人收藏';
+    el.sort.options[0].textContent = state.q ? '最相關' : '熱門';
 
     // Identical data to the query below, already on hand. Painting from it
     // costs no round trips, so the landing view appears with the page.
