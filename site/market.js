@@ -641,6 +641,7 @@
       if (old) old.remove();
       account.insertAdjacentHTML('afterbegin', picture);
     }
+    document.getElementById('admin-tab').hidden = !(member && me && me.role === 'admin');
     if (!member) {
       document.getElementById('my-tabs').hidden = true;
       showNews(0, {});
@@ -651,7 +652,7 @@
 
   /* ---------------------------------------------------------------- views */
 
-  var ROUTES = ['/signin', '/signin-confirm', '/me', '/requests', '/add', '/list'];
+  var ROUTES = ['/signin', '/signin-confirm', '/me', '/requests', '/admin', '/add', '/list'];
   var INVITE = 'market.invite'; // an invite code waiting to be spent on joining
   var refusedInvite = ''; // the one the API just turned down, see mayJoin
   var pendingCode = '';
@@ -673,6 +674,7 @@
     }
     if (path === '/me') return renderMe(box);
     if (path === '/requests') return renderRequests(box);
+    if (path === '/admin') return renderAdminPage(box);
     if (path === '/add') return renderAdd(box);
     if (path === '/list') return renderList(box);
     var m = /^\/request\/(.+)$/.exec(path);
@@ -985,12 +987,7 @@
           }).join('') + '</ul>' : '') +
           '<h2 class="section-title">幫助</h2><p>有問題或意見，請寫信到 <a href="mailto:justbooks.852@gmail.com">justbooks.852@gmail.com</a>。</p>' +
           '<p><a href="/member-terms">使用條款</a> · <a href="/privacy">私隱政策</a></p>' +
-          '<h2 class="section-title">刪除帳戶</h2><div id="mk-delete"></div>' +
-          (u.role === 'admin' ? '<h2 class="section-title">管理：舉報（' + (u.reports || 0) + '）</h2><div id="mk-reports"><p class="mk-faint">載入中…</p></div>' : '') +
-          (u.role === 'admin' ? '<h2 class="section-title">管理：書友的書單（' + (u.lists || 0) + '）</h2><div id="mk-admin-lists"><p class="mk-faint">載入中…</p></div>' : '') +
-          (u.role === 'admin' ? '<h2 class="section-title">管理：出版社及作者申請（' + (u.claims || 0) + '）</h2><div id="mk-claims"><p class="mk-faint">載入中…</p></div>' : '') +
-          (u.role === 'admin' && payOn ? '<h2 class="section-title">管理：待轉賬／退款</h2><div id="mk-payouts"><p class="mk-faint">載入中…</p></div>' : '') +
-          (u.role === 'admin' ? '<h2 class="section-title">管理：最近新增</h2><div id="mk-admin"><p class="mk-faint">載入中…</p></div>' : '');
+          '<h2 class="section-title">刪除帳戶</h2><div id="mk-delete"></div>';
 
         renderIdentity(box);
         renderNotices(box.querySelector('#mk-notices'));
@@ -1085,13 +1082,8 @@
           }
           withdraw(b, function () { renderMe(box); }, b.closest('li'));
         });
-        if (u.role === 'admin') renderReports(box.querySelector('#mk-reports'));
-        if (u.role === 'admin') renderLists(box.querySelector('#mk-admin-lists'));
-        if (u.role === 'admin') renderClaims(box.querySelector('#mk-claims'));
         renderMyPages(box.querySelector('#mk-publishers'), 'publisher');
         renderMyPages(box.querySelector('#mk-authors'), 'author');
-        if (u.role === 'admin') renderAdmin(box.querySelector('#mk-admin'));
-        if (u.role === 'admin' && payOn) renderPayouts(box.querySelector('#mk-payouts'));
         renderInvites(box.querySelector('#mk-invites'));
         renderDelete(box.querySelector('#mk-delete'));
         safetyLinks(box, function () { renderMe(box); });
@@ -1339,6 +1331,29 @@
         '<button class="linkish" type="button" data-withdraw="' + esc(c.id) + '">停止放售</button>' : '') +
       (typeof saved === 'string' ? ' <span class="mk-faint" role="status">' + esc(saved) + '</span>' : '') +
       '</li>';
+  }
+
+  /* 管理, the tab only the shop's admins have. The API checks the role itself. */
+  function renderAdminPage(box) {
+    if (!signedIn()) { sessionStorage.setItem('market.after', location.hash); location.hash = '#/signin'; return; }
+    box.classList.add('mk-me', 'mk-account');
+    loadMe(true).then(function (u) {
+      if (u.role !== 'admin') { location.replace('#/me'); return; }
+      function part(title, id) {
+        return '<h2 class="section-title">' + title + '</h2><div id="' + id + '"><p class="mk-faint">載入中…</p></div>';
+      }
+      box.innerHTML = '<h1 class="sr-only">管理</h1>' +
+        part('舉報（' + (u.reports || 0) + '）', 'mk-reports') +
+        part('書友的書單（' + (u.lists || 0) + '）', 'mk-admin-lists') +
+        part('出版社及作者申請（' + (u.claims || 0) + '）', 'mk-claims') +
+        (payOn ? part('待轉賬／退款', 'mk-payouts') : '') +
+        part('最近新增', 'mk-admin');
+      renderReports(box.querySelector('#mk-reports'));
+      renderLists(box.querySelector('#mk-admin-lists'));
+      renderClaims(box.querySelector('#mk-claims'));
+      if (payOn) renderPayouts(box.querySelector('#mk-payouts'));
+      renderAdmin(box.querySelector('#mk-admin'));
+    }).catch(function (err) { handle(err, box); });
   }
 
   function renderReports(host) {
@@ -2090,9 +2105,9 @@
   function showListNews(d) {
     var at = document.getElementById('lists-news');
     at.innerHTML = [
-      d.lists && '<a href="#/list">你上載的書單有結果了</a>',
-      d.waiting && '<a href="#/me">有 ' + d.waiting + ' 份書友的書單等待批核</a>',
-    ].filter(Boolean).join(' · ');
+      d.lists && '<span><a href="#/list">你上載的書單有結果了</a></span>',
+      d.waiting && '<span class="to-admin"><a href="#/admin">有 ' + d.waiting + ' 份書友的書單等待批核</a></span>',
+    ].filter(Boolean).join('');
     at.hidden = !at.innerHTML;
   }
 

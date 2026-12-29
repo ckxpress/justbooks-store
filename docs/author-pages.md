@@ -36,7 +36,7 @@ The next Worker deploy, which editing that file starts, applies it.
 An author, or someone acting for them, can ask to run their page with the
 申請管理此頁 link under its books. It works as for publishers
 ([publisher-pages.md](publisher-pages.md#a-publishers-own-admin)): the shop's
-admins approve each claim under 我的帳戶 → 管理：出版社及作者申請, **nobody can
+admins approve each claim under 管理 → 出版社及作者申請, **nobody can
 change a page before that**, and a page has **one admin at most**, besides the
 shop's.
 

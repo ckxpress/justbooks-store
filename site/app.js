@@ -697,7 +697,7 @@
     if (path === '/shelf') return sharedShelf() ? '' : 'shelf';
     if (path === '/list' || path === '/add') return 'shelf';
     if (path === '/scan') return 'scan';
-    if (/^\/(me|requests|request|signin|signin-confirm|invite)(\/|$)/.test(path)) return 'account';
+    if (/^\/(me|requests|request|admin|signin|signin-confirm|invite)(\/|$)/.test(path)) return 'account';
     if (path === '/about' || path.indexOf('/u/') === 0) return '';
     return searching ? 'search' : 'store';
   }
@@ -761,10 +761,10 @@
     markMenu();
   }
 
-  /** 我的帳戶 | 交易, over the signed-in reader's own pages. */
+  /** 我的帳戶 | 交易 (| 管理, for the shop's admins), over the signed-in reader's own pages. */
   function showMyTabs(path) {
     var member = onHome() && bookKey() === null && Shelf.remote() && Shelf.signedIn();
-    var on = member && (path === '/me' || path === '/requests');
+    var on = member && (path === '/me' || path === '/requests' || path === '/admin');
     el.myTabs.hidden = !on;
     document.getElementById('lists-news').classList.toggle('off', !on && !(member && path === '/shelf' && !sharedShelf()));
     if (on && path !== '/requests') Market.countTrades(); // that page counts its own

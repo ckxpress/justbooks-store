@@ -30,8 +30,8 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 | Report a member, listing, order or added book; block a member | their page, the book page, the order |
 | Ask to run a publisher's page, and then set its name, logo and description ([publisher-pages.md](publisher-pages.md)) | the publisher's page |
 | The same for an author: name, photo and description ([author-pages.md](author-pages.md)) | the author's page |
-| Approve or refuse those claims (admins) | `#/me` → 管理：出版社及作者申請 |
-| Hide a book or copy, suspend an account (admins) | `#/me` → 管理 |
+| Approve or refuse those claims (admins) | 管理 tab → `#/admin` → 出版社及作者申請 |
+| Hide a book or copy, suspend an account (admins) | 管理 tab → `#/admin` |
 
 Buying is direct: there is no seller approval. Pressing 購買 places the
 order (**accepted**) and reserves the copy in one D1 batch, so two buyers
@@ -155,7 +155,7 @@ as before: the two people settle between themselves.
    Airwallex directly, in case the webhook is late. The seller can mark the
    book posted only once it is paid.
 4. Buyer confirms receipt → the payment is **待轉賬給賣家**. An admin sees it
-   under 我的帳戶 → 管理：待轉賬／退款, with the seller's FPS and the amount
+   under 管理 → 待轉賬／退款, with the seller's FPS and the amount
    less `PLATFORM_FEE_PERCENT`, pays it from Airwallex, and records it.
 5. Cancelled after paying, or a QR paid after cancelling → **待退款**: FPS
    through Airwallex has no API refund, so the admin pays the buyer back the
@@ -292,7 +292,7 @@ A reviewer may delete the account to test that. Then make it again.
   records the answer (`POST /api/me/terms`) and tries again. A new `TERMS` date
   asks everyone again.
 - **Reports** (`POST /api/reports`): a member, a listing, an order (with its
-  messages), or a book a member added. They wait on `#/me` → 管理：舉報 for an
+  messages), or a book a member added. They wait on `#/admin` → 舉報 for an
   admin, who hides the content, suspends the account, or closes the report.
   Nothing is hidden automatically, and nobody is emailed.
 - **Blocks** (`PUT`/`DELETE /api/me/blocks/:uid`): the site hides that member's

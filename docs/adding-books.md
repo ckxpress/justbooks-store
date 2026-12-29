@@ -49,8 +49,8 @@ file that 匯出書架 saves goes in there too. It differs from a publisher's li
 - Old books have no ISBN. A line with the very title, and the publisher or an
   author, of a book in the catalogue counts as that book, unless the years
   differ. The member can say it is not.
-- A member's first list waits for the shop's admins, under 我的帳戶 →
-  管理：書友的書單, in `list_books`, not in the catalogue. After one is approved
+- A member's first list waits for the shop's admins, under 管理 →
+  書友的書單, in `list_books`, not in the catalogue. After one is approved
   their next lists go straight in, until the shop hides one of them.
 - Approving adds 25 books a request, for as long as the admin's page is open;
   繼續加入 goes on with a list that was left halfway. What the catalogue got
@@ -75,7 +75,7 @@ those members added.
   book's address, and joins its records.
 - People with the same name share an author's page, so its admin can correct the
   books of all of them. The shop sees each correction, old and new, under
-  我的帳戶 → 管理：最近新增, and 還原 puts back what the source had. A whole list
+  管理 → 最近新增, and 還原 puts back what the source had. A whole list
   can be hidden there too.
 
 ### Surviving a rebuild

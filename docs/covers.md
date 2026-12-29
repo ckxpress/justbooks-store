@@ -37,7 +37,7 @@ JPEGs it does not need to show them.
 
 舉報 is under every cover people added. Whoever added it,
 and the shop's admins, see 移除封面 instead. The admins also see new covers under
-我的帳戶 → 管理：最近新增, with one line a day for each publisher or author.
+管理 → 最近新增, with one line a day for each publisher or author.
 Suspending an account takes down all its covers, and hiding a book takes down
 its own. What the source had comes back. Covers stay when an account is
 deleted, without its name.

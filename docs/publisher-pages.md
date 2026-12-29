@@ -24,7 +24,7 @@ not taken apart: each has its own page.
 
 A signed-in member can ask to run a publisher's page, with the 申請管理此頁
 link under its books. The shop's admins see each claim, with the member's sign-in email and what
-they wrote about themselves, under 我的帳戶 → 管理：出版社及作者申請, and approve or
+they wrote about themselves, under 管理 → 出版社及作者申請, and approve or
 refuse it there. **Nobody can change a page before that.** A publisher has
 **one admin at most**: once a claim is approved, the others waiting for that
 publisher are refused, and nobody can claim it until the admin gives up the role

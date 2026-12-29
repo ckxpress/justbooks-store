@@ -1619,7 +1619,7 @@ a.tag-link:focus-visible {
   color: var(--accent-ink);
 }
 
-/* The tabs over 我的帳戶 and 交易: in the middle on both, so that they do not
+/* The tabs over 我的帳戶, 交易 and (for admins) 管理: in the middle on both, so that they do not
    move between them. On a phone they start at the left, as the page does. */
 .my-tabs {
   display: flex;
@@ -2500,7 +2500,7 @@ label ~ .scan-sell {
 .mk-me > * {
   max-width: 720px;
 }
-/* 我的帳戶: one column in the middle, as wide as its form and the padding. */
+/* 我的帳戶 and 管理: one column in the middle, as wide as its form and the padding. */
 .mk.mk-account {
   max-width: 560px;
 }
@@ -2697,9 +2697,16 @@ label ~ .scan-sell {
   margin: 0 auto;
   padding: 12px 20px 0;
 }
-/* Level with the column under it on 我的帳戶. */
-.my-tabs:has([href='#/me'][aria-current]) + .lists-news {
+/* Level with the column under it on 我的帳戶 and 管理. */
+.my-tabs:has([href='#/me'][aria-current], [href='#/admin'][aria-current]) + .lists-news {
   max-width: 560px;
+}
+.lists-news span + span::before {
+  content: ' · ';
+}
+/* 管理 lists them itself. */
+.my-tabs:has([href='#/admin'][aria-current]) + .lists-news .to-admin {
+  display: none;
 }
 .lists-news.off {
   display: none;
