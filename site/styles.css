@@ -274,7 +274,7 @@ a {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  width: min(100% - 24px, 80px * var(--n) + 10px);
+  width: min(80% - 19px, 64px * var(--n) + 10px);
   margin: 0 auto;
   padding: 4px;
   border: 1px solid var(--line-strong);
