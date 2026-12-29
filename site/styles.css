@@ -114,6 +114,17 @@ a {
   border-radius: 8px;
 }
 
+/* An iPhone or iPad zooms in on a box whose text is under 16px when it is
+   tapped, and stays zoomed: the edges of every page, and the menu, are then off
+   the screen. !important, so that no smaller size below brings that back. */
+@media (any-pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 /* ---------- top bar: only on the pages of plain text, such as /privacy ---------- */
 .topbar {
   position: sticky;
@@ -300,6 +311,7 @@ a {
   border-radius: 999px;
   color: var(--text);
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation; /* two quick taps do not zoom */
 }
 .island a:focus-visible {
   border-radius: 999px;
