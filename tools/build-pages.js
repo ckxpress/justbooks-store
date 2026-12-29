@@ -9,7 +9,7 @@
  * not a separate URL, so 448,000 books and 766 scopes were one result that
  * could only ever match the word "jimbocho".
  *
- * Each page here carries its scope's first 60 books as ordinary HTML — title,
+ * Each page here carries its scope's first 50 books as ordinary HTML — title,
  * author, publisher, year, cover — with the title and description in the
  * markup rather than fetched afterwards. Google need not boot a browser to
  * read them, which at this many pages is the difference between being crawled
@@ -241,6 +241,10 @@ function markVolumes(manifest, volumes) {
   }
 }
 
+/* As many as a page of a publisher or an author has (PAGE in
+ * workers/search/book.js). The precomputed views carry more. */
+const PAGE_BOOKS = 50;
+
 function scopeList(manifest, counts) {
   const seen = new Map();   // slug path -> scope, to catch collisions
   const out = [];
@@ -268,7 +272,7 @@ function scopeList(manifest, counts) {
     }
     seen.set(dir, key);
 
-    out.push({ facet, value, spec, dir, total: data.total, rows: data.rows || [] });
+    out.push({ facet, value, spec, dir, total: data.total, rows: (data.rows || []).slice(0, PAGE_BOOKS) });
   }
   return out;
 }

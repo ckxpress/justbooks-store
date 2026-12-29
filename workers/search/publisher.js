@@ -93,7 +93,7 @@ async function described(env, { main, total }) {
  */
 export async function publisherBooks(env, { names }, n) {
   // Only what it takes to tell books apart and sort them. The largest
-  // publishers have ten thousand, of which a page shows sixty.
+  // publishers have ten thousand, of which a page shows fifty.
   const records = await all(env,
     "SELECT id, dataset, title, parallel_title, subtitle, isbn, CASE cover WHEN '' THEN '' ELSE '1' END AS cover, zh_first, title_display" +
     ' FROM books WHERE publisher IN (' + holes(names) + ')', ...names);

@@ -72,12 +72,12 @@ check('a second run has nothing to write', makeTable().sql.length === 0);
 r = await get('突破出版社');
 check('a publisher\'s page', r.status === 200 && r.html.includes('<link rel="canonical" href="' + at('突破出版社') + '"'), r.status);
 const ids = (html) => JSON.parse(/id="scope-rows">([^]*?)<\/script>/.exec(html)[1]).map((b) => b.id);
-check('counts every spelling', r.html.includes('<strong>75</strong> 筆書目，第 1 頁，共 2 頁') && ids(r.html).length === 60);
+check('counts every spelling', r.html.includes('<strong>75</strong> 筆書目，第 1 頁，共 2 頁') && ids(r.html).length === 50);
 check('and leads to the next page', r.html.includes('?page=2">下一頁') && !r.html.includes('上一頁') && !r.html.includes('顯示全部'));
 check('and it links to others', /scope-near[^]*一本書店/.test(r.html));
 const first = ids(r.html);
 r = await get('突破出版社', 'GET', undefined, '?page=2');
-check('which has the rest', r.status === 200 && ids(r.html).length === 15 && !ids(r.html).some((id) => first.includes(id)) &&
+check('which has the rest', r.status === 200 && ids(r.html).length === 25 && !ids(r.html).some((id) => first.includes(id)) &&
   r.html.includes('上一頁') && !r.html.includes('下一頁') && r.html.includes('rel="canonical" href="' + at('突破出版社') + '?page=2"'), r.status);
 for (const n of ['3', '-1', '1.5']) check('no page ' + n, (await get('突破出版社', 'GET', undefined, '?page=' + n)).status === 404);
 
@@ -87,9 +87,9 @@ db.exec("SAVEPOINT merged");
 db.exec("UPDATE books SET isbn = '9789888392001', title = '書 1' WHERE id = 'hkpl-2025:2'");
 db.exec("INSERT INTO editions VALUES ('hkpl-2025:3', 'hkpl-2025:3'), ('hkpl-2025:4', 'hkpl-2025:3')");
 r = await get('突破出版社');
-check('a book is one of the sixty, however many records it has', ids(r.html).length === 60 && r.html.includes('<strong>73</strong> 筆書目，第 1 頁'), ids(r.html).length);
+check('a book is one of the fifty, however many records it has', ids(r.html).length === 50 && r.html.includes('<strong>73</strong> 筆書目，第 1 頁'), ids(r.html).length);
 r = await get('突破出版社', 'GET', undefined, '?page=2');
-check('and the last page has what is left', ids(r.html).length === 13, ids(r.html).length);
+check('and the last page has what is left', ids(r.html).length === 23, ids(r.html).length);
 db.exec("ROLLBACK TO merged");
 db.exec("RELEASE merged");
 r = await get('突破出版');

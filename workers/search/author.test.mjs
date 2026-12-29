@@ -88,11 +88,11 @@ for (const made of [false, true]) {
 check('a second run has nothing to write', makeTable().sql.length === 0);
 
 let r = await get('J.-K.-Rowling');
-check('counts every spelling', r.status === 200 && r.html.includes('<strong>66</strong> 筆書目，第 1 頁，共 2 頁') && r.titles.length === 60, [r.status, r.titles.length]);
+check('counts every spelling', r.status === 200 && r.html.includes('<strong>66</strong> 筆書目，第 1 頁，共 2 頁') && r.titles.length === 50, [r.status, r.titles.length]);
 check('and leads to the next page', r.html.includes('?page=2">下一頁') && !r.html.includes('上一頁'));
 const first = r.titles;
 r = await get('J.-K.-Rowling', { query: '?page=2' });
-check('which has the rest', r.status === 200 && r.titles.length === 6 && !r.titles.some((t) => first.includes(t)) && r.html.includes('上一頁') && !r.html.includes('下一頁') &&
+check('which has the rest', r.status === 200 && r.titles.length === 16 && !r.titles.some((t) => first.includes(t)) && r.html.includes('上一頁') && !r.html.includes('下一頁') &&
   r.html.includes('rel="canonical" href="' + at('J.-K.-Rowling') + '?page=2"'), r.titles);
 for (const n of ['3', '-1', '1.5']) check('no page ' + n, (await get('J.-K.-Rowling', { query: '?page=' + n })).status === 404);
 r = await get('JK-Rowling');

@@ -986,6 +986,16 @@ env.OPEN_SIGNUP = '';
   check('without the price noted on it', !JSON.stringify(r.json).includes('4321'), r.json);
   r = await call('GET', shelf + '?offset=1');
   check('a page past the end is empty', r.status === 200 && r.json.rows.length === 0 && r.json.total === 1, r.json);
+  for (let i = 0; i < 54; i++) {
+    db.prepare("INSERT INTO books (rowid, id, dataset, title, title_display, isbn) VALUES (?, ?, 'hkpl-2025', ?, ?, '')").run(5000 + i, 'many:' + i, '書 ' + i, '書 ' + i);
+    db.prepare("INSERT INTO shelves (uid, book_id, added_at) VALUES ('seller-a', ?, '2026-01-01')").run('many:' + i);
+  }
+  r = await call('GET', shelf);
+  const top = r.json.rows.map((b) => b.id);
+  check('fifty books at a time', top.length === 50 && r.json.total === 55, [top.length, r.json.total]);
+  r = await call('GET', shelf + '?offset=50');
+  check('then the rest', r.json.rows.length === 5 && !r.json.rows.some((b) => top.includes(b.id)), r.json.rows.length);
+  db.exec("DELETE FROM shelves WHERE book_id LIKE 'many:%'; DELETE FROM books WHERE id LIKE 'many:%'");
   r = await call('GET', '/api/users/nobody-here/shelf');
   check('nobody has no shelf', r.status === 404, r);
 

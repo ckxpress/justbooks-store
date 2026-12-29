@@ -198,7 +198,9 @@ export async function asBooks(env, rows) {
   return [...out.values()];
 }
 
-const PAGE = 60;
+/** Books on one page of a shelf, a publisher or an author. Also SHELF_PAGE in
+ * site/app.js and PAGE_BOOKS in tools/build-pages.js. */
+export const PAGE = 50;
 
 /**
  * Page `n` of the books that `rows` are records of, each once whichever formats

@@ -228,7 +228,7 @@ later sales follow it without asking; the order then says what was done. 我的�
 With sign-in not configured (local `npm start` without auth-config), the
 shelf falls back to localStorage.
 
-A member's shelf is on their public page (`GET /api/users/:key/shelf`, 60 books
+A member's shelf is on their public page (`GET /api/users/:key/shelf`, 50 books
 at a time), without the prices they noted. The page is one list: the books they
 have for sale first, one card a book with the price and condition of each copy
 (`copies` of `GET /api/users/:key`, each with its `book`), then the rest of the

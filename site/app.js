@@ -6,6 +6,9 @@
   'use strict';
 
   var PAGE_SIZE = 60;
+  /* Books of a shelf shown at a time, as on members' pages (PAGE in
+     workers/search/book.js). */
+  var SHELF_PAGE = 50;
 
   /**
    * How many rows the *first* page off the database asks for, as against the
@@ -1123,6 +1126,14 @@
 
     ids: function () {
       return Object.keys(Shelf._items);
+    },
+
+    /* As the public page lists them, so that a book just added is on the first page. */
+    newestFirst: function () {
+      var at = function (id) { return Shelf._items[id].at || ''; };
+      return Shelf.ids().sort(function (a, b) {
+        return at(a) === at(b) ? (a < b ? -1 : 1) : at(a) < at(b) ? 1 : -1;
+      });
     },
 
     size: function () {
@@ -5220,14 +5231,19 @@
 
   /* ---------------- render: bookshelf ---------------- */
 
+  /* How far down which shelf the reader has opened, so that coming back from a
+     book, or taking one off, does not close it again. */
+  var shelfOpen = { of: null, upTo: SHELF_PAGE };
+
   /**
    * Renders either the reader's own shelf, or one someone sent them — the
    * shared case is read-only and carries its books in the URL (decodeShelf).
    */
   function renderShelf() {
+    if (shelfOpen.of !== sharedShelf()) shelfOpen = { of: sharedShelf(), upTo: SHELF_PAGE };
     var shared = sharedShelf();
     var decoded = shared ? decodeShelf(shared) : null;
-    var ids = shared ? decoded.ids : Shelf.ids();
+    var ids = shared ? decoded.ids : Shelf.newestFirst();
     var sharedPrices = shared ? decoded.prices : null;
     var mine = !shared;
 
@@ -5299,17 +5315,17 @@
       out.push('<p class="shelf-note">這是別人分享的書架，內容來自連結本身。</p>');
     }
     out.push('<div class="grid" id="shelf-grid"></div>');
+    out.push('<button class="btn more" id="shelf-more" type="button" hidden>顯示更多</button>');
     out.push('</div>');
     el.shelf.innerHTML = out.join('');
     document.title = (mine ? '我的書架' : '分享的書架') + ' — 義守書店';
 
     var grid = document.getElementById('shelf-grid');
+    var more = document.getElementById('shelf-more');
     var books = [];
-    // Also what 格狀 / 列表 calls: the books are here already.
-    grid.redraw = function () {
-      grid.className = 'grid' + (state.view === 'list' ? ' list' : '');
-      grid.textContent = '';
-      books.forEach(function (row) {
+    var asked = 0; // how many of `ids` have been looked up
+    function draw(rows) {
+      rows.forEach(function (row) {
         var el2 = card(row, []);
         var foot = mine ? sellTag(row) : priceTag(sharedPrices[row.id]);
         var own = foot && mine && el2.querySelector('.own-inline');
@@ -5322,17 +5338,41 @@
         }
         grid.appendChild(el2);
       });
+    }
+    // Also what 格狀 / 列表 calls: the books are here already.
+    grid.redraw = function () {
+      grid.className = 'grid' + (state.view === 'list' ? ' list' : '');
+      grid.textContent = '';
+      draw(books);
     };
     grid.redraw();
     setViewButtons();
-    ensureSource().then(function () { return source.byIds(ids); }).then(function (rows) {
-      if (!rows.length) {
-        grid.parentNode.querySelector('.viewtoggle').remove();
-        grid.outerHTML = '<p class="shelf-empty">目錄裡找不到這些書刊。</p>';
-        return;
-      }
-      books = rows;
-      grid.redraw();
+
+    /* Looks up the books as far as `upTo`, and on past any stretch of them
+       that is no longer in the catalogue. */
+    function load(upTo) {
+      return ensureSource().then(function () { return source.byIds(ids.slice(asked, upTo)); }).then(function (rows) {
+        asked = Math.min(upTo, ids.length);
+        shelfOpen.upTo = Math.max(shelfOpen.upTo, upTo);
+        books = books.concat(rows);
+        draw(rows);
+        if (!rows.length && asked < ids.length) return load(asked + SHELF_PAGE);
+        more.hidden = asked >= ids.length;
+      });
+    }
+    more.addEventListener('click', function () {
+      more.textContent = '載入中…';
+      more.disabled = true;
+      load(asked + SHELF_PAGE).then(function () {
+        more.textContent = '顯示更多';
+      }, function () {
+        more.textContent = '載入不到，再試一次';
+      }).then(function () { more.disabled = false; });
+    });
+    load(shelfOpen.upTo).then(function () {
+      if (books.length) return;
+      grid.parentNode.querySelector('.viewtoggle').remove();
+      grid.outerHTML = '<p class="shelf-empty">目錄裡找不到這些書刊。</p>';
     }).catch(function (err) {
       // Most often the catalogue file refusing this address (R2 CORS), which
       // used to leave an empty grid under a count that said 5.

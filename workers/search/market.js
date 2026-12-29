@@ -20,7 +20,7 @@ import {
   addMemberList, decideList, hideList, listBooks, myLists, seenLists, waitingLists, withdrawList, SHELF_MAX, listNews,
 } from './lists.js';
 import { randomDisplayName } from './display-name.js';
-import { COLUMNS, coversByBook, sameBookIds, withPaths } from './book.js';
+import { COLUMNS, coversByBook, PAGE, sameBookIds, withPaths } from './book.js';
 import SF_POINTS from '../../site/data/sf-points.json' with { type: 'json' };
 import SF from '../../site/sf-points.js';
 import UserUrl from '../../site/user-url.js';
@@ -585,8 +585,6 @@ function shelfCount(env, uid, except = []) {
     .bind(uid, JSON.stringify(except)).first('n');
 }
 
-export const SHELF_PAGE = 60;
-
 /** The books on someone's shelf, newest first, a page at a time. The price
  * they noted beside a book is for themselves and is never sent. With
  * ?unlisted=1, less the books they have for sale, which their page shows first. */
@@ -601,7 +599,7 @@ async function userShelf(ctx, key) {
   const res = await env.DB.prepare(
     'SELECT ' + COLUMNS + ' FROM shelves s JOIN books b ON b.id = s.book_id WHERE s.uid = ?' + NOT_THESE +
     ' ORDER BY s.added_at DESC, s.book_id LIMIT ? OFFSET ?'
-  ).bind(u.uid, JSON.stringify(except), SHELF_PAGE, offset).all();
+  ).bind(u.uid, JSON.stringify(except), PAGE, offset).all();
   return { rows: await withPaths(env, res.results || []), total: await shelfCount(env, u.uid, except) };
 }
 
