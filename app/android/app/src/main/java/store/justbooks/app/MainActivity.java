@@ -15,6 +15,9 @@ public class MainActivity extends BridgeActivity {
 
     private LaunchView launch;
 
+    /** The link last opened in the app, or null. */
+    String wanted;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         SplashScreen.installSplashScreen(this);
@@ -59,6 +62,7 @@ public class MainActivity extends BridgeActivity {
         // Another app can send this activity any address by naming it directly.
         if (link == null || !"https".equals(link.getScheme()) || !"justbooks.store".equals(link.getHost())) return;
         intent.setData(null);
-        bridge.getWebView().loadUrl(link.toString());
+        wanted = link.toString();
+        bridge.getWebView().loadUrl(wanted);
     }
 }

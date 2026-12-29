@@ -70,6 +70,20 @@ public class Phone extends Plugin {
         return at != null && at.equals(bridge.getErrorUrl());
     }
 
+    /**
+     * The offline page goes back to the page that failed, or to the front page
+     * when the history has none. That happens to a link that opens the app
+     * without a connection: the front page and the link fail together, before
+     * either is in the history. The link is what was asked for.
+     */
+    @Override
+    public Boolean shouldOverrideLoad(Uri url) {
+        String wanted = ((MainActivity) getActivity()).wanted;
+        if (wanted == null || !isOffline(getBridge()) || !url.toString().equals(SITE + "/")) return null;
+        getBridge().getWebView().loadUrl(wanted);
+        return true;
+    }
+
     private String script() {
         try (InputStream in = getContext().getAssets().open("public/app.js")) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
