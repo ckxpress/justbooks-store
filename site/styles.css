@@ -168,7 +168,7 @@ a {
 /* ---------- search ---------- */
 .search-bar {
   position: sticky;
-  top: 0;
+  top: env(safe-area-inset-top);
   z-index: 30;
   padding: 10px 20px;
   background: color-mix(in srgb, var(--bg) 88%, transparent);
@@ -262,7 +262,18 @@ a {
    a pill that slides to the current one. */
 .has-island {
   --island: calc(64px + max(8px, env(safe-area-inset-bottom))); /* what it covers, and a gap */
-  padding: 0 env(safe-area-inset-right) var(--island) env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--island) env(safe-area-inset-left);
+}
+/* In the Android app the page runs under the clock, which is drawn over it, so
+   nothing may scroll there. No height anywhere else. Not in the standalone rules
+   below: an app's page does not match those. */
+.has-island::before {
+  content: '';
+  position: fixed;
+  z-index: 45;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top);
+  background: var(--bg);
 }
 .island {
   --n: 5;
@@ -627,14 +638,14 @@ button.tab {
 
 .sidebar {
   position: sticky;
-  top: 16px;
-  max-height: calc(100vh - 32px - var(--island));
+  top: calc(16px + env(safe-area-inset-top));
+  max-height: calc(100vh - 32px - env(safe-area-inset-top) - var(--island));
   overflow-y: auto;
   padding-right: 6px;
 }
 .search-bar:not([hidden]) ~ #browse-view .sidebar {
-  top: 72px;
-  max-height: calc(100vh - 88px - var(--island));
+  top: calc(72px + env(safe-area-inset-top));
+  max-height: calc(100vh - 88px - env(safe-area-inset-top) - var(--island));
 }
 .sidebar-head {
   display: flex;
@@ -1989,12 +2000,8 @@ a.tag-link:focus-visible {
   .install-nudge {
     display: none !important;
   }
-  .topbar,
-  .has-island {
+  .topbar {
     padding-top: env(safe-area-inset-top);
-  }
-  .search-bar {
-    top: env(safe-area-inset-top);
   }
   body:not(.has-island) .footer {
     padding-bottom: calc(24px + env(safe-area-inset-bottom));
