@@ -448,7 +448,8 @@ a {
 .filters-toggle,
 .sheet-shade,
 .sheet-close,
-.sheet-foot {
+.sheet-foot,
+.on-narrow {
   display: none;
 }
 /* Tabs: 書目 | 瀏覽 over the books, and 我的帳戶 | 交易 (.my-tabs). */
@@ -1549,13 +1550,13 @@ a.tag-link:focus-visible {
   .sidebar h2 {
     display: block;
   }
-  .browse-head .viewtoggle {
-    margin-left: auto;
+  .on-narrow {
+    display: inline;
   }
-  .browse-head .viewtoggle + .count {
-    flex-basis: 100%;
+  .on-wide {
+    display: none;
   }
-  /* 篩選 and 排序, side by side and of one height. */
+  /* 篩選, 排序 and, at the right as on a shelf, 格狀 / 列表: of one height. */
   .toolbar-right {
     flex: 1 1 100%;
     align-items: stretch;
@@ -1594,6 +1595,10 @@ a.tag-link:focus-visible {
   .toolbar-right .select select {
     min-width: 0;
     height: 100%;
+  }
+  .toolbar-right .viewtoggle {
+    flex: none;
+    margin-left: auto;
   }
 
   /* The filters, over the books from the foot of the screen. */
@@ -1719,6 +1724,14 @@ a.tag-link:focus-visible {
   }
   .meta-table th {
     width: 130px;
+  }
+}
+
+/* No room for the word 排序 beside its choices; screen readers still have it. */
+@media (max-width: 374px) {
+  .toolbar-right .select span {
+    position: absolute;
+    clip-path: inset(50%);
   }
 }
 

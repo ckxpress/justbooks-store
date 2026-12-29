@@ -405,7 +405,7 @@
     }
 
     initSearchPlaceholder();
-    placeToolbar();
+    placeCount();
 
     document.addEventListener('keydown', function (e) {
       if (e.key === '/' && document.activeElement !== el.q && !/input|textarea|select/i.test(document.activeElement.tagName)) {
@@ -2732,7 +2732,8 @@
     el.count.innerHTML =
       totalResults === totalBooks && totalExact
         ? '共 <strong>' + fmt(totalBooks) + '</strong> 筆書目'
-        : '<strong>' + n + '</strong> 筆（全部 ' + fmt(totalBooks) + ' 筆書目）';
+        : '<strong>' + n + '</strong><span class="on-wide"> 筆（全部 ' + fmt(totalBooks) + ' 筆書目）</span>' +
+          '<span class="on-narrow"> / ' + fmt(totalBooks) + ' 筆</span>'; // beside the tabs
     document.getElementById('sheet-done').textContent = totalResults ? '顯示 ' + n + ' 筆書目' : '沒有符合的書刊';
   }
 
@@ -5954,25 +5955,22 @@
   }
 
   /**
-   * On a wide screen the result count and 格狀 / 列表 are in the toolbar with
-   * the sort control. A narrow one has no room for that beside 篩選, so there
-   * they go up to the row of the tabs. They are moved rather than duplicated,
-   * so there is only ever one element to write the number into — `el.count`
-   * keeps pointing at the same node wherever it lands.
+   * The result count belongs beside the tabs on a narrow screen and beside the
+   * sort control on a wide one. It is moved rather than duplicated, so there
+   * is only ever one element to write the number into — `el.count` keeps
+   * pointing at the same node wherever it lands.
    */
-  function placeToolbar() {
+  function placeCount() {
     var head = document.getElementById('browse-head');
     var toolbar = document.querySelector('.toolbar');
     if (!head || !toolbar || !el.count || !window.matchMedia) return;
-    var views = toolbar.querySelector('.viewtoggle');
     var narrow = window.matchMedia('(max-width: 900px)');
 
     function place() {
       if (narrow.matches) {
-        if (el.count.parentNode !== head) head.append(views, el.count);
+        if (el.count.parentNode !== head) head.appendChild(el.count);
       } else if (el.count.parentNode !== toolbar) {
         toolbar.insertBefore(el.count, toolbar.firstChild);
-        toolbar.querySelector('.toolbar-right').appendChild(views);
       }
     }
     place();
