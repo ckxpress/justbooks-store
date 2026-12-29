@@ -373,22 +373,34 @@ function avatarPath(id) {
 }
 
 async function getMe(ctx) {
-  const u = ctx.user;
-  const payout = await ctx.env.DB.prepare('SELECT fps_id, name FROM payout_accounts WHERE uid = ?').bind(u.uid).first();
-  const point = await sfPointOf(ctx.env, u.uid);
+  const { env, user: u } = ctx;
+  const admin = isAdmin(u);
+  // Asked together: one after another, each waits for the one before.
+  const [payout, point, hidden, sale, blocked, agreed, runs, reports, claims, lists] = await Promise.all([
+    env.DB.prepare('SELECT fps_id, name FROM payout_accounts WHERE uid = ?').bind(u.uid).first(),
+    sfPointOf(env, u.uid),
+    shelfPrivate(env, u.uid),
+    afterSale(env, u.uid),
+    blockedList(env, u.uid),
+    termsAccepted(env, u.uid),
+    admin || runsAny(env, u.uid),
+    admin && openReports(env),
+    admin && openClaims(env),
+    admin && listNews(ctx),
+  ]);
   return {
     user: {
       ...publicUser(u), email: u.email, phone: u.phone || '', role: u.role, status: u.status,
-      payout: payout || null, sf_point: point, shelf_private: await shelfPrivate(ctx.env, u.uid),
-      after_sale: await afterSale(ctx.env, u.uid), username_changed: u.renamed === 1,
-      blocked: await blockedList(ctx.env, u.uid),
+      payout: payout || null, sf_point: point, shelf_private: hidden,
+      after_sale: sale, username_changed: u.renamed === 1,
+      blocked,
       // The version still to agree to, or '' when that is done.
-      terms_due: (await termsAccepted(ctx.env, u.uid)) ? '' : TERMS,
+      terms_due: agreed ? '' : TERMS,
       // Whether to offer to correct books: any page they run, or all of them.
-      corrects: isAdmin(u) || (await runsAny(ctx.env, u.uid)),
-      ...(isAdmin(u) ? { reports: await openReports(ctx.env), claims: await openClaims(ctx.env), lists: (await listNews(ctx)).waiting } : {}),
+      corrects: runs,
+      ...(admin ? { reports, claims, lists: lists.waiting } : {}),
     },
-    payments: paymentsEnabled(ctx.env),
+    payments: paymentsEnabled(env),
   };
 }
 
@@ -694,13 +706,14 @@ export async function avatarImage(env, id) {
 async function write(ctx, action, target, before, after, statements) {
   const { env, user } = ctx;
   if (user.status !== 'active') throw new HttpError(403, 'this account is suspended');
-  await mustAcceptTerms(env, user.uid);
-  if (!isAdmin(user)) {
-    const since = new Date(Date.now() - 86400000).toISOString();
-    const n = action === PAGE_COVER ? 0 : await env.DB.prepare('SELECT COUNT(*) AS n FROM revisions WHERE uid = ? AND at > ? AND action <> ?')
-      .bind(user.uid, since, PAGE_COVER).first('n');
-    if (n >= DAILY_WRITES) throw new HttpError(429, 'daily limit reached; try again tomorrow');
-  }
+  const since = new Date(Date.now() - 86400000).toISOString();
+  const [, n] = await Promise.all([
+    mustAcceptTerms(env, user.uid),
+    isAdmin(user) || action === PAGE_COVER ? 0
+      : env.DB.prepare('SELECT COUNT(*) AS n FROM revisions WHERE uid = ? AND at > ? AND action <> ?')
+        .bind(user.uid, since, PAGE_COVER).first('n'),
+  ]);
+  if (n >= DAILY_WRITES) throw new HttpError(429, 'daily limit reached; try again tomorrow');
   const rev = env.DB.prepare('INSERT INTO revisions (uid, action, target, before, after, at) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(user.uid, action, target, before == null ? null : JSON.stringify(before),
       after == null ? null : JSON.stringify(after), nowIso());
@@ -878,7 +891,7 @@ async function patchCopy(ctx, id, input) {
   if (keep) {
     // Their shelf may have it under another record of the same book. The
     // price is only for them, and fills in the form if they list it again.
-    if (!(await onShelf(env, user.uid, c.book_id))) {
+    if (!(await onShelf(env, user.uid, await recordsOf(env, c.book_id)))) {
       shelf = { id: c.book_id, p: c.price, at };
       statements.push(env.DB.prepare(
         "INSERT OR IGNORE INTO shelves (uid, book_id, price, added_at) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM copies WHERE id = ? AND status = 'gone')"
@@ -1006,15 +1019,15 @@ function shelfPrice(p) {
   return n;
 }
 
-/** Whether they have the book, under any of its records. */
-async function onShelf(env, uid, bookId) {
-  const ids = await recordsOf(env, bookId);
+/** Whether they have the book, under any of its records, which are `ids`. */
+async function onShelf(env, uid, ids) {
   return !!(await env.DB.prepare('SELECT 1 FROM shelves WHERE uid = ? AND book_id IN (' + holes(ids) + ')').bind(uid, ...ids).first());
 }
 
-/** Whether a book is still to be added to a shelf, and fits. */
-async function roomOnShelf(env, uid, bookId) {
-  return !(await onShelf(env, uid, bookId)) && (await shelfCount(env, uid)) < SHELF_MAX;
+/** Whether a book, whose records are `ids`, is still to be added to a shelf, and fits. */
+async function roomOnShelf(env, uid, ids) {
+  const [has, n] = await Promise.all([onShelf(env, uid, ids), shelfCount(env, uid)]);
+  return !has && n < SHELF_MAX;
 }
 
 function activeOnly(user) {
@@ -1200,7 +1213,10 @@ async function moveRequest(ctx, id, action) {
     env.DB.prepare('UPDATE requests SET status = ?, updated_at = ? WHERE id = ? AND status = ?')
       .bind(t[2], at, id, r.status),
   ];
-  const payment = await env.DB.prepare('SELECT * FROM payments WHERE request_id = ?').bind(id).first();
+  const [payment, payHere] = await Promise.all([
+    env.DB.prepare('SELECT * FROM payments WHERE request_id = ?').bind(id).first(),
+    needsPayment(env, r),
+  ]);
   let shelf;
   if (action === 'accept') {
     const copy = await env.DB.prepare('SELECT status, price FROM copies WHERE id = ?').bind(r.copy_id).first();
@@ -1227,11 +1243,11 @@ async function moveRequest(ctx, id, action) {
         .bind(at, payment.id));
     }
   } else if (action === 'posted') {
-    if (await needsPayment(env, r) && !(payment && payment.status === 'paid')) {
+    if (payHere && !(payment && payment.status === 'paid')) {
       throw new HttpError(409, 'waiting for the buyer to pay');
     }
   } else if (action === 'received') {
-    if (await needsPayment(env, r) && !(payment && payment.status === 'paid')) {
+    if (payHere && !(payment && payment.status === 'paid')) {
       throw new HttpError(409, 'pay for the book first');
     }
     statements.push(env.DB.prepare("UPDATE copies SET status = 'gone', updated_at = ? WHERE id = ?").bind(at, r.copy_id));
@@ -1241,17 +1257,19 @@ async function moveRequest(ctx, id, action) {
       ).bind(at, at, payment.id));
     }
     // The book is the buyer's now. No price: what they paid is not an asking price.
-    if (await roomOnShelf(env, user.uid, r.book_id)) {
+    const ids = await recordsOf(env, r.book_id);
+    const [room, sold] = await Promise.all([roomOnShelf(env, user.uid, ids), soldBook(env, r, ids, at)]);
+    if (room) {
       shelf = { id: r.book_id, p: null, at };
       statements.push(env.DB.prepare(
         "INSERT OR IGNORE INTO shelves (uid, book_id, price, added_at) SELECT ?, ?, NULL, ? WHERE EXISTS (SELECT 1 FROM requests WHERE id = ? AND status = 'received')"
       ).bind(user.uid, r.book_id, at, id));
     }
-    statements.push(...await soldBook(env, r, await recordsOf(env, r.book_id), at));
+    statements.push(...sold);
   }
   // The seller never heard of an order that was not paid.
   const heard = role === 'seller' || action !== 'cancel' || r.status !== 'accepted' ||
-    (payment && payment.status === 'paid') || !(await needsPayment(env, r));
+    (payment && payment.status === 'paid') || !payHere;
   if (heard) {
     statements.push(news(env, role === 'seller' ? 'buyer' : 'seller', at, 'id = ? AND status = ? AND updated_at = ?', id, t[2], at));
   }
@@ -1290,22 +1308,22 @@ async function answerSoldBook(ctx, id, input) {
 async function getRequest(ctx, id) {
   const { env, user } = ctx;
   const r = await loadRequest(ctx, id);
-  await seen(ctx, id);
-  const [copy, book, buyer, seller, msgs] = await Promise.all([
+  const shared = ['accepted', 'posted', 'received'].includes(r.status);
+  const open = ['accepted', 'posted'].includes(r.status);
+  const isParty = r.buyer_uid === user.uid || r.seller_uid === user.uid;
+  const [copy, book, buyer, seller, msgs, payment, sold, shipTo] = await Promise.all([
     env.DB.prepare('SELECT * FROM copies WHERE id = ?').bind(r.copy_id).first(),
     env.DB.prepare('SELECT id, title_display AS title, authors, isbn, cover FROM books WHERE id = ?').bind(r.book_id).first(),
     env.DB.prepare('SELECT * FROM people WHERE uid = ?').bind(r.buyer_uid).first(),
     env.DB.prepare('SELECT * FROM people WHERE uid = ?').bind(r.seller_uid).first(),
     env.DB.prepare('SELECT id, sender_uid, body, created_at FROM messages WHERE request_id = ? ORDER BY created_at LIMIT 500')
       .bind(id).all(),
+    env.DB.prepare('SELECT * FROM payments WHERE request_id = ?').bind(id).first(),
+    env.DB.prepare('SELECT ' + SOLD + ' AS sold FROM requests r WHERE r.id = ?2').bind(user.uid, id).first('sold'),
+    open && isParty ? sfPointOf(env, r.buyer_uid) : undefined,
+    seen(ctx, id),
   ]);
   if (book && !book.cover) book.cover = (await coversByBook(env, [book.id])).get(book.id) || '';
-  const payment = await env.DB.prepare('SELECT * FROM payments WHERE request_id = ?').bind(id).first();
-  const sold = await env.DB.prepare('SELECT ' + SOLD + ' AS sold FROM requests r WHERE r.id = ?2').bind(user.uid, id).first('sold');
-  const shared = ['accepted', 'posted', 'received'].includes(r.status);
-  const open = ['accepted', 'posted'].includes(r.status);
-  const shipTo = open && (r.seller_uid === user.uid || r.buyer_uid === user.uid) ? await sfPointOf(env, r.buyer_uid) : undefined;
-  const isParty = r.buyer_uid === user.uid || r.seller_uid === user.uid;
   const buyerPhone = shared && buyer && r.buyer_uid !== user.uid ? buyer.phone || '' : undefined;
   // An admin settling a dispute may need to reach either.
   const sellerPhone = shared && seller && !isParty ? seller.phone || '' : undefined;

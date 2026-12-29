@@ -299,6 +299,17 @@
     });
   }
 
+  /* Locks `buttons` (one or several) until `work` is over, and the style sheet
+     dims them. Every press that waits for the API needs this or its own
+     `disabled`: without it nothing shows that the press was taken. */
+  function busy(buttons, work) {
+    var all = buttons.forEach ? buttons : [buttons];
+    function lock(on) { all.forEach(function (b) { b.disabled = on; }); }
+    lock(true);
+    work.then(function () { lock(false); }, function () { lock(false); });
+    return work;
+  }
+
   /* The steps of a sale that site/analytics.js counts, once the server has
      agreed to them. Payment is told by the bank, not by a press: see PAYING. */
   function count(method, path, data) {
@@ -376,7 +387,7 @@
       '<menu><button value="cancel" class="btn ghost" formnovalidate>取消</button><button value="ok" class="btn primary">舉報</button></menu>',
     function (f) { form = f; }).then(function (answer) {
       if (!answer) return;
-      return call('POST', '/api/reports', { kind: kind, id: id, reason: form.reason.value, note: form.note.value }).then(function () {
+      return busy(button, call('POST', '/api/reports', { kind: kind, id: id, reason: form.reason.value, note: form.note.value })).then(function () {
         button.replaceWith(document.createTextNode('已舉報，謝謝'));
       });
     }).catch(function (err) { handle(err); });
@@ -415,7 +426,7 @@
     host.querySelectorAll('[data-block]').forEach(function (b) {
       b.addEventListener('click', function () {
         if (!signedIn()) { handle({ status: 401 }); return; }
-        loadMe().then(function () { return setBlock(b.dataset.block, !blocked(b.dataset.block)); })
+        busy(b, loadMe().then(function () { return setBlock(b.dataset.block, !blocked(b.dataset.block)); }))
           .then(function (done) { if (done) again(); }, function (err) { handle(err); });
       });
     });
@@ -1054,7 +1065,7 @@
             }
           }
           form.querySelector('.mk-status').textContent = ''; // an earlier 已儲存
-          call('PATCH', '/api/me', change).then(function (d) {
+          busy(form.querySelector('[type=submit]'), call('PATCH', '/api/me', change)).then(function (d) {
             me = u = d.user;
             if (elsewhere && change.payout_fps && change.payout_fps === change.phone) {
               elsewhere = false;
@@ -1173,7 +1184,7 @@
     var status = host.querySelector('[role=status]');
     function save(work) {
       status.textContent = '儲存中…';
-      work.then(function (d) { me = d.user; renderIdentity(box); },
+      busy(host.querySelectorAll('.mk-avatar button'), work).then(function (d) { me = d.user; renderIdentity(box); },
         function (err) { status.textContent = ''; handle(err, host); });
     }
     host.querySelector('#mk-avatar').addEventListener('click', function () { file.click(); });
@@ -1448,7 +1459,7 @@
     function ask() {
       if (host.hasAttribute('data-claimed')) { host.innerHTML = '<span class="mk-quiet">此頁由' + PAGES[kind].by + '管理</span>'; return; }
       host.innerHTML = '<button class="linkish mk-quiet" type="button">申請管理此頁</button>';
-      host.querySelector('button').addEventListener('click', function () { claimPage(kind, name, draw); });
+      host.querySelector('button').addEventListener('click', function () { claimPage(kind, name, draw, this); });
     }
     function draw(p) {
       host.toggleAttribute('data-claimed', p.claimed); // since the page was drawn
@@ -1464,7 +1475,7 @@
         host.innerHTML = '<span class="mk-quiet">已申請，等待批核</span> <button class="linkish mk-quiet" type="button">撤回申請</button>';
         host.querySelector('button').addEventListener('click', function () {
           if (!confirm('撤回申請？')) return;
-          call('DELETE', '/api/' + kind + '/claim', about(kind, name)).then(draw, function (err) { handle(err); });
+          busy(this, call('DELETE', '/api/' + kind + '/claim', about(kind, name))).then(draw, function (err) { handle(err); });
         });
       } else ask();
     }
@@ -1472,7 +1483,7 @@
     call('GET', '/api/' + kind + '?name=' + encodeURIComponent(name)).then(draw, ask);
   }
 
-  function claimPage(kind, name, done) {
+  function claimPage(kind, name, done, button) {
     if (!signedIn()) { handle({ status: 401 }); return; }
     var words = PAGES[kind];
     var form;
@@ -1484,7 +1495,7 @@
       '<menu><button value="cancel" class="btn ghost" formnovalidate>取消</button><button value="ok" class="btn primary">提交申請</button></menu>',
     function (f) { form = f; }).then(function (answer) {
       if (!answer) return;
-      return call('POST', '/api/' + kind + '/claim', about(kind, name, { note: form.note.value })).then(done);
+      return busy(button, call('POST', '/api/' + kind + '/claim', about(kind, name, { note: form.note.value }))).then(done);
     }).catch(function (err) { handle(err); });
   }
 
@@ -1851,7 +1862,7 @@
     host.querySelectorAll('[data-withdraw]').forEach(function (b) {
       b.addEventListener('click', function () {
         if (!confirm('撤回這份書單？')) return;
-        call('DELETE', '/api/me/lists/' + encodeURIComponent(b.dataset.withdraw)).then(function (d) { renderMyLists(host, d); }, function (err) { handle(err, host); });
+        busy(b, call('DELETE', '/api/me/lists/' + encodeURIComponent(b.dataset.withdraw))).then(function (d) { renderMyLists(host, d); }, function (err) { handle(err, host); });
       });
     });
   }
@@ -1923,7 +1934,7 @@
       host.querySelectorAll('[data-leave]').forEach(function (b) {
         b.addEventListener('click', function () {
           if (!confirm(b.dataset.open ? '撤回申請？' : '不再管理' + PAGES[kind].this + '的頁面？頁面內容會保留。想再管理須重新申請。')) return;
-          call('DELETE', '/api/' + kind + '/claim', about(kind, b.dataset.leave)).then(function () { renderMyPages(host, kind); }, function (err) { handle(err, host); });
+          busy(b, call('DELETE', '/api/' + kind + '/claim', about(kind, b.dataset.leave))).then(function () { renderMyPages(host, kind); }, function (err) { handle(err, host); });
         });
       });
     }, function () { /* the rest of the page does not need it */ });
@@ -2002,7 +2013,7 @@
       host.querySelectorAll('[data-undo]').forEach(function (b) {
         b.addEventListener('click', function () {
           if (!confirm('還原這本書所有更正，回復到原本的書目資料？')) return;
-          call('POST', '/api/admin/uncorrect', { id: b.dataset.undo }).then(function () {
+          busy(b, call('POST', '/api/admin/uncorrect', { id: b.dataset.undo })).then(function () {
             b.replaceWith(document.createTextNode('已還原'));
           }, function (err) { handle(/no correction/.test(err.message) ? new Error('這本書的更正已經還原。') : err, host); });
         });
@@ -2023,13 +2034,13 @@
       host.querySelectorAll('[data-uncover]').forEach(function (b) {
         b.addEventListener('click', function () {
           if (!confirm('移除這個封面？')) return;
-          removeCover(b.dataset.uncover).then(function () { b.replaceWith(document.createTextNode('已移除')); }, function (err) { handle(err, host); });
+          busy(b, removeCover(b.dataset.uncover)).then(function () { b.replaceWith(document.createTextNode('已移除')); }, function (err) { handle(err, host); });
         });
       });
       host.querySelectorAll('[data-hide]').forEach(function (b) {
         b.addEventListener('click', function () {
           if (!confirm('確定？')) return;
-          call('POST', '/api/admin/hide', { kind: b.dataset.hide, id: b.dataset.id }).then(function () {
+          busy(b, call('POST', '/api/admin/hide', { kind: b.dataset.hide, id: b.dataset.id })).then(function () {
             b.replaceWith(document.createTextNode('已處理'));
           }, function (err) { handle(err, host); });
         });
@@ -2072,7 +2083,7 @@
     });
     host.querySelectorAll('[data-drop]').forEach(function (b) {
       b.addEventListener('click', function () {
-        call('DELETE', '/api/me/invites/' + encodeURIComponent(b.dataset.drop)).then(function (d) { renderInvites(host, d); },
+        busy(b, call('DELETE', '/api/me/invites/' + encodeURIComponent(b.dataset.drop))).then(function (d) { renderInvites(host, d); },
           function (err) { alert(err.message); });
       });
     });
@@ -2121,7 +2132,7 @@
           var ref = prompt((b.dataset.settle === 'refunded' ? '確認你已把款項退回買家' : '確認你已把款項轉賬給賣家') +
             '。轉賬參考編號（可留空）：', '');
           if (ref === null) return;
-          call('POST', '/api/admin/payouts/' + encodeURIComponent(b.dataset.id), { done: b.dataset.settle, ref: ref }).then(function () {
+          busy(b, call('POST', '/api/admin/payouts/' + encodeURIComponent(b.dataset.id), { done: b.dataset.settle, ref: ref })).then(function () {
             renderPayouts(host);
           }, function (err) { handle(err, host); });
         });
@@ -2307,9 +2318,12 @@
       (q.role === 'buyer' && q.status === 'accepted' ? '<a href="#/me">' + (q.ship_to ? '更改' : '選擇自提點') + '</a>' : '') + '</div>';
   }
 
-  /* `shelved`: the book has just joined the buyer's shelf, which is said once. */
-  function renderRequest(box, id, shelved) {
-    call('GET', '/api/requests/' + encodeURIComponent(id)).then(function (d) {
+  /* `moved`: what the API answered to a step just taken, which is the order as
+     it is now, so it is not asked for again. Its `shelf` is there if the book
+     has just joined the buyer's shelf, which is said once. */
+  function renderRequest(box, id, moved) {
+    var shelved = !!(moved && moved.shelf);
+    (moved ? Promise.resolve(moved) : call('GET', '/api/requests/' + encodeURIComponent(id))).then(function (d) {
       checkNews(true); // this order's dot is gone; others may have one
       var q = d.request;
       var other = q.role === 'buyer' ? q.seller : q.buyer;
@@ -2378,7 +2392,7 @@
           b.disabled = true;
           call('POST', '/api/requests/' + encodeURIComponent(id) + '/' + b.dataset.act).then(function (d) {
             if (d.shelf) window.ShelfKept(d.shelf.id, { p: d.shelf.p, at: d.shelf.at });
-            renderRequest(box, id, !!d.shelf);
+            renderRequest(box, id, d);
           }, function (err) { b.disabled = false; handle(err, b.parentNode); });
         });
       });
@@ -2389,7 +2403,7 @@
           e.preventDefault();
           var text = form.body.value.trim();
           if (!text) return;
-          call('POST', '/api/requests/' + encodeURIComponent(id) + '/messages', { body: text }).then(function () {
+          busy(form.querySelector('button'), call('POST', '/api/requests/' + encodeURIComponent(id) + '/messages', { body: text })).then(function () {
             renderRequest(box, id);
           }, function (err) { handle(err, form); });
         });
@@ -3496,10 +3510,10 @@
         var ready = needsName() && me.phone
           ? call('PATCH', '/api/me', { payout_fps: me.phone, payout_name: name }).then(function (d) { me = d.user; showPayee(); })
           : Promise.resolve();
-        ready.then(function () {
+        busy(form.querySelector('[type=submit]'), ready.then(function () {
           return edit ? call('PATCH', '/api/copies/' + encodeURIComponent(edit.copy.id), fields)
             : call('POST', '/api/copies', Object.assign({ book_id: bookId }, fields));
-        }).then(function (d) {
+        })).then(function (d) {
           if (edit) { edit.done(d.copy); return; }
           if (inside && inside.done) { host.innerHTML = ''; inside.done(d); return; }
           host.innerHTML = '<p>已開始放售。</p>';

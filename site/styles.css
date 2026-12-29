@@ -412,6 +412,13 @@ a {
 .btn.icon {
   padding: 7px 10px;
 }
+/* Pressed and waiting for the answer, or not to be pressed yet. */
+.btn:disabled,
+.linkish:disabled,
+.mk-avatar button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 .linkish {
   background: none;
   border: 0;
@@ -2284,10 +2291,6 @@ label ~ .scan-sell {
   max-width: 48rem;
   padding: 12px 0 calc(8px + var(--island));
   background: var(--bg);
-}
-.scan-add .btn[disabled] {
-  opacity: 0.5;
-  cursor: default;
 }
 .scan-how {
   color: var(--text-soft);
