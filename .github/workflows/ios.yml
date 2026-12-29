@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: macos-26-intel # those with an Apple chip are often not to be had
+    runs-on: xcode-27 # as in ios-testflight.yml
     timeout-minutes: 60
     steps:
       # Only the app: the catalogue beside it is most of a gigabyte.

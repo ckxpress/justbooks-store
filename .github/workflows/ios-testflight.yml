@@ -16,10 +16,11 @@ concurrency: testflight
 jobs:
   upload:
     if: github.ref == 'refs/heads/main'
-    # Xcode 26, which Apple takes until April 2027. GitHub's Macs with an Apple
-    # chip (macos-26, xcode-27) are often not to be had: a run that gets none is
-    # cancelled after 15 minutes.
-    runs-on: macos-26-intel
+    # The iOS 27 SDK. GitHub has Xcode 27 only on Macs with an Apple chip, which
+    # are sometimes not to be had: a run that gets none is cancelled after 15
+    # minutes, so start it again. macos-26-intel builds with the iOS 26 SDK,
+    # which Apple takes until April 2027.
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
