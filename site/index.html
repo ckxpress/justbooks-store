@@ -214,9 +214,8 @@
       <!-- Browse view -->
       <div id="browse-view">
         <!-- Narrow screens only: the filters are out of sight there, so the
-             switch is here rather than in their heading, and its first half
-             is called 書目 for what is on screen. 瀏覽 is a real path, not a
-             hash route: see #scopes-view. 格狀 / 列表 and the result count
+             switch is here rather than in their heading. 瀏覽 is a real path,
+             not a hash route: see #scopes-view. 格狀 / 列表 and the result count
              move in here (placeToolbar in app.js), which leaves the row below
              to 篩選 and 排序. On a wide screen this whole row is hidden. -->
         <div class="browse-head" id="browse-head">
@@ -233,7 +232,7 @@
                  on a narrow one and on 瀏覽 itself. The plain heading is for
                  the folded panel, which has the switch above it. -->
             <h2>篩選</h2>
-            <span class="tab on" aria-current="page">篩選</span>
+            <span class="tab on" aria-current="page">書目</span>
             <a class="tab" href="/browse/">瀏覽</a>
             <button class="linkish sidebar-reset" id="clear-filters" type="button">重設</button>
             <button class="sheet-close" id="sheet-close" type="button" aria-label="關閉">
@@ -283,7 +282,7 @@
            Coming from another view, app.js takes it from there. -->
       <div id="scopes-view" hidden>
         <div class="browse-head">
-          <a class="tab" id="scopes-filter" href="/"><span class="on-wide">篩選</span><span class="on-narrow">書目</span></a>
+          <a class="tab" id="scopes-filter" href="/">書目</a>
           <a class="tab on" href="/browse/" aria-current="page">瀏覽</a>
           <p class="count" id="scopes-count"></p>
         </div>

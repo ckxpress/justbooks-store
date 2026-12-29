@@ -448,11 +448,10 @@ a {
 .filters-toggle,
 .sheet-shade,
 .sheet-close,
-.sheet-foot,
-.on-narrow {
+.sheet-foot {
   display: none;
 }
-/* Tabs: 篩選 | 瀏覽 over the books, and 我的帳戶 | 交易 (.my-tabs). */
+/* Tabs: 書目 | 瀏覽 over the books, and 我的帳戶 | 交易 (.my-tabs). */
 .tab,
 .my-tabs a {
   padding: 12px 0 8px; /* tall enough to tap */
@@ -1528,12 +1527,6 @@ a.tag-link:focus-visible {
   }
   .sidebar h2 {
     display: block;
-  }
-  .on-narrow {
-    display: inline;
-  }
-  .on-wide {
-    display: none;
   }
   .browse-head .viewtoggle {
     margin-left: auto;
