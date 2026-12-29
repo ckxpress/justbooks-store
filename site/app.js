@@ -88,6 +88,8 @@
     filtersCount: document.getElementById('filters-count'),
     sentinel: document.getElementById('sentinel'),
     search: document.getElementById('search-form'),
+    searchBar: document.getElementById('search-bar'),
+    island: document.getElementById('island'),
     results: document.getElementById('results'),
     shelf: document.getElementById('shelf-view'),
     myTabs: document.getElementById('my-tabs'),
@@ -396,8 +398,7 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === '/' && document.activeElement !== el.q && !/input|textarea|select/i.test(document.activeElement.tagName)) {
         e.preventDefault();
-        el.q.focus();
-        el.q.select();
+        openSearch();
       } else if (e.key === 'Escape' && document.activeElement === el.q) {
         el.q.blur();
       }
@@ -430,6 +431,18 @@
       // For coming back to it, as the page stays where it is.
       if (a && thisScope && !el.scope.hidden) thisScope.at = window.scrollY;
       if (!a || a.target || a.hasAttribute('download') || a.origin !== location.origin) return;
+      var menu = a.parentNode === el.island ? a.dataset.nav : '';
+      if (menu === 'search') {
+        e.preventDefault();
+        openSearch();
+        return;
+      }
+      if (menu === 'store') {
+        e.preventDefault();
+        go('/'); // as the site opens, without a search or filters
+        window.scrollTo(0, 0);
+        return;
+      }
       var inApp = BookUrl.keyIn(a.pathname) !== null || UserUrl.keyIn(a.pathname) !== null || a.pathname === SCOPES || (a.pathname === '/' && a.hash.indexOf('#/') === 0);
       // A name under 瀏覽 links to its own page, which is what a crawler needs
       // and which lists its first few dozen books. A reader gets all of them,
@@ -484,6 +497,7 @@
   var thisScope = el.scope.firstElementChild
     ? { path: location.pathname, title: document.title, at: 0, canonical: new URL(document.querySelector('link[rel="canonical"]').href).pathname }
     : null;
+  var searching = false; // 搜尋 is open, with or without a word in it
   var scopesAt = 0; // how far down 瀏覽 the reader was when they picked a name
 
   /** The book the address names, or null on any other view. */
@@ -596,6 +610,8 @@
     var params = new URLSearchParams(qs);
 
     state.q = params.get('q') || '';
+    // '#/?q=' is what a search was until Dec 2026, and is in shared links.
+    searching = hash.split('?')[0] === '/search' || !!state.q;
     state.sort = params.get('sort') || 'relevance';
     state.page = Math.max(1, Number(params.get('page') || 1));
     state.filters = {};
@@ -633,16 +649,7 @@
   }
 
   function pushRoute() {
-    var params = new URLSearchParams();
-    if (state.q) params.set('q', state.q);
-    if (state.sort !== 'relevance') params.set('sort', state.sort);
-    Object.keys(state.filters).forEach(function (key) {
-      var set = state.filters[key];
-      if (set && set.size) params.set(key, [...set].join('|'));
-    });
-    var qs = params.toString();
-    var next = '#/' + (qs ? '?' + qs : '');
-    // The search box is on every view, and its results are on this one.
+    var next = backHref();
     if (el.browse.hidden) showView('browse');
     if (!onHome()) {
       history.pushState(null, '', '/' + next);
@@ -652,6 +659,55 @@
       location.hash = next;
       routed = location.href;
     }
+    showSearchBar();
+    markMenu();
+  }
+
+  /** 搜尋 in the menu, or the / key. Over the books on screen it keeps their
+      filters. The keyboard only opens on a phone if focus() is in the tap. */
+  function openSearch() {
+    if (el.browse.hidden || !manifest) {
+      if (!searching || el.browse.hidden) go('#/search');
+    } else if (!searching) {
+      searching = true;
+      pushRoute();
+    }
+    showSearchBar();
+    window.scrollTo(0, 0);
+    el.q.focus();
+    el.q.select();
+  }
+
+  function showSearchBar() {
+    el.searchBar.hidden = !searching || el.browse.hidden;
+  }
+
+  /** Which item of the menu the page on screen belongs to, if any. */
+  function menuItem() {
+    if (UserUrl.keyIn(location.pathname) !== null) return '';
+    if (!onHome()) return 'store'; // a book, 瀏覽, a publisher…
+    var path = location.hash.replace(/^#/, '').split('?')[0];
+    if (path === '/shelf') return sharedShelf() ? '' : 'shelf';
+    if (path === '/list' || path === '/add') return 'shelf';
+    if (path === '/scan') return 'scan';
+    if (/^\/(me|requests|request|signin|signin-confirm|invite)(\/|$)/.test(path)) return 'account';
+    if (path === '/about' || path.indexOf('/u/') === 0) return '';
+    return searching ? 'search' : 'store';
+  }
+
+  function markMenu() {
+    var name = menuItem();
+    var at = -1;
+    [].forEach.call(el.island.children, function (a, i) {
+      if (a.dataset.nav === name) {
+        at = i;
+        a.setAttribute('aria-current', 'page');
+      } else {
+        a.removeAttribute('aria-current');
+      }
+    });
+    el.island.classList.toggle('none', at < 0);
+    if (at >= 0) el.island.style.setProperty('--at', at); // the pill slides there
   }
 
   function route() {
@@ -695,13 +751,15 @@
       render();
     }
     showMyTabs(path);
+    markMenu();
   }
 
-  /** 我的書架 | 我的帳戶 | 交易, over the signed-in reader's own pages. */
+  /** 我的帳戶 | 交易, over the signed-in reader's own pages. */
   function showMyTabs(path) {
-    var on = onHome() && bookKey() === null && Shelf.remote() && Shelf.signedIn() &&
-      (path === '/me' || path === '/requests' || (path === '/shelf' && !sharedShelf()));
+    var member = onHome() && bookKey() === null && Shelf.remote() && Shelf.signedIn();
+    var on = member && (path === '/me' || path === '/requests');
     el.myTabs.hidden = !on;
+    document.getElementById('lists-news').classList.toggle('off', !on && !(member && path === '/shelf' && !sharedShelf()));
     if (on && path !== '/requests') Market.countTrades(); // that page counts its own
     else if (window.Market) Market.checkNews();
     el.myTabs.querySelectorAll('a').forEach(function (a) {
@@ -773,6 +831,7 @@
     el.about.hidden = name !== 'about';
     el.shelf.hidden = name !== 'shelf';
     el.scan.hidden = name !== 'scan';
+    showSearchBar();
     el.myTabs.hidden = true; // route() shows them where they belong
     if (el.market) el.market.hidden = name !== 'market';
     if (name !== 'detail') setCanonical(null);
@@ -4027,8 +4086,8 @@
       '</div>';
   }
 
-  /* Said wherever a photo may be waiting on the AI, since tapping the camera
-     icon goes straight to the camera with no page in between. */
+  /* Said wherever a photo may be waiting on the AI, since tapping 拍照
+     in the menu goes straight to the camera with no page in between. */
   var PHOTO_PRIVACY = '條碼在你的裝置上讀取。讀不到條碼時，' + (inIphoneApp() ? '你同意後，照片才會' : '照片會') + '送到義守書店的伺服器，由 AI 辨認文字，不會保存。';
 
   /** Only for those who come by the address: links to it open the camera. */
@@ -5159,7 +5218,7 @@
     var out = [];
     out.push('<div class="shelf">');
     if (mine && Shelf.remote() && Shelf.signedIn()) {
-      out.push('<h1 class="sr-only">我的書架</h1>'); // the tab above says it
+      out.push('<h1>我的書架</h1>');
     } else {
       out.push('<a class="backlink" href="#/">← 返回全部書刊</a>');
       out.push('<h1>' + (mine ? '我的書架' : '分享的書架') + '</h1>');
@@ -5666,6 +5725,7 @@
     return facet.name ? facet.name(value) : value;
   }
 
+  /** The address of the books as searched and filtered now. */
   function backHref() {
     var params = new URLSearchParams();
     if (state.q) params.set('q', state.q);
@@ -5675,11 +5735,11 @@
       if (set && set.size) params.set(key, [...set].join('|'));
     });
     var qs = params.toString();
-    return '#/' + (qs ? '?' + qs : '');
+    return (searching ? '#/search' : '#/') + (qs ? '?' + qs : '');
   }
 
   function searchHref(term) {
-    return '#/?q=' + encodeURIComponent(term);
+    return '#/search?q=' + encodeURIComponent(term);
   }
 
   function link(href, text) {
@@ -5757,8 +5817,7 @@
   }
 
   /**
-   * The controls take a bite out of the search box on a narrow screen, which left
-   * the full placeholder cut off mid-word. Shorter wording there instead.
+   * The full placeholder is cut off mid-word on a phone. Shorter wording there.
    */
   function initSearchPlaceholder() {
     if (!el.q || !window.matchMedia) return;
@@ -5802,7 +5861,7 @@
   }
 
   /**
-   * Keep the status-bar / title-bar colour matched to the top bar. It matters
+   * Keep the status-bar / title-bar colour matched to the page. It matters
    * once the app is installed, where that strip is part of the window rather
    * than part of the browser.
    *

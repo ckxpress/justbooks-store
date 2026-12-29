@@ -623,21 +623,19 @@
   /* ---------------------------------------------------------------- menu */
 
   function updateMenu() {
-    var link = document.getElementById('market-link');
-    if (!link) return;
-    var member = ENABLED && signedIn();
-    link.hidden = !ENABLED || member;
-    // Where nobody can sign in the shelf is kept in this browser, and this is
-    // still the way to it.
-    var shelfOpen = member || !ENABLED;
-    // The member's own picture, or the plain figure until it is known. Only
-    // touched when it changes, as this runs on every token refresh too.
     var account = document.getElementById('account-link');
-    var picture = shelfOpen ? face(me) : '';
-    account.hidden = !shelfOpen;
-    if (account.dataset.picture !== picture) {
+    if (!account) return;
+    var member = ENABLED && signedIn();
+    account.hidden = !ENABLED;
+    account.setAttribute('href', member ? '#/me' : '#/signin');
+    // The member's own picture in place of the plain figure. Only touched
+    // when it changes, as this runs on every token refresh too.
+    var picture = member && me && me.avatar ? face(me) : '';
+    if ((account.dataset.picture || '') !== picture) {
       account.dataset.picture = picture;
-      account.innerHTML = picture;
+      var old = account.querySelector('.mk-face');
+      if (old) old.remove();
+      account.insertAdjacentHTML('afterbegin', picture);
     }
     if (!member) {
       document.getElementById('my-tabs').hidden = true;
@@ -2033,7 +2031,7 @@
   }
 
   /* The dot, while an order's status has changed and the member has not opened
-     it since: on their picture in the top bar and on the 交易 tab, with how many
+     it since: on 帳戶 in the menu and on the 交易 tab, with how many
      such orders there are, and in the list on the order itself. The API keeps track (workers/search/news.js). */
   var NEWS_EVERY = 60000;
   var newsAsked = 0; // when
@@ -2044,11 +2042,10 @@
     showListNews(lists);
     var n = orders + (lists.lists || 0) + (lists.waiting || 0);
     var account = document.getElementById('account-link');
-    var label = '我的書架及帳戶' + (n ? '（' + n + ' 項更新）' : '');
+    var label = '帳戶' + (n ? '（' + n + ' 項更新）' : '');
     var few = n > 9 ? '9+' : String(n || '');
     if (n) account.dataset.news = few; // the style sheet draws it
     else delete account.dataset.news;
-    account.title = label;
     account.setAttribute('aria-label', label);
     var tab = document.getElementById('trades-news');
     tab.innerHTML = orders ? (orders > 9 ? '9+' : orders) + '<span class="sr-only"> 項有更新</span>' : '';

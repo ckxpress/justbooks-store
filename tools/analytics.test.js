@@ -13,6 +13,7 @@ const { page, clean } = require('../site/analytics.js');
 const pages = [
   ['/', '', '/'],
   ['/', '#/?q=%E7%A7%81%E4%BA%BA&page=2', '/'],
+  ['/', '#/search?q=SECRET', '/search'],
   ['/', '#/shelf', '/shelf'],
   ['/', '#/shelf?s=SECRET', '/shelf'],
   ['/', '#/request/SECRET', '/request'],

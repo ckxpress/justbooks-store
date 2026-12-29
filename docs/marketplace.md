@@ -13,7 +13,7 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 
 | | Where |
 |---|---|
-| Sign in with an email link (no password) | 登入 in the top bar → `#/signin` |
+| Sign in with an email link (no password) | 帳戶 in the menu → `#/signin` |
 | Set a picture, and choose a username, once ([usernames.md](usernames.md)) | `#/me` |
 | Set a display name, phone and 順豐自提點 (found by address, area or number) | `#/me` |
 | Add a book the catalogue lacks, searchable at once | photograph it (camera icon): with no match, the form appears under the photo, filled in. From a shelf photo, `#/add` |
