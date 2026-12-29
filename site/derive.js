@@ -1,7 +1,7 @@
 
 /**
  * The two record fields the catalogue does not supply, derived identically by
- * the database builder and the browser.
+ * the database builder and the browser; and the last year readers are shown.
  *
  * Neither upstream catalogue carries a blurb or a rights statement. Both are
  * written here from fields that do exist, and marked `derived` so the page can
@@ -70,13 +70,25 @@ function buildCopyright(rec) {
   return { year: rec.year || null, holder: holder || null, statement: parts.join(' '), source: DERIVE_DERIVED };
 }
 
+/**
+ * Some publishers register an ISBN years before the book. The years are right,
+ * but a list by year should not open with 2030, so lists leave those books out.
+ * Next year's appear from July. A book's own page, a search for its ISBN and
+ * the shelf scanner still find it.
+ */
+function lastYear(now) {
+  var date = now || new Date();
+  return date.getUTCFullYear() + (date.getUTCMonth() >= 6 ? 1 : 0);
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { buildDescription: buildDescription, buildCopyright: buildCopyright, DERIVED: DERIVE_DERIVED };
+  module.exports = { lastYear: lastYear, buildDescription: buildDescription, buildCopyright: buildCopyright, DERIVED: DERIVE_DERIVED };
 }
 
 /* Shared by the database builder (Node) and the browser, the same way
    tokenize.js is. tools/lib/derive.js re-exports it. */
 if (typeof window !== 'undefined') {
+  window.lastYear = lastYear;
   window.buildDescription = buildDescription;
   window.buildCopyright = buildCopyright;
 }

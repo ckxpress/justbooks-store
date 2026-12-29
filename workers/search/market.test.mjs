@@ -732,6 +732,30 @@ check('suspended account cannot write', r.status === 403, r);
       check(sort + ': the same ' + size + ' at a time', got.join() === want.join(), got);
     }
   }
+
+  // Registered years ahead: in no list, but found by whoever has its ISBN.
+  const { default: Derive } = await import('../../site/derive.js');
+  check('next year is shown from July', Derive.lastYear(new Date('2026-12-29')) === 2027 && Derive.lastYear(new Date('2027-01-01')) === 2027 && Derive.lastYear(new Date('2027-07-01')) === 2028);
+  const last = Derive.lastYear();
+  add.run(70, 'y:last', 'last', 'last', last, 'x');
+  add.run(71, 'y:ahead', 'ahead', 'ahead', last + 1, 'x');
+  db.prepare("UPDATE books SET isbn = '9789990000009' WHERE id = 'y:ahead'").run();
+  db.prepare("INSERT INTO copies (id, book_id, uid, status, created_at, updated_at) VALUES ('ahead', 'y:ahead', 'u1', 'available', '', '')").run();
+  for (const sort of ['year-desc', 'year', 'relevance']) {
+    const got = await ids(sort);
+    check(sort + ': no book of a year to come', got.includes('last') && !got.includes('ahead') && got.length === 7, got);
+  }
+  r = await call('GET', '/api/search?language=yy');
+  check('nor its year among the filters', r.json.facets.year.some((o) => o.v === String(last)) && !r.json.facets.year.some((o) => o.v === String(last + 1)), r.json.facets.year);
+  r = await call('GET', '/api/search?facets=0&held=1&language=yy');
+  check('nor among the held', r.json.rows.length === 0, r.json.rows);
+  r = await call('GET', '/api/search?facets=0&held=off&language=yy');
+  check('the scanner still finds it', r.json.rows.some((x) => x.id === 'y:ahead'), r.json.rows.length);
+  const { indexTokens } = await import('../../site/tokenize.js');
+  db.prepare('INSERT INTO books_fts (rowid, search) VALUES (71, ?)').run(indexTokens('9789990000009').join(' '));
+  r = await call('GET', '/api/search?facets=0&q=' + encodeURIComponent('"9789990000009"'));
+  check('and so does its ISBN', r.json.rows.map((x) => x.id).join() === 'y:ahead', r.json.rows);
+  db.exec("DELETE FROM books_fts WHERE rowid = 71; DELETE FROM copies WHERE id = 'ahead'");
   db.exec("DELETE FROM books WHERE language = 'yy'");
 }
 

@@ -31,6 +31,7 @@ const zlib = require('zlib');
 const BookUrl = require('../site/book-url.js');
 const { editions, readCatalogue } = require('./lib/editions.js');
 const { FACET_LIMIT } = require('../site/schema.js');
+const { lastYear } = require('../site/derive.js');
 const { scopeSlug, scopePath, isPlaceholder } = require('../site/scope-path.js');
 const { ORIGIN, FACETS, esc, href, appLink, appPage, page } = require('./lib/scope-page.js');
 
@@ -256,6 +257,7 @@ function scopeList(manifest, counts) {
     if (!spec) continue;
 
     if (isPlaceholder(value)) continue;
+    if (facet === 'year' && Number(value) > lastYear()) continue;
 
     const data = readPage(manifest, file);
     if (!data) continue;

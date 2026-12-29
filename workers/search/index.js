@@ -27,6 +27,7 @@ import { PICTURES } from './chosen.js';
 import { listCorrections } from './books.js';
 import { coverImage } from './covers.js';
 import Outside from '../../tools/d1/outside.js';
+import Derive from '../../site/derive.js';
 
 export { asBooks, COLUMNS, findBook, isbnSearch, withPaths };
 
@@ -35,7 +36,7 @@ export { asBooks, COLUMNS, findBook, isbnSearch, withPaths };
  * repository. Deploys now go through .github/workflows/worker.yml (wrangler
  * bundles market.js, auth.js and record.js with the shared site and tools
  * modules), so pasting this one file into the dashboard no longer works. */
-const VERSION = '2026-12-29a';
+const VERSION = '2026-12-29b';
 
 const PAGE_MAX = 60;
 
@@ -281,9 +282,12 @@ export default {
         });
       }
 
-      const where = buildWhere((q && await isbnSearch(metered, q)) || q, filters);
+      const isbn = q && await isbnSearch(metered, q);
+      const where = buildWhere(isbn || q, filters);
+      // Whoever has the book, or its ISBN, in hand is told of it regardless.
+      const listed = isbn || heldParam === 'off' ? where : published(where);
       if (heldParam === '1') {
-        const held = await asBooks(metered, await heldBooks(metered, where, sort, HELD_MAX));
+        const held = await asBooks(metered, await heldBooks(metered, listed, sort, HELD_MAX));
         return json({ rows: held, total: held.length, v: VERSION }, 200, {
           'cache-control': 'public, max-age=300',
           'x-rows-read': String(meter.rows),
@@ -291,10 +295,10 @@ export default {
         });
       }
       const rows = sort === 'year'
-        ? await oldestPage(metered, where, filters, limit, offset)
+        ? await oldestPage(metered, listed, filters, limit, offset)
         : heldParam === 'off' || sort !== 'relevance'
-        ? await page(metered, where, sort, limit, offset)
-        : await heldFirstPage(metered, where, sort, limit, offset);
+        ? await page(metered, listed, sort, limit, offset)
+        : await heldFirstPage(metered, listed, sort, limit, offset);
       const [placed, total, facets] = await Promise.all([
         // The shelf scanner looks for the very copy in the photo.
         heldParam === 'off' ? withPaths(metered, rows) : asBooks(metered, rows),
@@ -375,6 +379,16 @@ export function buildWhere(match, filters, skipKey) {
     params,
     match,
     filterCount,
+  };
+}
+
+/** The same without the books of years to come: see lastYear() in site/derive.js.
+ * COALESCE keeps SQLite from choosing the year index for it. Totals still count
+ * those books; there were three when this was written. */
+function published(where) {
+  return {
+    ...where,
+    sql: (where.sql ? where.sql + ' AND ' : ' WHERE ') + 'COALESCE(b.year, 0) <= ' + Derive.lastYear(),
   };
 }
 
@@ -677,6 +691,7 @@ export async function facetCounts(env, where, filters) {
   results.forEach((res, i) => {
     out[keys[i]] = (res.results || []).map((r) => ({ v: r.v, n: r.n }));
   });
+  if (out.year) out.year = out.year.filter((o) => Number(o.v) <= Derive.lastYear());
   return out;
 }
 

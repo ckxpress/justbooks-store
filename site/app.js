@@ -3196,6 +3196,7 @@
 
     FACETS.forEach(function (facet) {
       var options = counts[facet.key] || [];
+      if (facet.key === 'year') options = options.filter(function (o) { return Number(o.value) <= lastYear(); });
       var selected = state.filters[facet.key] || new Set();
 
       if (!options.length && !selected.size) return;
