@@ -889,7 +889,7 @@
 
   function renderMe(box) {
     if (!signedIn()) { location.hash = '#/signin'; return; }
-    box.classList.add('mk-me');
+    box.classList.add('mk-me', 'mk-account');
     Promise.all([loadMe(true), call('GET', '/api/me/copies')])
       .then(function (r) {
         var u = r[0];

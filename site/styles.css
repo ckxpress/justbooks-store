@@ -1619,8 +1619,8 @@ a.tag-link:focus-visible {
   color: var(--accent-ink);
 }
 
-/* The tabs over 我的帳戶 and 交易. As wide as the shelf, and every page
-   starts at its left edge, so nothing moves sideways between them. */
+/* The tabs over 我的帳戶 and 交易: in the middle on both, so that they do not
+   move between them. On a phone they start at the left, as the page does. */
 .my-tabs {
   display: flex;
   gap: 24px;
@@ -1630,6 +1630,11 @@ a.tag-link:focus-visible {
 }
 .my-tabs[hidden] {
   display: none;
+}
+@media (min-width: 561px) {
+  .my-tabs {
+    justify-content: center;
+  }
 }
 .sr-only {
   position: absolute;
@@ -2495,6 +2500,10 @@ label ~ .scan-sell {
 .mk-me > * {
   max-width: 720px;
 }
+/* 我的帳戶: one column in the middle, as wide as its form and the padding. */
+.mk.mk-account {
+  max-width: 560px;
+}
 .mk.mk-book {
   max-width: none;
   margin: 24px 0 0;
@@ -2687,6 +2696,10 @@ label ~ .scan-sell {
   max-width: 1360px; /* as .my-tabs */
   margin: 0 auto;
   padding: 12px 20px 0;
+}
+/* Level with the column under it on 我的帳戶. */
+.my-tabs:has([href='#/me'][aria-current]) + .lists-news {
+  max-width: 560px;
 }
 .lists-news.off {
   display: none;
