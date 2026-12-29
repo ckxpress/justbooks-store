@@ -95,6 +95,26 @@ const cross = (() => {
 check('and the middle to the middle', near(at(50, 50), cross), [at(50, 50), cross]);
 check('corners dragged across each other are not a cover', Crop.sound(q) && !Crop.sound([q[1], q[0], q[2], q[3]]) && !Crop.sound([[150, 150], q[1], q[2], q[3]]));
 
+const inner = Crop.trimmed([[0, 0], [200, 0], [200, 100], [0, 100]], 0.01);
+check('trimming takes a little off every side', JSON.stringify(inner.map((p) => p.map(Math.round))) === '[[2,1],[198,1],[198,99],[2,99]]', inner);
+check('a cover fills the photo, a picture on it does not', Crop.fills(views.straight, W, H) && !Crop.fills([[150, 200], [300, 200], [300, 400], [150, 400]], W, H));
+
+/* Mending the light: a cover of ink and paper, and of one flat colour. */
+const look = (of) => Crop.enhance(photo(60, 80, null, of, null, 0), 60, 80);
+const pixel = (px, x, y) => [...px.slice((y * 60 + x) * 4, (y * 60 + x) * 4 + 3)];
+const inked = (paper, ink) => (x, y) => (x > 20 && x < 40 && y > 20 && y < 60 ? ink : paper);
+const dim = look(inked([180, 172, 150], [45, 43, 38]));
+const paper = pixel(dim, 5, 5);
+check('dim paper is light again', Math.min(...paper) > 190, paper);
+check('with less of the lamp\'s yellow', (paper[0] - paper[2]) / paper[0] < 0.7 * (180 - 150) / 180, paper);
+check('and ink is dark', Math.max(...pixel(dim, 30, 40)) < 35, pixel(dim, 30, 40));
+const good = look(inked([250, 250, 250], [5, 5, 5]));
+check('a good photo hardly changes', pixel(good, 5, 5).every((v) => v > 244) && pixel(good, 30, 40).every((v) => v < 8), [pixel(good, 5, 5), pixel(good, 30, 40)]);
+const red = pixel(look(plain(150, 30, 35)), 30, 40);
+check('a red cover stays red', red[0] > 3 * red[1] && red[0] > 3 * red[2] && red[0] < 240, red);
+const night = pixel(look(plain(20, 22, 40)), 30, 40);
+check('and a dark one dark', Math.max(...night) < 45, night);
+
 const named = (name) => Crop.isbnInName(name, Ean13.isbnFrom);
 check('the ISBN in a file name', ['9789620701238.jpg', '978-962-07-0123-8_cover (2).png', 'Cover 978 962 07 0123 8.JPG', '商務_9789620701238_封面.jpeg'].every((n) => named(n) === '9789620701238'),
   ['9789620701238.jpg', '978-962-07-0123-8_cover (2).png', 'Cover 978 962 07 0123 8.JPG', '商務_9789620701238_封面.jpeg'].map(named));

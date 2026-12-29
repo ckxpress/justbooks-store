@@ -3047,6 +3047,10 @@ div.mk-sold {
   gap: 8px 14px;
   margin-top: 12px;
 }
+.mk-cover-links > p {
+  flex-basis: 100%;
+  margin: 0;
+}
 .mk-cover-links:empty {
   display: none;
 }

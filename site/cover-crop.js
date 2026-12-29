@@ -339,6 +339,80 @@
     return out;
   }
 
+  /** `q` drawn in by `part` of its size on every side: a book's edge is
+   * rounded and worn, and a line of the table shows along it otherwise. */
+  function trimmed(q, part) {
+    function at(u, v) {
+      return [0, 1].map(function (k) {
+        return (q[0][k] * (1 - u) + q[1][k] * u) * (1 - v) + (q[3][k] * (1 - u) + q[2][k] * u) * v;
+      });
+    }
+    return [at(part, part), at(1 - part, part), at(1 - part, 1 - part), at(part, 1 - part)];
+  }
+
+  /** The value that `part` of the `n` counted in `counts` are at or under. */
+  function rank(counts, n, part) {
+    var sum = 0;
+    for (var v = 0; v < 255; v++) {
+      sum += counts[v];
+      if (sum >= n * part) return v;
+    }
+    return 255;
+  }
+
+  /**
+   * Makes a photo of a cover look more like the cover, in place: dark parts
+   * dark and light parts light again, the colour of the lamp taken off, and a
+   * little sharper. Each has a limit, since a cover may well be meant to be
+   * dim, pale or all one colour.
+   */
+  function enhance(px, w, h) {
+    var n = w * h;
+    var light = new Float32Array(n);
+    var counts = new Uint32Array(256);
+    var i;
+    var c;
+    for (i = 0; i < n; i++) {
+      light[i] = px[i * 4] * 0.299 + px[i * 4 + 1] * 0.587 + px[i * 4 + 2] * 0.114;
+      counts[Math.round(light[i])]++;
+    }
+    var low = rank(counts, n, 0.005);
+    var high = rank(counts, n, 0.99);
+
+    // What is lightest is most often paper. If it is nearly white, how far it
+    // is from white is the lamp, or cream paper: so not all of it goes.
+    var paper = [0, 0, 0];
+    var many = 0;
+    for (i = 0; i < n; i++) {
+      if (Math.round(light[i]) < high) continue;
+      for (c = 0; c < 3; c++) paper[c] += px[i * 4 + c];
+      many++;
+    }
+    paper = paper.map(function (sum) { return sum / many; });
+    var most = Math.max.apply(null, paper);
+    var tint = high > 110 && Math.min.apply(null, paper) > most * 0.6;
+    var black = Math.min(low, 40) * 0.6;
+    var lamp = paper.map(function (v) { return tint ? 1 + ((most - black) / (v - black) - 1) * 0.7 : 1; });
+    var gain = Math.max(1, Math.min(1.5, 248 / Math.max(1, high - black)));
+    for (i = 0; i < n; i++) {
+      // The difference from the pixels around it, more of which is sharper.
+      // Small ones are left: they are the camera's grain.
+      var x = i % w;
+      var y = (i - x) / w;
+      var edge = 0;
+      if (x && y && x < w - 1 && y < h - 1) {
+        edge = light[i] - (light[i - 1] + light[i + 1] + light[i - w] + light[i + w]) / 4;
+        edge = Math.abs(edge) < 3 ? 0 : Math.max(-24, Math.min(24, edge * 0.6));
+      }
+      for (c = 0; c < 3; c++) px[i * 4 + c] = Math.max(0, Math.min(255, ((px[i * 4 + c] - black) * lamp[c] + edge) * gain));
+    }
+    return px;
+  }
+
+  /** Whether `q` is enough of the photo to be the book it was taken of,
+   * and not a picture on its cover: asked where nobody checks the corners. */
+  function fills(q, w, h) { return area(q) >= w * h * 0.3; }
+
   /** The ISBN in a file's name, as 13 digits, or ''. "978-988-..._cover (2).jpg" */
   function isbnInName(name, isbnFrom) {
     var runs = String(name).replace(/\.[a-z0-9]+$/i, '').match(/[0-9][0-9Xx\-\s]{8,}/g) || [];
@@ -353,7 +427,7 @@
     return '';
   }
 
-  var api = { find: find, sizeOf: sizeOf, sound: sound, straighten: straighten, isbnInName: isbnInName };
+  var api = { find: find, sizeOf: sizeOf, sound: sound, straighten: straighten, trimmed: trimmed, enhance: enhance, fills: fills, isbnInName: isbnInName };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.CoverCrop = api;
 })(typeof window !== 'undefined' ? window : null);

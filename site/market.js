@@ -2597,13 +2597,16 @@
     if (!ENABLED || !api || !book || !book.id) return;
     var head = root.querySelector('.detail-head');
     if (!head) return;
-    var offer = ids.indexOf(photographed) === -1 ? null : offerSale(book.id, head, ownButton);
+    var here = ids.indexOf(photographed) !== -1;
+    var offer = here ? offerSale(book.id, head, ownButton) : null;
+    var photo = here ? coverPhoto : null;
+    if (here) coverPhoto = null;
     photographed = '';
     var host = document.createElement('section');
     host.className = 'mk mk-book';
     host.innerHTML = '<h2 class="section-title">書友手上的這本書</h2><p class="mk-faint">載入中…</p>';
     head.after(host);
-    coverLinks(book, head);
+    coverLinks(book, ids, head, photo);
     knowMe().then(function () { if (me && me.corrects) offerToCorrect(book.id, root, head); });
 
     var id = book.id;
@@ -2675,6 +2678,8 @@
 
   /* The record a photo has just led to, until its page is drawn. */
   var photographed = '';
+  /* And that photo, if it is of the front cover: see coverLinks. */
+  var coverPhoto = null;
 
   /**
    * Over a book the reader has just photographed: sell it, or put it on the
@@ -2726,7 +2731,7 @@
 
   /* Under the cover on a book's page: 影封面 where there is none, and what this
      member may do with one somebody added. */
-  function coverLinks(book, head) {
+  function coverLinks(book, ids, head, photo) {
     var cover = head.querySelector('.cover');
     if (!cover) return;
     var url = (book.cover && book.cover.url) || '';
@@ -2755,11 +2760,57 @@
         });
       });
     }
-    draw({});
-    // Only these have more to be offered than anyone else.
-    knowMe().then(function () {
-      if (me && (added || me.corrects)) return call('GET', '/api/books/' + encodeURIComponent(book.id) + '/cover').then(draw);
-    }).catch(function () { /* as drawn */ });
+    function offer() {
+      draw({});
+      // Only these have more to be offered than anyone else.
+      return knowMe().then(function () {
+        if (me && (added || me.corrects)) return call('GET', '/api/books/' + encodeURIComponent(book.id) + '/cover').then(draw);
+      }).catch(function () { /* as drawn */ });
+    }
+    if (url || !photo || !signedIn()) { offer(); return; }
+
+    /* The photo that found this book, as the cover it lacks. Shown in place:
+       the page also has the offer to sell the book, which would go. */
+    function saved(now) {
+      url = now.cover;
+      added = (ADDED.exec(url) || [])[1];
+      var fresh = window.BookCover.added(book, ids, url);
+      cover.replaceWith(fresh);
+      cover = fresh;
+      // The browser may keep the page and its record from before, for minutes.
+      [api + '/api/record?key=' + encodeURIComponent(now.path), BookUrl.at(now.path)].forEach(function (u) {
+        fetch(u, { cache: 'reload' }).catch(function () {});
+      });
+      return offer().then(function () { say('已用你的照片做封面。'); });
+    }
+    function say(text) {
+      links.insertAdjacentHTML('afterbegin', '<p class="mk-faint" role="status">' + text + '</p>');
+    }
+    function put(jpegs) { return call('PUT', '/api/books/' + encodeURIComponent(book.id) + '/cover', jpegs); }
+    links.innerHTML = '';
+    say('正在用你的照片做封面…');
+    // After the page is on screen: the edges take a moment to find.
+    new Promise(function (resolve) { setTimeout(resolve, 50); }).then(function () {
+      var p = pixelsOf(photo);
+      var found = CoverCrop.find(p.data, p.width, p.height);
+      if (found && CoverCrop.fills(found, p.width, p.height)) return put(coverJpegs(p, CoverCrop.trimmed(found, 0.01), true)).then(saved);
+      // Without its edges the picture would show the room as well, and it is
+      // public, so the member marks them.
+      return offer().then(function () {
+        var use = document.createElement('button');
+        use.className = 'btn';
+        use.type = 'button';
+        use.textContent = '用剛才的照片';
+        links.prepend(use);
+        use.addEventListener('click', function () {
+          cropSheet(pixelsOf(photo), true, put).then(function (now) { if (now) return saved(now); }).catch(handle);
+        });
+      });
+    }).catch(function (err) {
+      // Nobody asked for this, so it fails quietly: 影封面 is still there.
+      console.error(err);
+      return offer();
+    });
   }
 
   /** Asks for a picture, from the camera itself or as a file, then for its
@@ -2804,22 +2855,25 @@
 
   function wholeOf(p) { return [[0, 0], [p.width, 0], [p.width, p.height], [0, p.height]]; }
 
-  /** What is inside the corners, straight, its long side at most `long`. */
-  function straightCover(p, corners, long) {
+  /** What is inside the corners, straight, its long side at most `long`, and
+   * if it is from a photo, with its light and colour put right. */
+  function straightCover(p, corners, long, photo) {
     var size = CoverCrop.sizeOf(corners);
     var scale = Math.min(1, long / Math.max(size.width, size.height));
     var canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(size.width * scale));
     canvas.height = Math.max(1, Math.round(size.height * scale));
     var g = canvas.getContext('2d');
-    g.putImageData(CoverCrop.straighten(p.data, p.width, p.height, corners, g.createImageData(canvas.width, canvas.height)), 0, 0);
+    var out = CoverCrop.straighten(p.data, p.width, p.height, corners, g.createImageData(canvas.width, canvas.height));
+    if (photo) CoverCrop.enhance(out.data, out.width, out.height);
+    g.putImageData(out, 0, 0);
     return canvas;
   }
 
   /** Both sizes the API takes, as JPEGs in base64. Drawn again from pixels, so
    * nothing the camera wrote in the file, such as the place, goes with them. */
-  function coverJpegs(p, corners) {
-    var large = straightCover(p, corners, COVER_LONG);
+  function coverJpegs(p, corners, photo) {
+    var large = straightCover(p, corners, COVER_LONG, photo);
     if (Math.min(large.width, large.height) < 100) throw new Error('picture is too small');
     var small = document.createElement('canvas');
     small.width = Math.min(COVER_SMALL, large.width);
@@ -2833,7 +2887,7 @@
   /**
    * The photo with the cover's corners marked, to be dragged where they are
    * wrong, and how the cover then looks. `find` starts from the corners found
-   * in it, for a photo; a file is more often the cover itself.
+   * in it, for a photo, and mends its light; a file is more often the cover itself.
    * @returns Promise of what `save` answered, or null if it was closed
    */
   function cropSheet(p, find, save) {
@@ -2870,7 +2924,7 @@
         });
         whole.textContent = isWhole() ? '自動找出封面' : '用整張圖片';
         whole.hidden = isWhole() && !found;
-        look.replaceChildren(straightCover(p, corners, 240));
+        look.replaceChildren(straightCover(p, corners, 240, find));
       }
       function move(i, x, y) {
         var next = corners.slice();
@@ -2908,7 +2962,7 @@
         ok.disabled = true;
         ok.textContent = '儲存中…';
         wrong.textContent = '';
-        Promise.resolve().then(function () { return save(coverJpegs(p, corners)); }).then(function (answer) {
+        Promise.resolve().then(function () { return save(coverJpegs(p, corners, find)); }).then(function (answer) {
           saved = answer;
           form.parentNode.close('ok');
         }).catch(function (err) {
@@ -3311,6 +3365,8 @@
     openListing: openListing,
     /** The book a photo led to: its page will offer to sell it. */
     photographed: function (id) { photographed = id; },
+    /** A photo of a front cover, as a canvas, for the book it leads to; null for any other photo. */
+    coverPhoto: function (canvas) { coverPhoto = canvas; },
     /** The listing form in `host`, for a page that stays as it is afterwards. */
     listHere: function (host, id, price, inside) { listForm(host, id, { price: price }, null, inside); },
     /** @returns Promise of the ids of the records this member is selling, as keys */

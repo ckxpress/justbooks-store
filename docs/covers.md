@@ -11,6 +11,12 @@ the API of both is `workers/search/covers.js`.
   shelf. Their photo fills a gap: they cannot replace a cover, except one they
   took themselves. It shows at once, without approval, and counts towards the
   400 changes a day.
+- **拍照找書** does the same by itself: when a member's photo is of a front cover
+  and leads to a book without one, or to a book they then add, the photo becomes
+  its cover. The book's page says so, with 重拍封面 and 移除封面. A photo read by
+  its barcode, of a back or of spines is never used. When the edges are not
+  clear, or what is inside them is under 30% of the photo, nothing is sent: the
+  page offers 用剛才的照片, where the member marks the corners.
 
 A cover goes to the format with that ISBN, and to the book's other formats when
 they have none or only a member's photo.
@@ -19,7 +25,11 @@ they have none or only a member's photo.
 
 `site/cover-crop.js` finds the four edges of the book in the photo and makes the
 cover straight, in the browser. The corners can be dragged, or the whole picture
-used. Only the finished cover is sent, drawn again as two JPEGs, so the place a
+used. For 拍照找書 nobody checks the corners, so 1% is also trimmed off each side.
+A photo then has its light, colour and sharpness mended (`enhance`), within
+limits so that a dark or pale design stays one; a file is left as it is.
+
+Only the finished cover is sent, drawn again as two JPEGs, so the place a
 phone writes in its photos stays behind. The API also drops everything from the
 JPEGs it does not need to show them.
 
