@@ -40,6 +40,7 @@ import {
   pageBooks, pageFor, myPages, runsAny, addClaim, dropClaim, editPage, openClaims, listClaims, decideClaim, LOGO_CHARS,
 } from './page-admin.js';
 import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError, STATEMENT_NAME } from './pay.js';
+import { autoRefund, catchUpRefunds, refundOrders, refundsEnabled, syncRefund } from './refunds.js';
 
 /* Writes one account may make in a rolling day. Generous for a person
  * listing a shelf, low enough that a stolen token or a script is a nuisance
@@ -929,7 +930,7 @@ async function mustReceive(env, buyer) {
 /**
  * The seller no longer has the book: the copy leaves the listing, its open
  * order is cancelled and anyone still asking is told no. Money already paid
- * goes on the admin's list to refund. Refused once the book is on its way.
+ * is refunded. Refused once the book is on its way.
  */
 async function copyGone(ctx, c) {
   const { env } = ctx;
@@ -950,6 +951,7 @@ async function copyGone(ctx, c) {
     news(env, 'buyer', at, "copy_id = ? AND status IN ('cancelled', 'declined') AND updated_at = ?", c.id, at),
   ]);
   for (const r of orders.results || []) tell(ctx, r.buyer_uid, 'cancelled', r.id);
+  await refundOrders(env, (orders.results || []).map((r) => r.id));
 }
 
 /** Tells everyone whose ask for this copy was just declined. */
@@ -1237,11 +1239,13 @@ async function moveRequest(ctx, id, action) {
   } else if (action === 'cancel' && r.status === 'accepted') {
     statements.push(env.DB.prepare("UPDATE copies SET status = 'available', updated_at = ? WHERE id = ? AND status = 'reserved'")
       .bind(at, r.copy_id));
-    // Paid already: the buyer is owed the money back. FPS through Airwallex
-    // has no API refund, so it joins the admin's list to pay back by hand.
+    // Paid already: the buyer is owed the money back. Not if the seller posted
+    // the book at this very moment, and so the order was not cancelled after all.
     if (payment && payment.status === 'paid') {
-      statements.push(env.DB.prepare("UPDATE payments SET status = 'refund_due', updated_at = ? WHERE id = ? AND status = 'paid'")
-        .bind(at, payment.id));
+      statements.push(env.DB.prepare(
+        "UPDATE payments SET status = 'refund_due', updated_at = ? WHERE id = ? AND status = 'paid'" +
+        " AND EXISTS (SELECT 1 FROM requests WHERE id = ? AND status = 'cancelled')"
+      ).bind(at, payment.id, id));
     }
   } else if (action === 'posted') {
     if (payHere && !(payment && payment.status === 'paid')) {
@@ -1280,6 +1284,7 @@ async function moveRequest(ctx, id, action) {
   if (action === 'received' && payment && payment.status === 'paid' && payoutsEnabled(env)) {
     await autoPayout(env, payment.id);
   }
+  if (action === 'cancel') await refundOrders(env, [id]);
   if (action === 'posted') tell(ctx, r.buyer_uid, 'posted', id);
   else if (action === 'received') tell(ctx, r.seller_uid, 'received', id);
   else if (action === 'cancel' && r.status === 'accepted' && heard) {
@@ -1502,9 +1507,10 @@ async function markPaid(ctx, p, at) {
     paymentNews(env, to === 'paid' ? 'seller' : 'buyer', at, p.id, to, 'paid_at'),
   ]);
   if (to === 'paid' && r) tell(ctx, r.seller_uid, 'order', p.request_id);
+  if (to === 'refund_due') await refundOrders(env, [p.request_id]);
 }
 
-/** Airwallex tells us a payment went through. Signed; answered 200 even for
+/** Airwallex tells us a payment went through, or how a refund went. Signed; answered 200 even for
  *  events we ignore, so Airwallex does not keep retrying them. */
 async function webhook(ctx) {
   const { env, request } = ctx;
@@ -1512,6 +1518,14 @@ async function webhook(ctx) {
   if (!(await verifyWebhook(env, request.headers, raw))) throw new HttpError(401, 'bad signature');
   let event;
   try { event = JSON.parse(raw); } catch (e) { throw new HttpError(400, 'body is not JSON'); }
+  if (/^refund\./.test(event.name)) {
+    const refund = (event.data && event.data.object) || {};
+    const p = await env.DB.prepare("SELECT * FROM payments WHERE intent_id = ? AND status IN ('refund_due', 'refunded')")
+      .bind(String(refund.payment_intent_id || '')).first();
+    // Events can come late or out of order, so ask how it stands now.
+    if (p) await syncRefund(env, p);
+    return { ok: true, unknown: !p || undefined };
+  }
   if (event.name !== 'payment_intent.succeeded') return { ok: true, ignored: event.name };
   const intent = (event.data && event.data.object) || {};
   const p = await env.DB.prepare('SELECT * FROM payments WHERE intent_id = ? OR id = ?')
@@ -1528,13 +1542,16 @@ async function webhook(ctx) {
  */
 async function adminPayouts(ctx) {
   if (!isAdmin(ctx.user)) throw new HttpError(403, 'admins only');
+  await catchUpRefunds(ctx.env);
   const stale = new Date(Date.now() - 14 * 86400000).toISOString();
   const res = await ctx.env.DB.prepare(
     'SELECT p.*, r.book_id, r.status AS request_status, r.updated_at AS request_updated, b.title_display AS title,' +
     ' us.name AS seller_name, us.email AS seller_email, ub.name AS buyer_name, ub.email AS buyer_email, ub.phone AS buyer_phone,' +
-    ' pa.fps_id AS seller_fps, pa.name AS seller_account_name, pt.error AS auto_error, pt.at AS auto_at' +
+    ' pa.fps_id AS seller_fps, pa.name AS seller_account_name, pt.error AS auto_error, pt.at AS auto_at,' +
+    ' ra.status AS refund_status, ra.error AS refund_error' +
     ' FROM payments p JOIN requests r ON r.id = p.request_id LEFT JOIN books b ON b.id = r.book_id' +
     ' LEFT JOIN payout_attempts pt ON pt.payment_id = p.id' +
+    ' LEFT JOIN refund_attempts ra ON ra.payment_id = p.id' +
     ' LEFT JOIN users us ON us.uid = p.seller_uid LEFT JOIN users ub ON ub.uid = p.buyer_uid' +
     ' LEFT JOIN payout_accounts pa ON pa.uid = p.seller_uid' +
     " WHERE p.status IN ('payout_due', 'refund_due')" +
@@ -1543,6 +1560,7 @@ async function adminPayouts(ctx) {
   ).bind(stale).all();
   return {
     auto: payoutsEnabled(ctx.env),
+    auto_refund: refundsEnabled(ctx.env),
     payouts: (res.results || []).map((p) => ({
       ...p, payout: Math.round((p.amount - p.fee) * 100) / 100, overdue: p.status === 'paid',
     })),
@@ -1594,8 +1612,11 @@ export async function autoPayout(env, paymentId, by) {
 
 async function retryPayout(ctx, id) {
   if (!isAdmin(ctx.user)) throw new HttpError(403, 'admins only');
-  if (!payoutsEnabled(ctx.env)) throw new HttpError(503, 'automatic payouts are off');
-  const out = await autoPayout(ctx.env, id, ctx.user.uid);
+  const p = await ctx.env.DB.prepare('SELECT status FROM payments WHERE id = ?').bind(id).first();
+  const refund = p && p.status === 'refund_due';
+  if (refund && !refundsEnabled(ctx.env)) throw new HttpError(503, 'automatic refunds are off');
+  if (!refund && !payoutsEnabled(ctx.env)) throw new HttpError(503, 'automatic payouts are off');
+  const out = await (refund ? autoRefund : autoPayout)(ctx.env, id, ctx.user.uid);
   if (!out.ok) throw new HttpError(502, out.error);
   return out;
 }
@@ -1609,6 +1630,18 @@ async function settlePayment(ctx, id, input) {
   const from = { paid_out: ['payout_due', 'paid'], refunded: ['refund_due', 'paid'] }[done];
   if (!from) throw new HttpError(400, 'done is paid_out or refunded');
   if (!from.includes(p.status)) throw new HttpError(409, 'this payment is ' + p.status);
+  // Airwallex may be refunding it already: then there is nothing to do by hand.
+  if (p.status === 'refund_due' && p.intent_id && paymentsEnabled(env)) {
+    const { outcome } = await syncRefund(env, p, ctx.user.uid).catch((err) => {
+      // A key that may not even look at refunds has not made one either.
+      if (err.refused) return {};
+      throw err;
+    });
+    if (outcome && outcome.ok) {
+      if (['ACCEPTED', 'SETTLED'].includes(outcome.status)) return { ok: true };
+      throw new HttpError(409, 'Airwallex is already refunding this payment');
+    }
+  }
   const ref = String(input.ref || '').trim().slice(0, 200);
   const at = nowIso();
   await write(ctx, 'payment.' + done, 'payment:' + id, { status: p.status }, { status: done, ref }, [

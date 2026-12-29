@@ -355,8 +355,29 @@ env.__fetch = async (url, init) => {
     aw.transfers.push(bodyIn);
     return Response.json({ id: 'tr_' + bodyIn.request_id, status: 'PROCESSING' });
   }
+  if (u.pathname === '/api/v1/pa/refunds') {
+    if (aw.refundsDown) return new Response('{}', { status: 503 });
+    const of = u.searchParams.get('payment_intent_id');
+    return Response.json({ has_more: false, items: aw.refunds.filter((x) => x.payment_intent_id === of) });
+  }
+  if (u.pathname === '/api/v1/pa/refunds/create') {
+    const no = (code, message) => Response.json({ code, message }, { status: 400 });
+    aw.refundCalls.push(bodyIn);
+    if (aw.refuseRefund) return no('operation_not_supported', 'Refunds are not supported');
+    if (aw.refunds.some((x) => x.request_id === bodyIn.request_id)) return no('duplicate_request', 'Duplicate request');
+    const taken = aw.refunds.filter((x) => x.payment_intent_id === bodyIn.payment_intent_id && x.status !== 'FAILED').reduce((n, x) => n + x.amount, 0);
+    if (taken + bodyIn.amount > aw.intents[bodyIn.payment_intent_id].amount + 0.005) return no('amount_above_limit', 'Too much');
+    const made = { id: 'rfd_' + (aw.refunds.length + 1), ...bodyIn, currency: 'HKD', status: aw.refundStatus || 'RECEIVED', created_at: new Date(Date.now() + aw.refunds.length).toISOString() };
+    if (made.status === 'FAILED') made.failure_details = { code: 'insufficient_balance', message: 'Insufficient balance' };
+    aw.refunds.push(made);
+    if (aw.loseRefundAnswer) throw new TypeError('network connection lost');
+    return Response.json(made, { status: 201 });
+  }
   throw new Error('unexpected Airwallex call ' + url);
 };
+aw.refunds = [];
+aw.refundCalls = [];
+env.AUTO_REFUND = '0'; // until its own tests below
 
 r = await call('GET', '/api/me', A);
 check('payments off without Airwallex keys', r.json.payments === false, r.json);
@@ -535,6 +556,163 @@ check('cancel after paying', r.status === 200, r);
 check('the buyer is owed a refund', db.prepare('SELECT status FROM payments WHERE request_id = ?').get(req2).status === 'refund_due');
 r = await call('GET', '/api/admin/payouts', K);
 check('refund shows for the admin', r.json.payouts.length === 1 && r.json.payouts[0].status === 'refund_due', r.json);
+
+// The same with automatic refunds, which are on unless AUTO_REFUND is "0".
+{
+  const pay = (pid) => db.prepare('SELECT status, settled_ref, amount, intent_id FROM payments WHERE id = ?').get(pid);
+  const callsFor = (pid) => aw.refundCalls.filter((x) => x.payment_intent_id === pay(pid).intent_id);
+  const refundsFor = (pid) => aw.refunds.filter((x) => x.payment_intent_id === pay(pid).intent_id);
+  const listed = async (pid) => (await call('GET', '/api/admin/payouts', K)).json.payouts.find((x) => x.id === pid);
+  const bought = async (price) => {
+    let x = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', condition: 'good', price, delivery: 'post' });
+    const cid = x.json.copy.id;
+    x = await call('POST', '/api/requests', B, { copy_id: cid });
+    const rid = x.json.request.id;
+    await call('POST', '/api/requests/' + rid + '/pay', B);
+    const p = db.prepare('SELECT * FROM payments WHERE request_id = ?').get(rid);
+    aw.intents[p.intent_id].status = 'SUCCEEDED';
+    await call('GET', '/api/requests/' + rid + '/pay', B);
+    return { cid, rid, pid: p.id, intent: p.intent_id };
+  };
+  const cancel = (rid, tok = B) => call('POST', '/api/requests/' + rid + '/cancel', tok);
+  const refundHook = (name, intent) => hook({ name, data: { object: { payment_intent_id: intent } } }, 'whsec');
+
+  const old = (await call('GET', '/api/admin/payouts', K)).json.payouts[0].id;
+  delete env.AUTO_REFUND;
+  await listed(old);
+  check('a refund owed from before is not sent by itself', pay(old).status === 'refund_due' && callsFor(old).length === 0);
+  env.AUTO_REFUND = '0';
+  r = await call('POST', '/api/admin/payouts/' + old + '/auto', K);
+  check('turned off, the button is refused', r.status === 503 && callsFor(old).length === 0, r);
+  delete env.AUTO_REFUND;
+
+  aw.refundStatus = 'ACCEPTED';
+  let o = await bought(30);
+  r = await cancel(o.rid);
+  check('cancelling refunds the buyer in full, at once', r.status === 200 && r.json.request.payment.status === 'refunded' &&
+    callsFor(o.pid).length === 1 && callsFor(o.pid)[0].amount === 30 && callsFor(o.pid)[0].request_id.length <= 64, callsFor(o.pid));
+  check('and keeps the refund id', pay(o.pid).settled_ref === 'airwallex:' + refundsFor(o.pid)[0].id, pay(o.pid));
+  r = await call('POST', '/api/admin/payouts/' + o.pid + '/auto', K);
+  check('it cannot be sent again', r.status >= 400 && callsFor(o.pid).length === 1, r);
+  Object.assign(refundsFor(o.pid)[0], { status: 'FAILED', failure_details: { message: 'Account closed' } });
+  r = await refundHook('refund.failed', o.intent);
+  check('one that fails after being accepted is owed again, with the reason', r.status === 200 && pay(o.pid).status === 'refund_due' &&
+    pay(o.pid).settled_ref === null && /Account closed/.test((await listed(o.pid)).refund_error), await listed(o.pid));
+  r = await call('POST', '/api/admin/payouts/' + o.pid + '/auto', B);
+  check('only an admin can retry a refund', r.status === 403, r);
+  r = await call('POST', '/api/admin/payouts/' + o.pid + '/auto', K);
+  check('retried under a new request id', r.status === 200 && pay(o.pid).status === 'refunded' && refundsFor(o.pid).length === 2 &&
+    callsFor(o.pid)[0].request_id !== callsFor(o.pid)[1].request_id, callsFor(o.pid));
+  await refundHook('refund.failed', o.intent);
+  check('a late word of the first failure does not undo the second refund', pay(o.pid).status === 'refunded', pay(o.pid));
+
+  aw.refundStatus = 'RECEIVED';
+  o = await bought(31);
+  await cancel(o.rid, A);
+  check('received only: still owed, and shown as under way', pay(o.pid).status === 'refund_due' && (await listed(o.pid)).refund_status === 'RECEIVED');
+  r = await call('POST', '/api/admin/payouts/' + o.pid, K, { done: 'refunded' });
+  check('it cannot be marked as paid back by hand meanwhile', r.status === 409 && pay(o.pid).status === 'refund_due', r);
+  r = await call('POST', '/api/admin/payouts/' + o.pid + '/auto', K);
+  check('nor sent a second time', callsFor(o.pid).length === 1, callsFor(o.pid));
+  refundsFor(o.pid)[0].status = 'SETTLED';
+  check('opening the list catches up without a webhook', !(await listed(o.pid)) && pay(o.pid).status === 'refunded', pay(o.pid));
+
+  aw.refundStatus = 'FAILED';
+  o = await bought(32);
+  r = await cancel(o.rid);
+  check('not enough balance: the cancelling stands and the admin sees why', r.status === 200 && r.json.request.status === 'cancelled' &&
+    pay(o.pid).status === 'refund_due' && /Insufficient/.test((await listed(o.pid)).refund_error), await listed(o.pid));
+  r = await call('POST', '/api/admin/payouts/' + o.pid, K, { done: 'refunded', ref: 'by hand' });
+  check('a failed one can be paid back by hand', r.status === 200 && pay(o.pid).settled_ref === 'by hand', r);
+  await refundHook('refund.failed', o.intent);
+  check('and stays so', pay(o.pid).status === 'refunded', pay(o.pid));
+
+  aw.refundStatus = 'ACCEPTED';
+  aw.refuseRefund = true;
+  o = await bought(33);
+  await cancel(o.rid);
+  check('refused outright: listed with the reason', (await listed(o.pid)).refund_status === 'error' && /not supported/.test((await listed(o.pid)).refund_error));
+  aw.refuseRefund = false;
+
+  aw.loseRefundAnswer = true;
+  o = await bought(34);
+  await cancel(o.rid);
+  check('the answer is lost but the refund was made: found and recorded', pay(o.pid).status === 'refunded' && refundsFor(o.pid).length === 1, pay(o.pid));
+
+  // The answer is lost and Airwallex cannot be asked either.
+  o = await bought(35);
+  const real = env.__fetch;
+  env.__fetch = async (url, init) => {
+    try { return await real(url, init); } finally { if (String(url).endsWith('/refunds/create')) aw.refundsDown = true; }
+  };
+  await cancel(o.rid);
+  env.__fetch = real;
+  aw.loseRefundAnswer = false;
+  check('no answer at all: unknown, still owed', db.prepare('SELECT status FROM refund_attempts WHERE payment_id = ?').get(o.pid).status === 'unknown' && pay(o.pid).status === 'refund_due');
+  r = await call('POST', '/api/admin/payouts/' + o.pid, K, { done: 'refunded' });
+  check('which cannot be marked by hand until Airwallex answers', r.status === 502 && pay(o.pid).status === 'refund_due', r);
+  aw.refundsDown = false;
+  r = await call('POST', '/api/admin/payouts/' + o.pid + '/auto', K);
+  check('trying again finds it and sends nothing', r.status === 200 && pay(o.pid).status === 'refunded' && callsFor(o.pid).length === 1, r);
+
+  // Airwallex cannot be asked before: nothing is sent.
+  o = await bought(36);
+  aw.refundsDown = true;
+  await cancel(o.rid);
+  check('nothing is sent without asking first', callsFor(o.pid).length === 0 && pay(o.pid).status === 'refund_due');
+  aw.refundsDown = false;
+  const both = await Promise.all([1, 2, 3].map(() => call('POST', '/api/admin/payouts/' + o.pid + '/auto', K)));
+  check('pressed three times at once: one refund', refundsFor(o.pid).length === 1 && pay(o.pid).status === 'refunded', both);
+
+  o = await bought(37);
+  aw.refunds.push({ id: 'rfd_dash', payment_intent_id: o.intent, amount: 37, status: 'SETTLED', request_id: 'x', created_at: '2026-01-01' });
+  await cancel(o.rid);
+  check('refunded in Airwallex by hand: not refunded again', callsFor(o.pid).length === 0 && pay(o.pid).settled_ref === 'airwallex:rfd_dash', pay(o.pid));
+  o = await bought(38);
+  aw.refunds.push({ id: 'rfd_part', payment_intent_id: o.intent, amount: 5, status: 'SETTLED', request_id: 'y', created_at: '2026-01-01' });
+  await cancel(o.rid);
+  check('partly refunded by hand: left to the admin', callsFor(o.pid).length === 0 && /already refunded/.test((await listed(o.pid)).refund_error), await listed(o.pid));
+  r = await call('POST', '/api/admin/payouts/' + o.pid, K, { done: 'refunded', ref: 'rest by hand' });
+  check('who can finish it', r.status === 200 && pay(o.pid).status === 'refunded', r);
+
+  o = await bought(39);
+  r = await call('POST', '/api/requests/' + o.rid + '/gone', A);
+  check('the seller no longer has it: refunded', r.json.request.payment.status === 'refunded', r.json.request);
+  o = await bought(40);
+  await call('PATCH', '/api/copies/' + o.cid, A, { status: 'gone' });
+  check('the same from their list of copies', pay(o.pid).status === 'refunded');
+
+  // Paid after the order was cancelled.
+  let x = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', price: 41, delivery: 'post' });
+  x = await call('POST', '/api/requests', B, { copy_id: x.json.copy.id });
+  await call('POST', '/api/requests/' + x.json.request.id + '/pay', B);
+  const late = db.prepare('SELECT * FROM payments WHERE request_id = ?').get(x.json.request.id);
+  await cancel(x.json.request.id);
+  check('nothing to refund before it is paid', callsFor(late.id).length === 0);
+  aw.intents[late.intent_id].status = 'SUCCEEDED';
+  r = await hook({ name: 'payment_intent.succeeded', data: { object: aw.intents[late.intent_id] } }, 'whsec');
+  await hook({ name: 'payment_intent.succeeded', data: { object: aw.intents[late.intent_id] } }, 'whsec');
+  check('paid after cancelling: refunded once', pay(late.id).status === 'refunded' && refundsFor(late.id).length === 1, pay(late.id));
+
+  // Posted at the very moment the buyer cancels.
+  o = await bought(42);
+  const prepare = env.DB.prepare;
+  env.DB.prepare = function (sql) {
+    if (/^UPDATE requests SET status = \?, updated_at/.test(sql)) db.prepare("UPDATE requests SET status = 'posted' WHERE id = ?").run(o.rid);
+    return prepare.call(this, sql);
+  };
+  await cancel(o.rid);
+  env.DB.prepare = prepare;
+  check('posted just before the cancel: no refund', pay(o.pid).status === 'paid' && callsFor(o.pid).length === 0, pay(o.pid));
+  db.prepare("UPDATE payments SET status = 'refund_due' WHERE id = ?").run(o.pid);
+  r = await call('POST', '/api/admin/payouts/' + o.pid + '/auto', K);
+  check('nor ever for an order that is not cancelled', r.status === 502 && callsFor(o.pid).length === 0, r);
+  db.prepare("UPDATE payments SET status = 'paid' WHERE id = ?").run(o.pid);
+
+  r = await refundHook('refund.accepted', 'int_unknown');
+  check('a refund of something else is ignored', r.status === 200 && r.json.unknown === true, r);
+  env.AUTO_REFUND = '0';
+}
 
 // The seller no longer has the book: the order is cancelled, the copy unlisted.
 {

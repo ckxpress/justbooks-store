@@ -215,6 +215,17 @@ CREATE TABLE IF NOT EXISTS payout_attempts (
   at TEXT NOT NULL
 );
 
+-- The latest refund of a payment through Airwallex (workers/search/refunds.js):
+-- the refund it made, or why it could not, for the admin list.
+CREATE TABLE IF NOT EXISTS refund_attempts (
+  payment_id TEXT PRIMARY KEY,
+  refund_id TEXT,
+  status TEXT NOT NULL,      -- Airwallex's: 'RECEIVED' | 'ACCEPTED' | 'SETTLED' | 'FAILED';
+                             -- or 'error' (not made) | 'unknown' (no clear answer)
+  error TEXT,
+  at TEXT NOT NULL
+);
+
 -- Invite-only sign-up: a new account needs an unused invite code, unless
 -- OPEN_SIGNUP is "1" or the account is an admin. Each member may hold
 -- one invite (admins any number); an unused one can be withdrawn.

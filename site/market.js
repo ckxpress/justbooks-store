@@ -2096,32 +2096,40 @@
         var refund = p.status === 'refund_due';
         var head = refund ? '退款給買家 ' + esc(p.buyer_name) : '轉賬給賣家 ' + esc(p.seller_name);
         var amount = refund ? p.amount : p.payout;
+        // Airwallex has the refund and has not finished: nothing to do by hand.
+        var moving = refund && /^(RECEIVED|ACCEPTED|SETTLED)$/.test(p.refund_status);
         var where = refund
           ? '買家：' + esc(p.buyer_email || '') + (p.buyer_phone ? ' · ' + esc(p.buyer_phone) : '') + '（請聯絡買家取得 FPS）'
           : 'FPS ' + esc(p.seller_fps || '（未填）') + ' · ' + esc(p.seller_account_name || '');
         return '<li><strong>' + head + ' HK$' + esc(amount) + '</strong>' +
           (p.overdue ? ' <span class="mk-tag">寄出超過 14 天，買家未確認</span>' : '') +
+          (moving ? ' <span class="mk-tag">Airwallex 退款處理中</span>' : '') +
           '<div class="mk-faint">' + bookLink(p.book_id || '', p.title) + ' · 付款 HK$' + esc(p.amount) +
           (p.fee ? '，平台費 HK$' + esc(p.fee) : '') + ' · ' + esc(when(p.paid_at)) + '</div>' +
-          '<div class="mk-faint">' + where + '</div>' +
-          (p.auto_error ? '<div class="mk-faint">自動轉賬失敗：' + esc(p.auto_error) + '</div>' : '') +
-          '<a href="#/request/' + encodeURIComponent(p.request_id) + '">查看交易</a> · ' +
-          (d.auto && p.status === 'payout_due'
-            ? '<button class="linkish" type="button" data-auto="' + esc(p.id) + '">以 Airwallex 轉賬</button> · '
-            : '') +
+          (moving ? '' : '<div class="mk-faint">' + where + '</div>') +
+          (refund && !moving && p.refund_error ? '<div class="mk-faint">' + (p.refund_status === 'unknown'
+            ? '未能確認 Airwallex 有沒有收到退款要求，再試不會重複退款：' : '自動退款失敗：') + esc(p.refund_error) + '</div>' : '') +
+          (!refund && p.auto_error ? '<div class="mk-faint">自動轉賬失敗：' + esc(p.auto_error) + '</div>' : '') +
+          '<a href="#/request/' + encodeURIComponent(p.request_id) + '">查看交易</a>' + (moving ? '</li>' : ' · ' +
+          (refund ? (d.auto_refund ? '<button class="linkish" type="button" data-auto="' + esc(p.id) + '" data-refund="' + esc(amount) + '">以 Airwallex 退款</button> · ' : '')
+            : d.auto && p.status === 'payout_due'
+              ? '<button class="linkish" type="button" data-auto="' + esc(p.id) + '">以 Airwallex 轉賬</button> · '
+              : '') +
           '<button class="linkish" type="button" data-settle="' + (refund ? 'refunded' : 'paid_out') + '" data-id="' + esc(p.id) + '">' +
           (refund ? '我已退款，標記完成' : '我已轉賬，標記完成') + '</button>' +
           (p.overdue ? ' · <button class="linkish" type="button" data-settle="refunded" data-id="' + esc(p.id) + '">我已退款，標記完成</button>' : '') +
-          '</li>';
+          '</li>');
       }).join('') + '</ul>';
       host.querySelectorAll('[data-auto]').forEach(function (b) {
         b.addEventListener('click', function () {
+          var back = b.dataset.refund;
+          if (back && !confirm('退回 HK$' + back + ' 給買家？如果你已用其他方法退款，請按「取消」，再按「我已退款，標記完成」。')) return;
           b.disabled = true;
-          b.textContent = '轉賬中…';
+          b.textContent = back ? '退款中…' : '轉賬中…';
           call('POST', '/api/admin/payouts/' + encodeURIComponent(b.dataset.auto) + '/auto').then(function () {
             renderPayouts(host);
           }, function (err) {
-            alert('自動轉賬失敗：' + err.message);
+            alert((back ? '自動退款失敗：' : '自動轉賬失敗：') + err.message);
             renderPayouts(host);
           });
         });

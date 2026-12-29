@@ -14,8 +14,8 @@
  *                                           https://api-demo.airwallex.com for the sandbox
  *
  * Docs: https://www.airwallex.com/docs/payments/payment-methods/apac/fps
- * FPS through Airwallex is QR only, HKD, settles T+1, and has no refunds or
- * disputes through the API — a refund is a payout back to the buyer.
+ * FPS through Airwallex is QR only, HKD and settles T+1. It can be refunded
+ * through the API (refunds.js) and has no disputes.
  */
 
 const PROD = 'https://api.airwallex.com';
@@ -77,7 +77,10 @@ async function aw(env, method, path, body) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new PayError('payment provider: ' + (data.message || data.code || res.status));
+    const err = new PayError('payment provider: ' + (data.message || data.code || res.status));
+    err.code = data.code;
+    err.refused = res.status >= 400 && res.status < 500; // and so nothing was done
+    throw err;
   }
   return data;
 }
@@ -111,6 +114,25 @@ export async function fpsQr(env, intentId, requestId) {
 
 export function getIntent(env, intentId) {
   return aw(env, 'GET', '/api/v1/pa/payment_intents/' + encodeURIComponent(intentId));
+}
+
+/** Sends money back the way it came. See refunds.js before calling this. */
+export async function createRefund(env, { requestId, intentId, amount }) {
+  const data = await aw(env, 'POST', '/api/v1/pa/refunds/create', {
+    request_id: requestId,
+    payment_intent_id: intentId,
+    amount,
+    reason: 'Order cancelled',
+  });
+  if (!data.id) throw new PayError('payment provider returned no refund');
+  return data;
+}
+
+/** Every refund of a payment, failed ones too. */
+export async function listRefunds(env, intentId) {
+  const data = await aw(env, 'GET', '/api/v1/pa/refunds?page_size=100&payment_intent_id=' + encodeURIComponent(intentId));
+  if (!Array.isArray(data.items)) throw new PayError('payment provider returned no list of refunds');
+  return data.items.filter((r) => r.payment_intent_id === intentId);
 }
 
 /* ------------------------------------------------------------------ webhook */

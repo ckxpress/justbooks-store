@@ -163,9 +163,8 @@ as before: the two people settle between themselves.
 4. Buyer confirms receipt → the payment is **待轉賬給賣家**. An admin sees it
    under 管理 → 待轉賬／退款, with the seller's FPS and the amount
    less `PLATFORM_FEE_PERCENT`, pays it from Airwallex, and records it.
-5. Cancelled after paying, or a QR paid after cancelling → **待退款**: FPS
-   through Airwallex has no API refund, so the admin pays the buyer back the
-   same way. Books posted 14 days ago and never confirmed show there too.
+5. Cancelled after paying, or a QR paid after cancelling → **待退款**, and the
+   Worker refunds the buyer at once (below). Books posted 14 days ago and never confirmed show there too.
 
 **Shipping.** The buyer pays it, to SF: the seller sends the parcel 到付 and
 the buyer pays SF's price when collecting it, for free books too. The site
@@ -183,7 +182,25 @@ refuses (not enough balance — FPS takings settle T+1 —, a key without
 transfer access, a bad FPS ID), the payment stays on the admin list with the
 reason and a 以 Airwallex 轉賬 button to try again; paying by hand still works.
 The API key then needs Payouts access (create and read transfers) as well as
-Payment Acceptance. Refunds stay manual.
+Payment Acceptance.
+
+**Automatic refunds.** `workers/search/refunds.js`, on wherever payments are;
+the repository variable `AUTO_REFUND` = `0` turns it off. A cancelled order that
+was paid is refunded in full with `POST /api/v1/pa/refunds/create`, which sends
+the money back the way it came, and Airwallex charges the shop a fee for each
+one. The payment becomes 已退款 once Airwallex says `ACCEPTED`, with
+`settled_ref` `airwallex:<refund id>`. If it says `FAILED`, even after that, or
+refuses, the payment is on the admin list as 待退款 with the reason and a
+以 Airwallex 退款 button; refunding by hand still works. A refund draws on
+takings not yet settled or on the HKD wallet, and one of the two must cover it.
+
+- It cannot be sent twice: Airwallex is asked first what it has refunded of the
+  payment, the request id (`refund-<payment id>-<failed so far>`) stays the same
+  until a refund has failed, and Airwallex refunds no more than was paid.
+- Refunds owed from before this was built are not sent by themselves, since one
+  may have been paid by hand already; the admin presses the button.
+- A book posted 14 days ago and never confirmed is still refunded by hand.
+- The API key needs Payment Acceptance write access, as for taking payments.
 
 **The name on bank records.** The Worker sends "Just Books" (`STATEMENT_NAME`
 in `pay.js`) as the payment's `descriptor` and at the start of each payout's
@@ -204,7 +221,9 @@ Setup:
    access. Make sure FPS is enabled as a payment method.
 2. Airwallex → Developer → Webhooks: add
    `https://jimbocho-search.likerland.workers.dev/api/airwallex/webhook`
-   for `payment_intent.succeeded`, and copy its secret.
+   for `payment_intent.succeeded`, `refund.accepted`, `refund.settled` and
+   `refund.failed`, and copy its secret. Without the refund events the Worker
+   still learns how a refund went, but only when an admin opens the list.
 3. GitHub → Settings → Secrets and variables → Actions → **Secrets**:
    `AIRWALLEX_CLIENT_ID`, `AIRWALLEX_API_KEY`, `AIRWALLEX_WEBHOOK_SECRET`.
    **Variables** (optional): `PLATFORM_FEE_PERCENT` (default 0), and
