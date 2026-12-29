@@ -161,6 +161,16 @@ console.log('\nscan-match\n');
   const ours = matchBook([alive[1]], { title: '活著' }, true);
   is('among the books of one publisher, the title is enough', ours.sure + ' ' + ours.rows[0].id, 'true b');
   is('unless two have it', matchBook(alive, { title: '活著' }, true).sure + '', 'false');
+  const holmes = [
+    row('h1', '福爾摩斯全集.I,暗紅習作、 四簽名 /亞瑟．柯南．道爾著 ; 李家真譯註', '亞瑟．柯南．道爾, 李家真', '本事出版有限公司'),
+    row('h2', '福爾摩斯全集.II,福爾摩斯冒險史 /亞瑟．柯南．道爾著 ; 李家真譯註', '亞瑟．柯南．道爾, 李家真', '本事出版有限公司'),
+    row('h3', '大偵探福爾摩斯. 2, 四簽名', '柯南‧道爾, 喵博士', '小天地出版社'),
+  ];
+  is('a title between its set and its author', first(holmes, { title: '暗紅習作 四簽名', author: '柯南·道爾' }), 'sure h1');
+  is('read as a title and a subtitle', first(holmes, { title: '暗紅習作', subtitle: '四簽名', author: '柯南·道爾　李家真譯注' }), 'sure h1');
+  is('a book titled just that comes before', first(holmes.concat(row('h4', '四簽名', '柯南·道爾', '遠流')), { title: '四簽名', author: '柯南·道爾' }), 'sure h4');
+  const asked = matchBook(holmes.slice(0, 2), { title: 'THE BM SHERLOCK HOLMES', subtitle: '四簽名' }, true);
+  is('a wrong title still leads to a question on the page of the publisher', asked.sure + ' ' + asked.rows.map((x) => x.id), 'false h1');
   is('a longer title is at most a question', first([alive[0]], { title: '活著' }), 'ask a');
   is('and by another author, another book', first([alive[0]], { title: '活著', author: '余華' }), 'ask -');
   is('beside the title itself, one merely like it is not offered', matchBook(alive, { title: '活著' }).rows.length + '', '2');

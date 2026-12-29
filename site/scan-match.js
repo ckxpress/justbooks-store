@@ -260,6 +260,10 @@ function matchBook(rows, read, theirs) {
       // The volume may be part of the title in the catalogue: 射鵰英雄傳（二）.
       titles.forEach(function (t) { alike = Math.max(alike, likeness(wanted[0] + volume, t)); });
     }
+    // Beside a book titled just that, one with it in a longer title comes second.
+    partsOf(row.title).forEach(function (part) {
+      wanted.forEach(function (w) { alike = Math.max(alike, 0.88 * likeness(w, part)); });
+    });
     if (alike < 0.5) return;
 
     var theirAuthors = fold([].concat(row.authors || []).join(' '));
@@ -295,6 +299,20 @@ function matchBook(rows, read, theirs) {
   if (scored.some(function (hit) { return hit.alike >= 0.85; })) {
     scored = scored.filter(function (hit) { return hit.alike >= 0.7; });
   }
+  // Nothing like it, but the book is known to be one of these: any that has
+  // what was read somewhere in its title is worth asking about.
+  if (theirs && !scored.length) {
+    var pieces = [wanted[0], fold(read.subtitle)].concat(String(read.title).split(/[\s,，、:：/]+/).map(fold)).filter(function (piece) {
+      return piece.length >= (/^[a-z0-9]+$/.test(piece) ? 5 : 3);
+    });
+    return {
+      sure: false,
+      rows: rows.filter(function (row) {
+        var all = fold((row.title || '') + ' ' + (row.subtitle || '') + ' ' + (row.parallel_title || ''));
+        return pieces.some(function (piece) { return all.indexOf(piece) !== -1; });
+      }).slice(0, 8),
+    };
+  }
   var best = scored[0];
   var next = scored[1];
   var sure = !!best && best.alike >= 0.85 && !best.contradicted && best.inVolume &&
@@ -312,6 +330,19 @@ var VARIANTS = {
 
 function fold(text) {
   return normalizeForRun(text).replace(/[^a-z0-9]/g, function (ch) { return VARIANTS[ch] || ch; });
+}
+
+/**
+ * The titles inside a catalogue's title. Libraries put the set and the volume
+ * before a book's own title, and who wrote it after:
+ * 福爾摩斯全集.I,暗紅習作、 四簽名 /亞瑟．柯南．道爾著 is, on its cover, 暗紅習作 四簽名.
+ */
+function partsOf(title) {
+  var own = String(title || '').replace(/\s+[/／].*$/, '');
+  var parts = own === title ? [] : [own];
+  var mark = /[.．。,，:：=＝]\s*/g;
+  while (mark.exec(own)) parts.push(own.slice(mark.lastIndex));
+  return parts.map(fold).filter(function (part) { return part.length >= (/^[a-z0-9]+$/.test(part) ? 5 : 2); });
 }
 
 /** 1 for the same text, less for each character only one of them has. */
