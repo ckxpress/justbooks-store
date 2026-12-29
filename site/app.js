@@ -595,6 +595,13 @@
   window.ShelfDropped = function (ids) { Shelf.dropped(ids); };
   window.Nav = { go: go, here: here, rename: rename };
 
+  /** The way back at the top of a page: a pill with only an arrow. The label
+   *  is its name for screen readers and under the mouse. */
+  window.BackLink = function (href, label) {
+    return '<a class="backlink" href="' + escapeAttr(href) + '" title="' + escapeAttr(label) + '" aria-label="' + escapeAttr(label) + '">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4M10 6l-6 6 6 6"/></svg></a>';
+  };
+
   /** A grid of book cards, for site/market.js. Returns how to add the API's rows to it.
       A row's `offers` are the lines that say what its copies are sold for. */
   window.BookGrid = function (host) {
@@ -3637,7 +3644,7 @@
     // Nothing to wait for when the server wrote the book into the page, so
     // its text stays up instead of flashing to a skeleton.
     if (!embeddedBook(key) || !el.detail.firstChild) {
-      el.detail.innerHTML = '<div class="detail"><a class="backlink" href="' + backHref() + '">← 返回搜尋結果</a>' +
+      el.detail.innerHTML = '<div class="detail">' + window.BackLink(backHref(), '返回搜尋結果') +
         '<div class="detail-head"><div class="cover skeleton"></div><div><div class="skeleton" style="height:30px;width:70%"></div>' +
         '<div class="skeleton" style="height:16px;width:40%;margin-top:12px"></div></div></div></div>';
     }
@@ -3646,7 +3653,7 @@
       if (token !== renderToken) return;
       if (!found) {
         el.detail.innerHTML =
-          '<div class="detail"><a class="backlink" href="#/">← 返回全部書刊</a>' +
+          '<div class="detail">' + window.BackLink('#/', '返回全部書刊') +
           '<h1>找不到此書刊</h1><p>目錄中沒有這個編號 <code>' +
           escapeHtml(key) +
           '</code>。</p></div>';
@@ -3687,7 +3694,7 @@
       if (token !== renderToken) return;
       console.error(err);
       el.detail.innerHTML =
-        '<div class="detail"><a class="backlink" href="#/">← 返回全部書刊</a>' +
+        '<div class="detail">' + window.BackLink('#/', '返回全部書刊') +
         '<h1>暫時未能載入此書刊</h1><p>請稍後重新載入。</p></div>';
     });
   }
@@ -3897,7 +3904,7 @@
 
     var out = [];
     out.push('<div class="detail">');
-    out.push('<a class="backlink" href="' + backHref() + '">← 返回搜尋結果</a>');
+    out.push(window.BackLink(backHref(), '返回搜尋結果'));
     out.push('<div class="detail-head"><div class="detail-cover"></div><div>');
     out.push('<h1>' + escapeHtml(displayTitle(book) || '無題') + '</h1>');
     var otherTitle = altTitle(book);
@@ -5312,7 +5319,7 @@
     if (mine && Shelf.remote() && Shelf.signedIn()) {
       out.push('<h1>我的書架</h1>');
     } else {
-      out.push('<a class="backlink" href="#/">← 返回全部書刊</a>');
+      out.push(window.BackLink('#/', '返回全部書刊'));
       out.push('<h1>' + (mine ? '我的書架' : '分享的書架') + '</h1>');
     }
 
@@ -5606,7 +5613,7 @@
   function renderAbout() {
     var out = [];
     out.push('<div class="about">');
-    out.push('<a class="backlink" href="' + backHref() + '">← 返回搜尋結果</a>');
+    out.push(window.BackLink(backHref(), '返回搜尋結果'));
     out.push('<h1>關於本站</h1>');
     out.push(
       // manifest, not rows.length: rows is the in-memory JSON array, which is

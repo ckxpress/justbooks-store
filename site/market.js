@@ -816,7 +816,7 @@
      account has a password. It is an ordinary member's in every other way; no
      one else's account has one. See docs/marketplace.md. */
   function renderReviewer(box) {
-    box.innerHTML = '<a class="backlink" href="#/signin">← 登入</a><h1 lang="en">App reviewer sign-in</h1>' +
+    box.innerHTML = window.BackLink('#/signin', '返回登入') + '<h1 lang="en">App reviewer sign-in</h1>' +
       '<p lang="en">For app store review only. Use the email and password in the review notes.</p>' +
       '<form class="mk-form" lang="en"><label><span>Email</span><input type="email" name="email" required autocomplete="username"></label>' +
       '<label><span>Password</span><input type="password" name="password" required autocomplete="current-password"></label>' +
@@ -1803,7 +1803,7 @@
     if (!signedIn()) { sessionStorage.setItem('market.after', '#/list'); location.hash = '#/signin'; return; }
     document.title = '批量新增 — 義守書店';
     function shelf() { location.hash = '#/shelf'; location.reload(); } // the shelf is read once a page
-    box.innerHTML = '<a class="backlink" href="#/shelf">← 返回我的書架</a><h1>批量新增</h1><div></div><div id="mk-lists"></div>';
+    box.innerHTML = window.BackLink('#/shelf', '返回我的書架') + '<h1>批量新增</h1><div></div><div id="mk-lists"></div>';
     listEntry(box.querySelector('h1 + div'), {
       intro: LIST_HOW +
         '<p class="mk-faint">每本書都要有書名，以及作者或出版社。沒有作者的會寫上「佚名」，沒有出版社的會寫上「不詳」。其他可選：副題、譯者／編者、出版年份、ISBN、叢書、語言、簡介。多位作者以頓號或逗號分隔。每天最多 ' + LIST_MOST.toLocaleString('en-US') + ' 本。</p>' +
@@ -2379,7 +2379,7 @@
         posted: q.role === 'buyer' ? '收到書後請按「已收到」。' : '等待對方確認收到。',
         received: '交易完成。',
       }[q.status] || '';
-      box.innerHTML = '<a class="backlink" href="#/requests">← 全部交易</a>' +
+      box.innerHTML = window.BackLink('#/requests', '返回全部交易') +
         // The cover opens the book too; the title already says so to a keyboard or a screen reader.
         '<div class="mk-order"><a class="mk-cover" href="' + esc(BookUrl.href({ id: q.book_id })) + '" tabindex="-1" aria-hidden="true"></a><div class="mk-trade">' +
         '<h1>' + bookLink(q.book_id, q.book && q.book.title) + '</h1>' +
@@ -2606,7 +2606,7 @@
 
   function renderAdd(box) {
     if (!signedIn()) { sessionStorage.setItem('market.after', location.hash); location.hash = '#/signin'; return; }
-    box.innerHTML = '<a class="backlink" href="#/">← 返回全部書刊</a><h1>新增一本書</h1>' +
+    box.innerHTML = window.BackLink('#/', '返回全部書刊') + '<h1>新增一本書</h1>' +
       '<p>目錄找不到你手上的書？在這裏加入，所有人立即可以搜尋到。</p><div></div>';
     // #/add?title=…&isbn=…: what a photo said, when the catalogue lacks it.
     var given = {};
