@@ -2140,8 +2140,8 @@
     }, function (err) { handle(err, host); });
   }
 
-  /* The dot, while an order's status has changed and the member has not opened
-     it since: on 帳戶 in the menu and on the 交易 tab, with how many
+  /* The dot, while an order's status has changed and the member has not seen it
+     since, on its own page or in the list: on 帳戶 in the menu and on the 交易 tab, with how many
      such orders there are, and in the list on the order itself. The API keeps track (workers/search/news.js). */
   var NEWS_EVERY = 60000;
   var newsAsked = 0; // when
@@ -2175,12 +2175,14 @@
 
   /* Asked as the reader moves about and comes back to the page, at most once a
      minute unless `now`. */
-  function checkNews(now) {
+  function checkNews(now, then) {
     if (!ENABLED || !api || !signedIn() || (!now && Date.now() - newsAsked < NEWS_EVERY)) return;
     newsAsked = Date.now();
     var turn = ++newsTurn;
     call('GET', '/api/me/news').then(function (d) {
-      if (turn === newsTurn && signedIn()) showNews(d.orders, d);
+      if (turn !== newsTurn || !signedIn()) return;
+      showNews(d.orders, d);
+      if (then) then(d);
     }, function () { /* no dot is no harm; asked again later */ });
   }
 
@@ -2238,6 +2240,25 @@
     });
   }
 
+  /* Orders with news that the list has just shown. Their dots stay until the
+     list is drawn again; the count goes. */
+  function sawTrades(rows, until) {
+    var ids = rows.filter(function (q) { return q.news && !q.saw; }).map(function (q) { q.saw = true; return q.id; });
+    if (!ids.length || !until) return;
+    var turn = ++newsTurn;
+    call('POST', '/api/requests/seen', { ids: ids, until: until }).then(function (d) {
+      if (turn === newsTurn && signedIn()) showNews(d.orders, d);
+    }, function () { /* shown again next time */ });
+  }
+
+  /* Back on a list left open: it is drawn again if something has changed. */
+  function onReturn() {
+    checkNews(false, function (d) {
+      var box = document.querySelector('#market-view .mk');
+      if (d.orders && box && /^#\/requests\b/.test(location.hash)) renderRequests(box);
+    });
+  }
+
   /* One trade among the others. The last message is only in the list, which has the room. */
   function tradeItem(q, list) {
     var li = document.createElement('li');
@@ -2248,6 +2269,8 @@
       '<div class="mk-trade"><a href="' + href + '">' + (q.news ? '<span class="news-dot"><span class="sr-only">有更新：</span></span>' : '') +
       esc(q.title || q.book_id) + '</a>' +
       ' <span class="mk-tag">' + esc(REQUEST_STATUS[q.status] || q.status) + '</span>' +
+      // Once the order is over, where the money is: it can be the only thing that changed.
+      (/^(payout_due|paid_out|refund_due|refunded)$/.test(q.payment) ? ' <span class="mk-tag">' + esc(PAYMENT_STATUS[q.payment]) + '</span>' : '') +
       '<div class="mk-faint">' + who + (list ? ' · ' : '<br>') + esc(when(q.updated_at)) + '</div>' +
       (list && q.last_message ? '<div class="mk-quote">' + esc(q.last_message) + '</div>' : '') +
       (q.sold === 'ask' ? soldHtml(q.sold) : '') + '</div>';
@@ -2286,6 +2309,7 @@
         rows.forEach(function (q) { host.appendChild(tradeItem(q, list)); });
         none.textContent = only === 'sold' ? '還沒有賣出的書。' : '還沒有買入的書。';
         none.hidden = !!rows.length;
+        sawTrades(rows, d.until);
         tabs.forEach(function (b) {
           b.classList.toggle('on', b.dataset.show === only);
           b.setAttribute('aria-pressed', String(b.dataset.show === only));
@@ -3550,7 +3574,7 @@
     api = String((manifest && manifest.api) || '').replace(/\/$/, '');
     if (!ENABLED || !api) { ENABLED = false; updateMenu(); return Promise.resolve(); }
     updateMenu();
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) checkNews(); });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) onReturn(); });
     var code = linkCode();
     if (!code) {
       if (signedIn()) loadMe().catch(function () {});

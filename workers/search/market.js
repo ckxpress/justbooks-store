@@ -29,7 +29,7 @@ import { coverRights, coversOf, dropCover, putCover, COVER_BODY, PAGE_COVER } fr
 import { lookup } from './lookup.js';
 import { deleteAccount } from './delete-account.js';
 import { addDevice, dropDevice, tell } from './push.js';
-import { countNews, news, paymentNews, seen } from './news.js';
+import { countNews, news, paymentNews, seen, seenInList } from './news.js';
 import { afterSale, answerSold, chooseAfterSale, soldBook, SOLD } from './sold.js';
 import { offensive, offensiveUsername } from './words.js';
 import {
@@ -154,6 +154,7 @@ export async function handleMarket(request, env, respond, later) {
     // cannot draw 我的帳戶 without this answer.
     else if (path === '/api/me/wants' && method === 'GET') out = { wants: [] };
     else if (path === '/api/requests' && method === 'POST') out = await addRequest(ctx, await body(request));
+    else if (path === '/api/requests/seen' && method === 'POST') out = await seenInList(ctx, await body(request));
     else if (path === '/api/requests' && method === 'GET') out = await myRequests(ctx);
     else if (seg[0] === 'requests' && seg[1] && !seg[2] && method === 'GET') out = await getRequest(ctx, seg[1]);
     else if (seg[0] === 'requests' && seg[1] && seg[2] === 'pay' && method === 'POST') out = await startPayment(ctx, seg[1]);
@@ -1345,19 +1346,23 @@ async function getRequest(ctx, id) {
 }
 
 async function myRequests(ctx) {
+  const until = nowIso(); // see seenInList()
   const res = await ctx.env.DB.prepare(
     'SELECT r.*, b.title_display AS title, b.isbn, b.cover, ub.name AS buyer_name, us.name AS seller_name,' +
     ' EXISTS (SELECT 1 FROM order_news n WHERE n.uid = ?1 AND n.request_id = r.id) AS news, ' + SOLD + ' AS sold,' +
+    ' (SELECT status FROM payments p WHERE p.request_id = r.id) AS payment,' +
     ' (SELECT body FROM messages m WHERE m.request_id = r.id ORDER BY created_at DESC LIMIT 1) AS last_message' +
     ' FROM requests r LEFT JOIN books b ON b.id = r.book_id' +
     ' LEFT JOIN users ub ON ub.uid = r.buyer_uid LEFT JOIN users us ON us.uid = r.seller_uid' +
-    ' WHERE r.buyer_uid = ?1 OR r.seller_uid = ?1 ORDER BY r.updated_at DESC LIMIT 200'
+    // A payout leaves updated_at alone, so an old order with news would be far down.
+    ' WHERE r.buyer_uid = ?1 OR r.seller_uid = ?1 ORDER BY news DESC, r.updated_at DESC LIMIT 200'
   ).bind(ctx.user.uid).all();
   const rows = res.results || [];
   const bare = rows.filter((r) => r.title && !r.cover).map((r) => r.book_id);
   const covers = bare.length ? await coversByBook(ctx.env, bare) : new Map();
   return {
     requests: rows.map((r) => ({ ...r, news: !!r.news, cover: r.cover || covers.get(r.book_id) || '', role: r.buyer_uid === ctx.user.uid ? 'buyer' : 'seller' })),
+    until,
     ...await listNews(ctx),
   };
 }
@@ -1551,7 +1556,7 @@ async function adminPayouts(ctx) {
  * outcome is kept in payout_attempts, and a payment that could not be paid
  * stays payout_due for the admin.
  */
-export async function autoPayout(env, paymentId) {
+export async function autoPayout(env, paymentId, by) {
   const at = nowIso();
   const note = (transferId, status, error) => env.DB.prepare(
     'INSERT INTO payout_attempts (payment_id, transfer_id, status, error, at) VALUES (?, ?, ?, ?, ?)' +
@@ -1575,7 +1580,7 @@ export async function autoPayout(env, paymentId) {
     await env.DB.batch([
       env.DB.prepare("UPDATE payments SET status = 'paid_out', settled_at = ?, settled_ref = ?, updated_at = ? WHERE id = ? AND status = 'payout_due'")
         .bind(at, 'airwallex:' + (t.id || ''), at, p.id),
-      paymentNews(env, 'seller', at, p.id, 'paid_out', 'settled_at'),
+      paymentNews(env, 'seller', at, p.id, 'paid_out', 'settled_at', by),
       note(t.id || null, t.status || null, null),
     ]);
     return { ok: true, transfer: t.id, status: t.status };
@@ -1590,7 +1595,7 @@ export async function autoPayout(env, paymentId) {
 async function retryPayout(ctx, id) {
   if (!isAdmin(ctx.user)) throw new HttpError(403, 'admins only');
   if (!payoutsEnabled(ctx.env)) throw new HttpError(503, 'automatic payouts are off');
-  const out = await autoPayout(ctx.env, id);
+  const out = await autoPayout(ctx.env, id, ctx.user.uid);
   if (!out.ok) throw new HttpError(502, out.error);
   return out;
 }
@@ -1609,7 +1614,7 @@ async function settlePayment(ctx, id, input) {
   await write(ctx, 'payment.' + done, 'payment:' + id, { status: p.status }, { status: done, ref }, [
     env.DB.prepare('UPDATE payments SET status = ?, settled_at = ?, settled_ref = ?, updated_at = ? WHERE id = ? AND status = ?')
       .bind(done, at, ref, at, id, p.status),
-    paymentNews(env, done === 'paid_out' ? 'seller' : 'buyer', at, id, done, 'settled_at'),
+    paymentNews(env, done === 'paid_out' ? 'seller' : 'buyer', at, id, done, 'settled_at', ctx.user.uid),
   ]);
   return { ok: true };
 }

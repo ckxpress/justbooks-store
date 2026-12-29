@@ -1511,7 +1511,7 @@ env.OPEN_SIGNUP = '';
   r = await call('GET', '/api/requests', S);
   check('the list says which order', r.json.requests[0].id === id && r.json.requests[0].news === true &&
     (await call('GET', '/api/requests', Y)).json.requests[0].news === false, r.json);
-  check('looking at the list does not clear it', await both() === '1/0');
+  check('asking for the list does not clear it', await both() === '1/0');
   await open(Y, id);
   check('nor does the other side opening the order', await both() === '1/0');
   await open(S, id);
@@ -1601,6 +1601,25 @@ env.OPEN_SIGNUP = '';
   check('all seen', await both() === '0/0', await both());
   r = await call('POST', '/api/admin/payouts/' + row().id, K, { done: 'paid_out', ref: 'x' });
   check('the money sent on: the seller', r.status === 200 && await both() === '1/0', r);
+
+  // The order itself did not change, so by date alone it could be far down.
+  db.prepare("UPDATE requests SET updated_at = '2026-01-01T00:00:00.000Z' WHERE id = ?").run(paid);
+  r = (await call('GET', '/api/requests', S)).json;
+  check('it comes first in the list, which says what happened', r.requests[0].id === paid && r.requests[0].payment === 'paid_out' &&
+    r.requests.slice(1).every((q) => !q.news), r.requests);
+  const seen = (tok, ids, until) => call('POST', '/api/requests/seen', tok, { ids, until });
+  check('seeing it needs a sign-in', (await seen(null, [paid], r.until)).status === 401);
+  await seen(Y, [paid], r.until);
+  await seen(S, [id], r.until);
+  await seen(S, [paid], '2026-01-01T00:00:00.000Z');
+  check('someone else seeing it, another order or an older list leave it', await both() === '1/0', await both());
+  check('shown in the list: the count goes', (await seen(S, [paid], r.until)).json.orders === 0 && await both() === '0/0', await both());
+
+  db.exec("UPDATE payments SET status = 'payout_due' WHERE id = '" + row().id + "'");
+  env.ADMIN_UIDS += ',news-seller';
+  await call('POST', '/api/admin/payouts/' + row().id, S, { done: 'paid_out', ref: 'x' });
+  check('an admin who pays themselves is not told', row().status === 'paid_out' && await both() === '0/0', await both());
+  env.ADMIN_UIDS = env.ADMIN_UIDS.replace(',news-seller', '');
   env.OPEN_SIGNUP = '';
 }
 

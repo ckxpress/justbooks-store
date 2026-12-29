@@ -69,14 +69,20 @@ declined; a new order on the same copy declines them.
 ## The dot for order updates
 
 A dot in the accent color shows on the member's picture and on the 交易 tab,
-with the number of such orders in it, and on the order in the list, when the order's status changed and not by their own
-doing: a new (paid) order, posted, received, cancelled, lapsed, money sent or
-refunded. Messages do not count. It goes once they open that order. While there
-is such a number on the tab, it replaces the grey count of open orders.
+with the number of such orders in it, and on the order in the list, when the
+order's status changed and not by their own doing: a new (paid) order, posted,
+received, cancelled, lapsed, money sent or refunded. Messages do not count.
+While there is such a number on the tab, it replaces the grey count of open
+orders.
+
+The number goes once the 交易 tab has shown those orders, or the member opens
+them. They come first in the list, whatever their date, and keep their dots
+until the list is drawn again. A payout or refund does not touch the order's
+own status or date, so the list shows the payment's status too.
 
 `order_news` holds one row for each member and order until then.
 `workers/search/news.js` writes it in the same batch as the change;
-`GET /api/requests/:id` deletes it, and `GET /api/me/news` counts them. The
+`GET /api/requests/:id` and `POST /api/requests/seen` delete it, and `GET /api/me/news` counts them. The
 site asks when it opens, and as the reader moves about or comes back to it, at
 most once a minute. The number on the picture also counts decisions on the
 member's lists of books ([adding-books.md](adding-books.md)).

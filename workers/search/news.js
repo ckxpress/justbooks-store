@@ -1,6 +1,7 @@
 /**
  * The dot on the site: an order's status changed, and not by the member's own
- * doing. One row in `order_news` for each such order until they open it.
+ * doing. One row in `order_news` for each such order until they open it or see
+ * it in the list on the 交易 tab.
  *
  * Messages are not news here, only changes of status. Unlike push.js this is
  * written in the same batch as the change itself, so neither is there without
@@ -23,16 +24,28 @@ export function news(env, side, at, where, ...params) {
   ).bind(at, ...params);
 }
 
-/** The same for a payment, whose changes leave the order as it was. */
-export function paymentNews(env, side, at, paymentId, status, column) {
+/** The same for a payment, whose changes leave the order as it was. `by` is the
+ * admin who made the change, if one did: it is no news to them. */
+export function paymentNews(env, side, at, paymentId, status, column, by) {
   return news(env, side, at,
-    'id = (SELECT request_id FROM payments WHERE id = ? AND status = ? AND ' + column + ' = ?)', paymentId, status, at);
+    'id = (SELECT request_id FROM payments WHERE id = ? AND status = ? AND ' + column + ' = ?) AND ' + SIDES[side] + ' <> ?',
+    paymentId, status, at, by || '');
 }
 
 /** GET /api/me/news: how many orders have something new, and lists (lists.js). */
 export async function countNews(ctx) {
   const n = await ctx.env.DB.prepare('SELECT COUNT(*) AS n FROM order_news WHERE uid = ?').bind(ctx.user.uid).first('n');
   return { orders: n || 0, ...await listNews(ctx) };
+}
+
+/** POST /api/requests/seen: these orders were just shown in the list, which was
+ * read at `until`. What happened after that is still news. */
+export async function seenInList(ctx, input) {
+  const ids = (Array.isArray(input.ids) ? input.ids : []).map(String).slice(0, 200);
+  await ctx.env.DB.prepare(
+    'DELETE FROM order_news WHERE uid = ? AND at <= ? AND request_id IN (SELECT value FROM json_each(?))'
+  ).bind(ctx.user.uid, String(input.until || ''), JSON.stringify(ids)).run();
+  return countNews(ctx);
 }
 
 /** They are looking at it now. */
