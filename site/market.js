@@ -107,7 +107,11 @@
       body: JSON.stringify(body),
     }).then(function (res) {
       return res.json().then(function (data) {
-        if (!res.ok) throw new Error(firebaseError(data));
+        if (!res.ok) {
+          var err = new Error(firebaseError(data));
+          err.spent = /INVALID_OOB_CODE|EXPIRED_OOB_CODE/.test((data.error && data.error.message) || '');
+          throw err;
+        }
         return data;
       });
     });
@@ -696,6 +700,8 @@
     location.hash = '#/signin';
   }
 
+  var SENT = '已寄出。請打開最新一封電郵中的連結完成登入（可能在垃圾郵件匣）。';
+
   function renderSignIn(box) {
     if (signedIn()) { location.hash = '#/me'; return; }
     var invited = !!localStorage.getItem(INVITE);
@@ -720,7 +726,7 @@
       status.textContent = '寄出中…';
       var email = form.email.value.trim();
       mayJoin(email).then(function () { return sendLink(email); }).then(function () {
-        status.textContent = '已寄出。請打開電郵中的連結完成登入（可能在垃圾郵件匣）。';
+        status.textContent = SENT;
       }, function (err) {
         status.textContent = err.message;
         if (refusedInvite) box.querySelector('h1').textContent = '登入'; // not invited after all
@@ -729,7 +735,10 @@
   }
 
   /* The link was opened on a device that did not ask for it, so the address
-     is not in localStorage. Firebase requires it to match; ask for it. */
+     is not in localStorage. Firebase requires it to match; ask for it.
+     A link works once, so a second press while the first is under way would
+     be told it is used: the button waits. And a link that is spent can be
+     replaced from here, by one that this browser can finish by itself. */
   function renderConfirmEmail(host, code) {
     if (pendingApp) {
       host.innerHTML =
@@ -746,12 +755,36 @@
       '<div class="mk"><h1>完成登入</h1><p>請再輸入一次你的電郵地址，以確認是你本人。</p>' +
       '<form class="mk-form" id="mk-confirm"><label><span>電郵</span>' +
       '<input type="email" name="email" required autocomplete="email"></label>' +
-      '<button class="btn primary" type="submit">登入</button></form><p class="mk-status"></p></div>';
+      '<button class="btn primary" type="submit">登入</button></form><p class="mk-status" role="status"></p>' +
+      '<p><button class="btn" type="button" id="mk-resend" hidden>重新寄出登入連結</button></p></div>';
     var form = host.querySelector('#mk-confirm');
+    var btn = form.querySelector('button');
+    var status = host.querySelector('.mk-status');
+    var resend = host.querySelector('#mk-resend');
     form.addEventListener('submit', function (e) {
       e.preventDefault();
+      if (btn.disabled) return;
+      btn.disabled = true;
+      status.textContent = '登入中…';
       finishLink(form.email.value.trim(), code).then(afterSignIn, function (err) {
-        host.querySelector('.mk-status').textContent = err.message;
+        status.textContent = err.message;
+        btn.disabled = false;
+        if (err.spent) resend.hidden = false;
+      });
+    });
+    resend.addEventListener('click', function () {
+      if (!form.reportValidity()) return;
+      var email = form.email.value.trim();
+      resend.disabled = true;
+      status.textContent = '寄出中…';
+      mayJoin(email).then(function () { return sendLink(email); }).then(function () {
+        status.textContent = SENT;
+        // This link is finished with, and so is the request to confirm it.
+        form.hidden = form.previousElementSibling.hidden = true;
+        resend.hidden = true;
+      }, function (err) {
+        status.textContent = err.message;
+        resend.disabled = false;
       });
     });
   }
