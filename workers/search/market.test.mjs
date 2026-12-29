@@ -2172,6 +2172,20 @@ env.OPEN_SIGNUP = '';
   check('a correction and a cover go together', (await call('PATCH', '/api/books/hkpl-2025%3Ac1', K, { subtitle: '一' })).status === 200 &&
     (await told()).get('hkpl-2025:c1').subtitle === '一' && (await told()).get('hkpl-2025:c1').cover === pub.cover);
 
+  /* Pictures without an ISBN in the name: read, then looked for among the page's books. */
+  const listOf = (tok, name) => call('GET', '/api/publisher/books?name=' + encodeURIComponent(name), tok);
+  r = await listOf(P, '南灣書社');
+  check('a page\'s admin gets all its books, each once', r.status === 200 && r.json.books.length === 3 && r.json.books.every((b) => b.publisher === '南灣書社') &&
+    r.json.books.some((b) => b.title === '沒有號碼的書' && !b.isbn && b.has_cover === false), r);
+  check('nobody else does', (await listOf(M, '南灣書社')).status === 403 && (await listOf(P, '北灣書社')).status === 403);
+  env.AI = { run: async () => ({ choices: [{ message: { content: '{"kind":"cover","books":[{"title":"沒有號碼的書"}]}' } }] }) };
+  const readCover = (tok) => call('POST', '/api/recognize', tok, { image: '/9j/' + 'A'.repeat(200), covers: true });
+  db.prepare("INSERT INTO photo_reads VALUES ('cover-p', date('now'), 60)").run();
+  r = await readCover(P);
+  check('their covers are read apart from the day\'s photos', r.status === 200 && r.json.books[0].title === '沒有號碼的書' && r.json.left === 1999, r);
+  check('and not for a member who runs no page', (await readCover(M)).status === 403);
+  delete env.AI;
+
   r = await call('POST', '/api/reports', N, { kind: 'cover', id: pub.id, reason: 'illegal' });
   const reports = (await call('GET', '/api/admin/reports', K)).json.reports;
   check('it can be reported', r.status === 200 && reports.some((x) => x.kind === 'cover' && x.title === '沒有封面的書' && x.cover_book === 'hkpl-2025:c1'), reports);

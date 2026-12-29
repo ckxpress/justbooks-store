@@ -3103,6 +3103,37 @@ div.mk-sold {
 .mk-username { color: var(--text-soft); }
 
 /* ---------- covers people add ---------- */
+/* Pictures a page's admin adds, each with the book it was found to be of. */
+.mk-covers li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.mk-covers img {
+  flex: none;
+  width: 64px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+.mk-covers li > div {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+.mk-covers select,
+.mk-covers input {
+  width: 100%;
+  max-width: 480px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
 .mk-cover-links {
   display: flex;
   flex-wrap: wrap;

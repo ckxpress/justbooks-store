@@ -5,8 +5,12 @@ the API of both is `workers/search/covers.js`.
 
 - **Publishers and authors** add covers to the books on the pages they run. On a
   book's page, 上載圖片 or 更換封面 takes one picture. On their own page, 上載封面
-  takes many, each with the book's ISBN in its file name. They may replace any
-  cover, and add up to 2,000 a day.
+  takes many. One with the book's ISBN in its file name goes to that book. The
+  others are read by the AI of 拍照找書 (`covers: true` to `/api/recognize`, up to
+  2,000 a day, counted apart from photos) and looked for among the books of that
+  page only. The admin checks what was found, and chooses the book where it is
+  not certain, before anything is uploaded. They may replace any cover, and add
+  up to 2,000 a day.
 - **Members** get 影封面 on a book without a cover, on its page and on their own
   shelf. Their photo fills a gap: they cannot replace a cover, except one they
   took themselves. It shows at once, without approval, and counts towards the

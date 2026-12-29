@@ -4993,12 +4993,7 @@
       return showLost('照片裡找不到條碼。把條碼拍得大一點、清楚一點，或者登入後再拍，由 AI 辨認書脊和封面。');
     }
     if (inIphoneApp() && !photoAllowed()) {
-      return Market.sheet('<h3>用 AI 辨認照片？</h3>' +
-        '<p>這張照片找不到條碼。你同意的話，照片會送到義守書店的伺服器，由 Cloudflare 的 AI 辨認書上的文字。我們不會保存照片。</p>' +
-        '<p>同意後，這部裝置不會再問。詳情請看<a href="/privacy" target="_blank">私隱政策</a>。</p>' +
-        '<menu><button value="cancel" class="btn ghost">不同意</button>' +
-        '<button value="ok" class="btn primary">同意</button></menu>').then(function (answer) {
-        if (answer) allowPhoto();
+      return askPhoto('這張照片找不到條碼。你同意的話，照片會送到義守書店的伺服器，由 Cloudflare 的 AI 辨認書上的文字。我們不會保存照片。').then(function (answer) {
         if (!current()) return;
         return answer ? sendPhoto(current) : showLost('照片沒有送出。拍下封底的條碼，不用 AI 也找得到。');
       });
@@ -5022,6 +5017,22 @@
     photoYes = true;
     try { localStorage.setItem('photo.ai', '1'); } catch (e) { /* asked again next time */ }
   }
+
+  function askPhoto(why) {
+    return Market.sheet('<h3>用 AI 辨認照片？</h3><p>' + why + '</p>' +
+      '<p>同意後，這部裝置不會再問。詳情請看<a href="/privacy" target="_blank">私隱政策</a>。</p>' +
+      '<menu><button value="cancel" class="btn ghost">不同意</button>' +
+      '<button value="ok" class="btn primary">同意</button></menu>').then(function (answer) {
+      if (answer) allowPhoto();
+      return !!answer;
+    });
+  }
+
+  /** For market.js, before the covers a page's admin adds are read by the AI:
+      @returns Promise of whether they may be. The answer is the same one. */
+  window.mayReadPhotos = function (why) {
+    return !inIphoneApp() || photoAllowed() ? Promise.resolve(true) : askPhoto(why);
+  };
 
   function sendPhoto(current) {
     scan.busy = '正在辨認照片，整排書約需半分鐘…';

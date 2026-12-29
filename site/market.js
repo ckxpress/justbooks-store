@@ -3081,12 +3081,13 @@
     }).then(function () { return saved; });
   }
 
-  /* Many at once, for the admin of a page: each file says by its name which
-     book it is of. */
+  /* Many at once, for the admin of a page. A file named by an ISBN says which
+     book it is of. The others are read by the AI that reads photos, looked for
+     among the books of the page, and shown for the admin to check. */
   function addCovers(host, kind, p, done) {
     host.innerHTML = '<div class="mk-elsewhere mk-panel"><h2>上載封面</h2>' +
-      '<p>可以一次選擇多張圖片。檔案名稱要有該書的 ISBN，例如 <code>9789620701238.jpg</code>。</p>' +
-      '<p class="mk-faint">只限這一頁的書。已有封面的書，會換成你的圖片。沒有 ISBN 的書，請在該書的頁面上載。</p>' +
+      '<p>可以一次選擇多張圖片。檔案名稱有該書的 ISBN（例如 <code>9789620701238.jpg</code>）最準確。沒有的話，AI 會看圖片找出是哪本書，讓你核對後才上載。</p>' +
+      '<p class="mk-faint">只限這一頁的書。已有封面的書，會換成你的圖片。</p>' +
       '<div class="mk-actions"><button class="btn primary" type="button" data-pick>選擇圖片</button><button class="btn ghost" type="button" data-cancel>取消</button></div>' +
       '<input type="file" accept="image/*" multiple hidden></div>';
     var box = host.firstChild;
@@ -3097,39 +3098,228 @@
 
     function review(files) {
       var seen = {};
+      /* A row is 'ready' with its ISBN; 'look' until the AI has read it, then
+         'check', with `hits` to choose from and the chosen one, if any, as
+         `book`; and in the end 'saved' or 'wrong'. */
       var rows = files.map(function (file) {
         var isbn = CoverCrop.isbnInName(file.name, Ean13.isbnFrom);
-        var row = { file: file, isbn: isbn, state: 'ready' };
-        if (!isbn) { row.state = 'wrong'; row.error = '檔案名稱沒有正確的 ISBN。'; }
+        var row = { file: file, isbn: isbn, state: 'ready', hits: [], book: null, note: '', error: '' };
+        if (!isbn) row.state = 'look';
         else if (seen[isbn]) { row.state = 'wrong'; row.error = '與 ' + seen[isbn] + ' 是同一本書，只會用該圖片。'; }
         else seen[isbn] = file.name;
         return row;
       });
+      var books = [];
+      var trouble = ''; // why the reading or the sending stopped
       var of = function (state) { return rows.filter(function (r) { return r.state === state; }); };
+      var toSend = function () { return rows.filter(function (r) { return r.state === 'ready' || (r.state === 'check' && r.book); }); };
+
+      /** The other picture that is for this book already, or undefined. */
+      function rival(book, row) {
+        return rows.find(function (r) {
+          return r !== row && r.state !== 'wrong' && (r.book ? r.book.id === book.id : !!r.isbn && r.isbn === book.isbn);
+        });
+      }
+
+      /* ---- finding the books ---- */
+
+      function look() {
+        var todo = of('look');
+        if (!todo.length) return draw();
+        var cancelled = false;
+        trouble = '';
+        box.innerHTML = '<p role="status">正在載入這一頁的書…</p><progress max="' + todo.length + '" value="0"></progress>' +
+          '<div class="mk-actions"><button class="btn ghost" type="button" data-cancel>取消</button></div>';
+        box.querySelector('[data-cancel]').addEventListener('click', function () { cancelled = true; done(p); });
+        var over = 0;
+        function count() {
+          box.querySelector('[role=status]').textContent = 'AI 正在辨認封面… ' + over + ' / ' + todo.length;
+          box.querySelector('progress').value = over;
+        }
+        window.mayReadPhotos('這些圖片的檔案名稱沒有 ISBN。你同意的話，圖片會送到義守書店的伺服器，由 Cloudflare 的 AI 辨認封面上的文字，找出是哪本書。我們不會保存送去辨認的圖片。').then(function (may) {
+          if (cancelled) return;
+          return (books.length ? Promise.resolve({ books: books }) : call('GET', '/api/' + kind + '/books?name=' + encodeURIComponent(p[kind]))).then(function (d) {
+            if (cancelled) return;
+            // Alike in everything else, one without a cover is the likelier.
+            books = d.books.sort(function (a, b) { return a.has_cover - b.has_cover || (b.year || 0) - (a.year || 0); });
+            if (!may) trouble = '圖片沒有送去辨認。你可以自己選擇每張圖片是哪本書。';
+            count();
+            var at = 0;
+            var next = function () {
+              var row = todo[at++];
+              if (!row || cancelled) return Promise.resolve();
+              return read(row).then(function () {
+                if (cancelled) return;
+                over++;
+                count();
+                return next();
+              });
+            };
+            return Promise.all([next(), next(), next(), next()]).then(function () {
+              if (cancelled) return;
+              settle(todo);
+              // Those that need an answer first, among what may be hundreds.
+              rows.sort(function (a, b) { return !!a.book - !!b.book; });
+              draw();
+            });
+          });
+        }).catch(function (err) {
+          if (cancelled) return;
+          if (err.status === 401 || err.message === 'signed-out') { handle(err); return; }
+          trouble = err.message === 'terms declined' ? '同意使用條款後才可以繼續。' : '未能辨認圖片，請檢查網絡再試。';
+          draw();
+        });
+      }
+
+      /** Reads one picture, unless the reading has stopped: then it is only
+       * made ready for the admin to say what it is. */
+      function read(row) {
+        return window.ShelfScan.prepare(row.file).then(function (photo) {
+          row.thumb = window.ShelfScan.thumb(photo, 240);
+          if (trouble) { row.state = 'check'; return; }
+          return call('POST', '/api/recognize', { image: window.ShelfScan.jpeg(photo), covers: true }).then(function (seen) {
+            row.state = 'check';
+            var got = seen.books[0];
+            if (!got || seen.kind === 'spine') { row.note = '認不出是哪本書。'; return; }
+            var isbn = Ean13.isbnFrom(got.isbn);
+            var numbered = isbn && books.filter(function (b) { return b.isbn === isbn; });
+            var match = numbered && numbered.length ? { sure: numbered.length === 1, rows: numbered } : window.matchBook(books, got, true);
+            row.hits = match.rows;
+            row.sure = match.sure && seen.kind === 'cover';
+            row.note = !match.rows.length ? '這一頁找不到「' + (got.title || isbn) + '」。'
+              : seen.kind !== 'cover' ? '這張看來不是封面。' : '';
+          }, function (err) {
+            row.state = 'check';
+            if (err.status === 502 || err.status === 400) { row.note = 'AI 讀不到這張圖片。'; return; }
+            if (err.status === 401 || err.message === 'terms declined') throw err;
+            // The day's limit or the network: the rest would fare the same.
+            trouble = err.status === 429 ? '今天的 AI 辨認次數已用完。其餘的圖片，你可以自己選擇是哪本書，或明天再試。'
+              : 'AI 辨認中斷了。其餘的圖片，你可以自己選擇是哪本書，或稍後再試。';
+          });
+        }, function () {
+          row.state = 'wrong';
+          row.error = '打不開這張圖片，請用 JPEG 或 PNG 檔案。';
+        });
+      }
+
+      /** Chooses the books that are certain, each for one picture only. */
+      function settle(read) {
+        read.forEach(function (row) {
+          if (row.state !== 'check' || !row.sure) return;
+          var other = rival(row.hits[0], row);
+          if (other) row.note = other.file.name + ' 也是這本書。';
+          else row.book = row.hits[0];
+        });
+      }
+
+      /* ---- checking them ---- */
+
+      function nameOf(book) {
+        return BookUrl.titleOf(book) + (book.subtitle ? ' ' + book.subtitle : '');
+      }
+
+      function factsOf(book) {
+        return [book.authors, book.year, book.isbn].filter(Boolean).join(' · ');
+      }
+
+      function rowHtml(row) {
+        var book = row.book;
+        return '<img src="' + row.thumb + '" alt="">' +
+          '<div><span class="mk-faint">' + esc(row.file.name) + '</span>' +
+          (book
+            ? '<strong>' + esc(nameOf(book)) + '</strong><span class="mk-faint">' + esc(factsOf(book)) + '</span>' +
+              (book.has_cover ? '<span class="mk-faint">會換掉現有的封面</span>' : '') +
+              '<button class="linkish mk-quiet" type="button" data-not>不是這本</button>'
+            : (row.note ? '<span>' + esc(row.note) + '</span>' : '') +
+              '<select aria-label="' + esc(row.file.name) + ' 是哪本書">' + optionsHtml(row) + '</select>' +
+              '<input type="search" autocomplete="off" placeholder="輸入書名或 ISBN 尋找" aria-label="尋找 ' + esc(row.file.name) + ' 的書">') +
+          '</div>';
+      }
+
+      function optionsHtml(row) {
+        return '<option value="">' + (row.hits.length ? '請選擇是哪本書' : '未選擇，不會上載') + '</option>' + row.hits.map(function (b, i) {
+          var other = rival(b, row);
+          return '<option value="' + i + '"' + (other ? ' disabled' : '') + '>' + esc(nameOf(b) + (factsOf(b) ? '（' + factsOf(b) + '）' : '') + (other ? '：已選 ' + other.file.name : '')) + '</option>';
+        }).join('');
+      }
+
+      /** The books of the page with these words in the title, author or ISBN. */
+      function search(words) {
+        var want = window.normalizeForRun(words);
+        if (!want) return [];
+        return books.filter(function (b) {
+          return window.normalizeForRun([b.title, b.subtitle, b.parallel_title, b.authors, b.isbn].join(' ')).indexOf(want) !== -1;
+        }).slice(0, 30);
+      }
+
+      function drawChecks() {
+        var list = box.querySelector('.mk-covers');
+        if (!list) return;
+        var checks = of('check');
+        list.innerHTML = checks.map(function (r) { return '<li>' + rowHtml(r) + '</li>'; }).join('');
+        Array.from(list.children).forEach(function (li, i) {
+          var row = checks[i];
+          var not = li.querySelector('[data-not]');
+          if (not) {
+            not.addEventListener('click', function () {
+              row.book = null;
+              row.note = '';
+              drawChecks();
+              list.children[i].querySelector('select').focus();
+            });
+            return;
+          }
+          var select = li.querySelector('select');
+          select.addEventListener('change', function () {
+            row.book = row.hits[select.value] || null;
+            drawChecks();
+            (list.children[i].querySelector('[data-not]') || select).focus();
+          });
+          li.querySelector('input').addEventListener('input', function (e) {
+            row.hits = search(e.target.value);
+            select.innerHTML = optionsHtml(row);
+            if (e.target.value.trim()) select.options[0].textContent = row.hits.length ? '找到 ' + row.hits.length + (row.hits.length === 30 ? ' 本或以上' : ' 本') + '，請選擇' : '這一頁沒有這本書';
+          });
+        });
+        var send = box.querySelector('[data-send]');
+        var n = toSend().length;
+        send.hidden = !n;
+        send.textContent = (of('saved').length ? '繼續上載 ' : '上載 ') + n + ' 張';
+      }
 
       function draw() {
-        var ready = of('ready');
         var saved = of('saved');
         var wrong = of('wrong');
+        var ready = of('ready');
+        var checks = of('check');
+        var unread = of('look');
         box.innerHTML = '<h2>' + (saved.length ? '已換上 ' + saved.length + ' 個封面' : '上載封面') + '</h2>' +
+          (trouble ? '<p class="mk-wrong" role="alert">' + esc(trouble) + '</p>' : '') +
           (wrong.length ? '<details open><summary>沒有上載（' + wrong.length + '）</summary><ul class="mk-list">' + wrong.map(function (r) {
             return '<li><strong>' + esc(r.file.name) + '</strong><div class="mk-wrong">' + esc(r.error) + '</div></li>';
           }).join('') + '</ul></details>' : '') +
-          (ready.length && ready[0].error ? '<p class="mk-wrong" role="alert">' + esc(ready[0].error) + '</p>' : '') +
-          '<div class="mk-actions">' + (ready.length ? '<button class="btn primary" type="button" data-send>' + (saved.length ? '繼續上載' : '上載') + ' ' + ready.length + ' 張</button>' : '') +
+          (ready.length ? '<p>' + ready.length + ' 張已按檔案名稱的 ISBN 配對。</p>' : '') +
+          (checks.length ? '<h3>請核對這 ' + checks.length + ' 張</h3><p class="mk-faint">按圖片找出的書，可能有錯。沒有選擇書的圖片不會上載。</p><ul class="mk-list mk-covers"></ul>' : '') +
+          '<div class="mk-actions"><button class="btn primary" type="button" data-send></button>' +
+          (unread.length ? '<button class="btn" type="button" data-look>再辨認 ' + unread.length + ' 張</button>' : '') +
           (saved.length ? '<button class="btn" type="button" data-done>完成</button>' : '<button class="btn ghost" type="button" data-cancel>取消</button>') + '</div>';
-        if (ready.length) box.querySelector('[data-send]').addEventListener('click', send);
+        var send = box.querySelector('[data-send]');
+        send.hidden = !toSend().length;
+        send.textContent = (saved.length ? '繼續上載 ' : '上載 ') + toSend().length + ' 張';
+        send.addEventListener('click', upload);
+        drawChecks();
+        if (unread.length) box.querySelector('[data-look]').addEventListener('click', look);
         if (saved.length) box.querySelector('[data-done]').addEventListener('click', function () { location.reload(); });
         else box.querySelector('[data-cancel]').addEventListener('click', function () { done(p); });
       }
 
       /* Three at a time. A book that is refused is set aside; anything else that
          goes wrong, such as the network, stops it with the rest still to do. */
-      function send() {
-        var todo = of('ready');
+      function upload() {
+        var todo = toSend();
         var at = 0;
         var over = 0;
-        var stopped = false;
+        trouble = '';
         box.innerHTML = '<p role="status"></p><progress max="' + todo.length + '" value="0"></progress>';
         function count() {
           box.querySelector('[role=status]').textContent = '上載中… ' + over + ' / ' + todo.length;
@@ -3138,31 +3328,28 @@
         count();
         function next() {
           var row = todo[at++];
-          if (!row || stopped) return Promise.resolve();
-          row.error = '';
+          if (!row || trouble) return Promise.resolve();
           return window.ShelfScan.photo(row.file).then(function (photo) {
             var pixels = pixelsOf(photo.canvas);
             return coverJpegs(pixels, wholeOf(pixels));
           }).catch(function (err) {
             throw Object.assign(new Error(/too small/.test(err.message) ? '圖片太小。' : '打不開這張圖片，請用 JPEG 或 PNG 檔案。'), { status: 400 });
           }).then(function (jpegs) {
-            return call('PUT', '/api/books/' + row.isbn + '/cover', Object.assign({ page: true }, jpegs));
+            return call('PUT', '/api/books/' + encodeURIComponent(row.book ? row.book.id : row.isbn) + '/cover', Object.assign({ page: true }, jpegs));
           }).then(function () { row.state = 'saved'; }, function (err) {
-            row.error = bookError(err.message);
-            if ([400, 403, 404, 409, 413].indexOf(err.status) !== -1 && !/suspended|terms/.test(err.message)) row.state = 'wrong';
-            else {
-              stopped = true;
-              if (err.status !== 429) row.error = err.message === 'terms declined' ? '同意使用條款後才可以繼續。' : '上載中斷，請檢查網絡再試。';
+            if ([400, 403, 404, 409, 413].indexOf(err.status) !== -1 && !/suspended|terms/.test(err.message)) {
+              row.state = 'wrong';
+              row.error = bookError(err.message);
+            } else {
+              trouble = err.status === 429 ? bookError(err.message)
+                : err.message === 'terms declined' ? '同意使用條款後才可以繼續。' : '上載中斷，請檢查網絡再試。';
             }
           }).then(function () { over++; count(); return next(); });
         }
-        Promise.all([next(), next(), next()]).then(function () {
-          // The one that stopped it goes first, for its reason to be shown.
-          rows.sort(function (a, b) { return (b.error ? 1 : 0) - (a.error ? 1 : 0); });
-          draw();
-        });
+        Promise.all([next(), next(), next()]).then(draw);
       }
-      draw();
+
+      look();
     }
   }
 

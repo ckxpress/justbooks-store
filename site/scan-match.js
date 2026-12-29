@@ -234,9 +234,11 @@ function bookExpression(read) {
  *
  * @param rows candidate records, as the API or the browser names the columns
  * @param read { title, subtitle, author, publisher, volume }
+ * @param theirs whether the rows are all the books of one publisher or author,
+ *   known to be whose the book is: then a short title settles it too
  * @returns {{ sure: boolean, rows: object[] }} the likely ones, best first
  */
-function matchBook(rows, read) {
+function matchBook(rows, read, theirs) {
   var wanted = [fold(read.title), fold((read.title || '') + (read.subtitle || ''))];
   var author = fold(read.author);
   var publisher = publisherName(read.publisher);
@@ -296,7 +298,7 @@ function matchBook(rows, read) {
   var best = scored[0];
   var next = scored[1];
   var sure = !!best && best.alike >= 0.85 && !best.contradicted && best.inVolume &&
-    (wanted[0].length >= 5 || best.wrote || best.published) &&
+    (theirs || wanted[0].length >= 5 || best.wrote || best.published) &&
     (!next || best.score - next.score >= 0.1);
   return { sure: sure, rows: scored.slice(0, 8).map(function (hit) { return hit.row; }) };
 }

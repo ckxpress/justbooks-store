@@ -12,6 +12,8 @@
  * member's count for the day, since every photo costs money.
  */
 
+import { runsAny } from './page-admin.js';
+
 /* Chosen for reading Chinese in pictures and for running on the account the
  * Worker already uses, so there is no key to keep. `AI_MODEL` replaces it
  * without a code change, with any Workers AI model that takes chat messages
@@ -20,6 +22,10 @@ export const MODEL = '@cf/qwen/qwen3.8-27b';
 
 /* Photos a member may have read in a day (UTC). Admins are exempt. */
 export const DAILY_PHOTOS = 60;
+
+/* Covers the admin of a page may have read in a day, counted apart from those:
+ * as many as they may add (covers.js). About US$0.001 each. */
+export const DAILY_COVERS = 2000;
 
 /* The site sends a JPEG 2,048 px on its long side, well under 1 MB. In
  * base64, so a third larger. */
@@ -78,7 +84,8 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
-/** @returns {{ kind: string, books: object[], left: number|null }} */
+/** `covers` says the picture is one the admin of a page is adding.
+ * @returns {{ kind: string, books: object[], left: number|null }} */
 export async function recognize({ env, user }, input) {
   if (user.status !== 'active') throw new RecognizeError(403, 'this account is suspended');
   const image = String(input.image || '');
@@ -86,7 +93,9 @@ export async function recognize({ env, user }, input) {
   if (!/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(image)) throw new RecognizeError(400, 'image is a JPEG in base64');
   if (!env.AI) throw new RecognizeError(503, 'photo recognition is not set up');
 
-  const left = await spend(env, user);
+  if (input.covers && user.role !== 'admin' && !(await runsAny(env, user.uid))) throw new RecognizeError(403, 'you do not run a page');
+
+  const left = await spend(env, user, !!input.covers);
 
   let answer;
   try {
@@ -117,15 +126,16 @@ export async function recognize({ env, user }, input) {
 }
 
 /** Counts this photo, and says how many are left today: null for no limit. */
-async function spend(env, user) {
+async function spend(env, user, covers) {
   if (user.role === 'admin') return null;
   const day = new Date().toISOString().slice(0, 10);
   await env.DB.prepare('DELETE FROM photo_reads WHERE day < ?').bind(day).run();
   const n = await env.DB.prepare(
     'INSERT INTO photo_reads (uid, day, n) VALUES (?, ?, 1) ON CONFLICT (uid, day) DO UPDATE SET n = n + 1 RETURNING n'
-  ).bind(user.uid, day).first('n');
-  if (n > DAILY_PHOTOS) throw new RecognizeError(429, 'no photos left today');
-  return DAILY_PHOTOS - n;
+  ).bind(user.uid, covers ? day + ' covers' : day).first('n');
+  const most = covers ? DAILY_COVERS : DAILY_PHOTOS;
+  if (n > most) throw new RecognizeError(429, 'no photos left today');
+  return most - n;
 }
 
 /**

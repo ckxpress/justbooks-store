@@ -75,6 +75,18 @@ async function unlisted(env, words, slug) {
 
 const shown = (name) => ({ name, slug: ScopePath.scopeSlug(name) });
 
+/** Every record that names the author, by one of `names`. */
+async function recordsBy(env, names) {
+  const wanted = new Set(names);
+  return (await linesWith(env, names, COLUMNS + ', b.title_display, b.zh_first'))
+    .filter((row) => AuthorNames.names(row.authors).some((name) => wanted.has(name)));
+}
+
+/** All of an author's books, each once, as numberedPage's `books`. */
+export async function allAuthorBooks(env, { names }) {
+  return (await numberedPage(env, await recordsBy(env, names), 0)).books;
+}
+
 /**
  * Page `n` of an author's books, each once whichever formats it is in, as
  * { rows, total, page, pages, near }. `near` are the people they share most
@@ -82,9 +94,7 @@ const shown = (name) => ({ name, slug: ScopePath.scopeSlug(name) });
  */
 export async function authorBooks(env, { names }, n) {
   const wanted = new Set(names);
-  const lines = (await linesWith(env, names, COLUMNS + ', b.title_display, b.zh_first'))
-    .filter((row) => AuthorNames.names(row.authors).some((name) => wanted.has(name)));
-
+  const lines = await recordsBy(env, names);
   const { books, slice, pages } = await numberedPage(env, lines, n);
   const counts = new Map();
   for (const row of books) {

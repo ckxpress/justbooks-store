@@ -109,6 +109,12 @@ export async function publisherBooks(env, { names }, n) {
   };
 }
 
+/** All of a publisher's books, each once, as numberedPage's `books`. */
+export async function allPublisherBooks(env, { names }) {
+  const records = await all(env, 'SELECT ' + COLUMNS + ', b.title_display, b.zh_first FROM books b WHERE b.publisher IN (' + holes(names) + ')', ...names);
+  return (await numberedPage(env, records, 0)).books;
+}
+
 /** Every publisher with at least `min` books, as [name, total, other names],
  * and its address if its admin chose one. So with the name. */
 export async function listPublishers(env, min) {

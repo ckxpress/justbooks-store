@@ -95,9 +95,9 @@
       return prepared.canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
     },
 
-    /** A small copy to show beside what was read. */
-    thumb: function (prepared) {
-      var scale = Math.min(1, 800 / Math.max(prepared.width, prepared.height));
+    /** A small copy to show beside what was read, its long side at most `long`. */
+    thumb: function (prepared, long) {
+      var scale = Math.min(1, (long || 800) / Math.max(prepared.width, prepared.height));
       var canvas = document.createElement('canvas');
       canvas.width = Math.round(prepared.width * scale);
       canvas.height = Math.round(prepared.height * scale);

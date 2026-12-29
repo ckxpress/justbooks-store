@@ -15,12 +15,13 @@
 import AuthorNames from '../../site/author-names.js';
 import ScopePath from '../../site/scope-path.js';
 import Contacts from '../../tools/lib/contacts.js';
-import { authorNamed, findAuthor } from './author.js';
+import { allAuthorBooks, authorNamed, findAuthor } from './author.js';
 import { all, holes, orNone } from './chosen.js';
-import { publisherNamed } from './publisher.js';
+import { allPublisherBooks, publisherNamed } from './publisher.js';
 import { offensive } from './words.js';
 
 const NAMED = { publisher: publisherNamed, author: authorNamed };
+const BOOKS = { publisher: allPublisherBooks, author: allAuthorBooks };
 const KINDS = Object.keys(NAMED);
 
 /** Claims one member may have waiting. */
@@ -85,6 +86,20 @@ async function answer(ctx, kind, found) {
 
 export async function pageFor(ctx, kind, name) {
   return answer(ctx, kind, await find(ctx, kind, name));
+}
+
+/** GET /api/publisher/books or /api/author/books: every book on a page, for its
+ * admin's browser to find in it the books of the covers they add. */
+export async function pageBooks(ctx, kind, name) {
+  const found = await find(ctx, kind, name);
+  if (!(await answer(ctx, kind, found)).can_edit) throw new ClaimError(403, 'not an admin of this ' + kind);
+  const books = await BOOKS[kind](ctx.env, found);
+  return {
+    books: books.map((b) => ({
+      id: b.id, title: b.title, parallel_title: b.parallel_title, subtitle: b.subtitle, authors: b.authors,
+      publisher: b.publisher, year: b.year, isbn: b.isbn, has_cover: !!b.cover,
+    })),
+  };
 }
 
 /** The pages this member runs or has asked to, for 我的帳戶. */

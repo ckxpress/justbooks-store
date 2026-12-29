@@ -237,7 +237,8 @@ CREATE TABLE IF NOT EXISTS signin_checks (
 );
 
 -- Photos each member had read by /api/recognize today (UTC), since each one
--- costs money. Past days are deleted on use. The photos are not kept.
+-- costs money. Past days are deleted on use. The photos are not kept. Those of
+-- a page's admin adding covers count apart, with ' covers' after the day.
 CREATE TABLE IF NOT EXISTS photo_reads (
   uid TEXT NOT NULL,
   day TEXT NOT NULL,

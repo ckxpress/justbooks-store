@@ -37,7 +37,7 @@ import {
   addReport, openReports, listReports, closeReport,
 } from './safety.js';
 import {
-  pageFor, myPages, runsAny, addClaim, dropClaim, editPage, openClaims, listClaims, decideClaim, LOGO_CHARS,
+  pageBooks, pageFor, myPages, runsAny, addClaim, dropClaim, editPage, openClaims, listClaims, decideClaim, LOGO_CHARS,
 } from './page-admin.js';
 import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError, STATEMENT_NAME } from './pay.js';
 
@@ -114,6 +114,7 @@ export async function handleMarket(request, env, respond, later) {
     else if (seg[0] === 'me' && seg[1] === 'blocks' && seg[2] && ['PUT', 'DELETE'].includes(method)) out = await setBlock(ctx, write, decodeURIComponent(seg[2]), method === 'PUT');
     else if (path === '/api/reports' && method === 'POST') out = await addReport(ctx, write, newId(), await body(request));
     else if (/^\/api\/(publisher|author)$/.test(path) && method === 'GET') out = await pageFor(ctx, seg[0], url.searchParams.get('name') || '');
+    else if (/^\/api\/(publisher|author)\/books$/.test(path) && method === 'GET') out = await pageBooks(ctx, seg[0], url.searchParams.get('name') || '');
     else if (/^\/api\/(publisher|author)$/.test(path) && method === 'PATCH') out = await editPage(ctx, write, seg[0], newId(), await body(request, LOGO_CHARS + 32 * 1024));
     else if (/^\/api\/(publisher|author)\/claim$/.test(path) && method === 'POST') out = await addClaim(ctx, write, seg[0], newId(), await body(request));
     else if (/^\/api\/(publisher|author)\/claim$/.test(path) && method === 'DELETE') out = await dropClaim(ctx, write, seg[0], await body(request));
