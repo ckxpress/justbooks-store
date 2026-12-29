@@ -101,6 +101,24 @@ function catalogue(manifest) {
   return { isbns: isbns.sort(), volumes, unnamed: unnamed.filter((id) => !moves(id)) };
 }
 
+/* One question to the API, again after a while if it fails. A merge can deploy
+ * the Worker while this runs, and it answers HTTP 500 for a moment: a third of
+ * the deploys of late December 2026 left something out for that, one of them
+ * the 500,000 books that only the database has from the total on the home page. */
+async function ask(url, timeout) {
+  for (const wait of [5, 15, 30, 60, 0]) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(timeout) });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res;
+    } catch (err) {
+      if (!wait) throw err;
+      console.error('  ' + new URL(url).pathname + ': ' + err.message + ', again in ' + wait + ' s');
+      await new Promise((done) => setTimeout(done, wait * 1000));
+    }
+  }
+}
+
 /* The keys of those ids. Their numbers are only in the database. Without an
  * answer the site still publishes, and the next deploy lists them. */
 async function numberKeys(api, ids) {
@@ -108,8 +126,7 @@ async function numberKeys(api, ids) {
   const numbers = [];
   try {
     for (let after = 0; after !== null;) {
-      const res = await fetch(api + '/api/book-numbers?after=' + after, { signal: AbortSignal.timeout(30000) });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const res = await ask(api + '/api/book-numbers?after=' + after, 30000);
       const page = await res.json();
       for (const [n, id] of page.numbers) if (wanted.has(id)) numbers.push(n);
       after = page.next;
@@ -126,8 +143,7 @@ async function numberKeys(api, ids) {
  * together, or null without an answer. */
 async function livePublishers(api) {
   try {
-    const res = await fetch(api + '/api/publishers?min=' + MIN_BOOKS, { signal: AbortSignal.timeout(60000) });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const res = await ask(api + '/api/publishers?min=' + MIN_BOOKS, 60000);
     const { publishers } = await res.json();
     if (!publishers.length) throw new Error('none');
     return publishers.map(([name, total, others, slug]) => ({
@@ -143,8 +159,7 @@ async function livePublishers(api) {
 /* The authors worth listing, or null without an answer. */
 async function liveAuthors(api) {
   try {
-    const res = await fetch(api + '/api/authors?min=' + MIN_BOOKS, { signal: AbortSignal.timeout(60000) });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const res = await ask(api + '/api/authors?min=' + MIN_BOOKS, 60000);
     const { authors } = await res.json();
     if (!authors.length) throw new Error('none');
     return authors.map(([name, total, slug]) => ({
@@ -164,8 +179,7 @@ async function liveCounts(api) {
   const counts = new Map();
   try {
     for (let after = 0; after !== null;) {
-      const res = await fetch(api + '/api/facet-counts?after=' + after, { signal: AbortSignal.timeout(30000) });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const res = await ask(api + '/api/facet-counts?after=' + after, 30000);
       const page = await res.json();
       for (const [scope, facet, value, n] of page.counts) {
         const list = scope + '|' + facet;
