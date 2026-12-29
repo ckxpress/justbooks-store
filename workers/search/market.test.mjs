@@ -1788,7 +1788,7 @@ env.OPEN_SIGNUP = '';
   check('it covers no other author, nor a publisher of the name', (await edit(X, { description: '哈' }, '謝曉虹')).status === 403);
 
   const photo = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300)]).toString('base64');
-  r = await edit(X, { name: 'Dung Kai-cheung', description: '生於 <i>香港</i>。', logo: photo });
+  r = await edit(X, { name: 'Dung Kai-cheung', slug: '', description: '生於 <i>香港</i>。', logo: photo });
   check('name, photo and description', r.status === 200 && r.json.href === '/author/Dung-Kai-cheung/' && r.json.logo.startsWith('/api/author-photos/'), r);
   html = await page('Dung-Kai-cheung');
   check('are on the page, with the same books', html.status === 200 && html.cache === 'no-cache' && html.html.includes('<h1>Dung Kai-cheung ') &&
@@ -1803,13 +1803,38 @@ env.OPEN_SIGNUP = '';
   check('not the name of another author, in the table or not', (await edit(X, { name: '韓麗珠' })).status === 409);
   check('nor abuse', (await edit(X, { description: '仆街' })).status === 400);
 
+  r = await edit(X, { name: '董啟章', slug: 'kai cheung', contacts: { email: 'kc@example.com', instagram: '@kai.cheung', signal: '' } });
+  html = await page('kai-cheung');
+  check('an author has an address of their own and contacts', r.status === 200 && r.json.slug === 'kai-cheung' && r.json.href === '/author/kai-cheung/' && r.json.contacts.instagram === 'kai.cheung' &&
+    html.status === 200 && html.html.includes('<h1>董啟章 ') && html.html.includes('rel="canonical" href="' + at('kai-cheung') + '"') &&
+    html.html.includes('href="mailto:kc@example.com"') && html.html.includes('href="https://www.instagram.com/kai.cheung/"') && !html.html.includes('title="Signal"'), r);
+  for (const old of ['董啟璋', '董啓璋', '董啟章', 'Dung-Kai-cheung']) check(old + ' moves to it', (await page(old)).to === at('kai-cheung'));
+  check('a co-author\'s page links to it', (await page('謝曉虹')).html.includes('<a href="/author/kai-cheung/">董啟章</a>'));
+  check('so does the site build', (await call('GET', '/api/authors?min=5')).json.authors.some(([name, , slug]) => name === '董啟章' && slug === 'kai-cheung'));
+  check('and their account', (await call('GET', '/api/me/authors', X)).json.authors[0].href === '/author/kai-cheung/');
+  r = await edit(X, { name: 'Dung Kai-cheung' });
+  check('a new name leaves the address as it is', r.json.name === 'Dung Kai-cheung' && r.json.slug === 'kai-cheung' && r.json.contacts.email === 'kc@example.com', r);
+  r = await edit(X, { slug: '韓麗珠' });
+  check('not the address of another author', r.status === 409 && /another author has that address/.test(r.json.error), r);
+  check('nor a wrong contact', (await edit(X, { contacts: { facebook: 'https://evil.example/a' } })).status === 400);
+  db.exec('SAVEPOINT later');
+  book('kai cheung');
+  check('an author who comes in later does not take it over', (await page('kai-cheung')).html.includes('<h1>Dung Kai-cheung '));
+  db.exec('ROLLBACK TO later');
+  db.exec('RELEASE later');
+
   // One of few books, who is not in the table.
   await claim(Y, '謝曉虹');
   await decide('author-y', 'approved');
-  r = await edit(Y, { name: 'Dorothy Tse' }, '謝曉虹');
+  r = await edit(Y, { name: 'Dorothy Tse', slug: '' }, '謝曉虹');
   html = await page('Dorothy-Tse');
   check('an author of few books can too', r.status === 200 && html.status === 200 && html.html.includes('<strong>2</strong>') && (await page('謝曉虹')).to === at('Dorothy-Tse'), r);
   check('but not with a name another chose', (await edit(Y, { name: 'Dung Kai-cheung' }, '謝曉虹')).status === 409);
+  check('or an address another has', (await edit(Y, { slug: 'kai-cheung' }, '謝曉虹')).status === 409);
+  r = await edit(Y, { slug: 'dt', contacts: { threads: 'dorothy' } }, '謝曉虹');
+  check('and an address, linked from a co-author\'s page', r.json.href === '/author/dt/' && (await page('dt')).html.includes('https://www.threads.com/@dorothy') &&
+    (await page('kai-cheung')).html.includes('<a href="/author/dt/">Dorothy Tse</a>') && (await page('Dorothy-Tse')).to === at('dt'), r);
+  await edit(Y, { slug: '' }, '謝曉虹');
   r = await call('GET', '/api/me/authors', Y);
   check('it is on their account', r.json.authors.length === 1 && r.json.authors[0].name === 'Dorothy Tse' && r.json.authors[0].status === 'approved', r);
 
@@ -1821,8 +1846,9 @@ env.OPEN_SIGNUP = '';
   env.__authOpts.fetch = signIns;
   html = await page('董啟璋');
   check('deleting the account takes what they set with it', r.status === 200 && html.status === 200 && !html.html.includes('小說家') && !html.html.includes('scope-photo') &&
-    (await page('Dung-Kai-cheung')).status === 404, [r, html.status]);
-  const left = ['author_claims', 'author_pages', 'author_addresses', 'revisions'].filter((t) => /Kai-cheung|小說家|生於/.test(JSON.stringify(db.prepare('SELECT * FROM ' + t).all())));
+    !html.html.includes('scope-contacts') &&
+    (await page('Dung-Kai-cheung')).status === 404 && (await page('kai-cheung')).status === 404, [r, html.status]);
+  const left = ['author_claims', 'author_pages', 'author_profiles', 'author_addresses', 'revisions'].filter((t) => /kai.cheung|kc@example|董啟章|Kai-cheung|小說家|生於/.test(JSON.stringify(db.prepare('SELECT * FROM ' + t).all())));
   check('from every table', left.length === 0, left);
   check('and leaves other pages alone', (await page('Dorothy-Tse')).status === 200);
   await decide('author-y', 'ended');

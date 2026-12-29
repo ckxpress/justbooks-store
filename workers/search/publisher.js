@@ -4,7 +4,7 @@
  */
 import ScopePath from '../../site/scope-path.js';
 import { asBooks, COLUMNS, numberedPage } from './book.js';
-import { addressOf, all, chosenNames, holes, orNone, pageOf } from './chosen.js';
+import { addressOf, all, chosenNames, chosenSlugs, holes, orNone, ownerOf, pageOf, shown } from './chosen.js';
 
 // Bindings D1 takes in one query, less those the rest of it needs. The most
 // spellings a publisher has is about a dozen.
@@ -19,12 +19,12 @@ const NAMES_MAX = 90;
  * { name, slug }.
  */
 export async function findPublisher(env, key) {
-  const [[own], [hit]] = await Promise.all([
-    all(env, 'SELECT publisher FROM publisher_profiles WHERE slug = ?', key).catch(orNone),
+  const [own, [hit]] = await Promise.all([
+    ownerOf(env, 'publisher', key),
     all(env, 'SELECT main, total FROM publishers WHERE slug = ? LIMIT 1', key).catch(orNone),
   ]);
   // First, so that a name that comes in later does not take the address over.
-  const chosen = own && await publisherNamed(env, own.publisher);
+  const chosen = own && await publisherNamed(env, own);
   if (chosen) return chosen;
   if (hit) return described(env, hit);
   // An address or name its admin chose, now or before.
@@ -49,21 +49,6 @@ async function unlisted(env, names) {
   return { ...shown(page, book.publisher), main: book.publisher, names: [book.publisher], total: null, near: [], page };
 }
 
-function shown(page, main) {
-  const name = page.chosen || main;
-  return { name, slug: page.slug || ScopePath.scopeSlug(name) };
-}
-
-/** main name -> the address its admin chose, for those that have one, or for
- * those of `mains` only. */
-async function chosenSlugs(env, mains) {
-  if (mains && !mains.length) return new Map();
-  const rows = await all(env,
-    'SELECT p.main, x.slug FROM publisher_profiles x JOIN publisher_pages g ON g.publisher = x.publisher JOIN publishers p ON p.name = x.publisher' +
-    " WHERE x.slug <> ''" + (mains ? ' AND p.main IN (' + holes(mains) + ')' : '') + ' ORDER BY g.created_at DESC', ...(mains || [])).catch(orNone);
-  return new Map(rows.map((r) => [r.main, r.slug]));
-}
-
 async function described(env, { main, total }) {
   const [names, below, above] = await Promise.all([
     all(env, 'SELECT name FROM publishers WHERE main = ? LIMIT ' + NAMES_MAX, main),
@@ -73,7 +58,7 @@ async function described(env, { main, total }) {
   // The main one first: it is the one shown on the filter.
   const spellings = [main, ...names.map((r) => r.name).filter((n) => n !== main)].slice(0, NAMES_MAX);
   const near = [...above.reverse(), ...below].map((r) => r.name);
-  const [page, chosen, slugs] = await Promise.all([pageOf(env, 'publisher', spellings), chosenNames(env, 'publisher', near), chosenSlugs(env, near)]);
+  const [page, chosen, slugs] = await Promise.all([pageOf(env, 'publisher', spellings), chosenNames(env, 'publisher', near), chosenSlugs(env, 'publisher', near)]);
   return {
     ...shown(page, main),
     main,
@@ -132,6 +117,6 @@ export async function listPublishers(env, min) {
     row[0] = name;
     row[2] = [...new Set([main, ...row[2]])].filter((n) => n !== name);
   }
-  for (const [main, slug] of await chosenSlugs(env)) if (out.has(main)) out.get(main)[3] = slug;
+  for (const [main, slug] of await chosenSlugs(env, 'publisher')) if (out.has(main)) out.get(main)[3] = slug;
   return [...out.values()];
 }

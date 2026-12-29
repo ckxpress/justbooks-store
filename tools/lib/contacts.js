@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * The ways to reach a publisher that its admin can put on its page: what each
+ * The ways to reach a publisher or an author that the page's admin can put on it: what each
  * may hold, where its icon leads, and the icon.
  *
  * The icons other than the envelope are from Simple Icons (CC0).

@@ -108,6 +108,7 @@ export async function deleteAccount(ctx, expireUnpaid) {
     run("UPDATE revisions SET before = NULL, after = NULL WHERE action = 'author.update' AND" +
       " (uid = ?1 OR target IN (SELECT 'author:' || author FROM author_pages WHERE uid = ?1))", uid),
     run('DELETE FROM author_addresses WHERE author IN (SELECT author FROM author_pages WHERE uid = ?)', uid),
+    run('DELETE FROM author_profiles WHERE author IN (SELECT author FROM author_pages WHERE uid = ?)', uid),
     run('DELETE FROM author_pages WHERE uid = ?', uid),
     // A report stays on the admins' list, without what they wrote in it.
     run("UPDATE reports SET note = '' WHERE uid = ?", uid),

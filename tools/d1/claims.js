@@ -33,7 +33,7 @@ function moves(kind, anchors, held, want, names = want) {
     const other = [...held.values()].find((h) => h.main === main && names.has(h.name));
     if (!other) continue;
     const to = want.has(other.name) ? want.get(other.name).main : other.name;
-    for (const table of ['_pages', '_claims', '_addresses', ...(kind === 'publisher' ? ['_profiles'] : [])]) {
+    for (const table of ['_pages', '_claims', '_addresses', '_profiles']) {
       out.push(`UPDATE OR IGNORE ${kind}${table} SET ${kind} = ${lit(to)} WHERE ${kind} = ${lit(name)};`);
     }
   }

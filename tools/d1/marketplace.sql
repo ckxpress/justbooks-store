@@ -423,7 +423,7 @@ CREATE TABLE IF NOT EXISTS publisher_addresses (
   publisher TEXT NOT NULL                 -- as in publisher_pages
 );
 
--- The same three for authors, by a name as site/author-names.js reads it from
+-- The same four for authors, by a name as site/author-names.js reads it from
 -- books.authors. page-admin.js serves both, so the columns are named alike.
 CREATE TABLE IF NOT EXISTS author_claims (
   id TEXT PRIMARY KEY,
@@ -453,6 +453,13 @@ CREATE TABLE IF NOT EXISTS author_pages (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_author_pages_logo ON author_pages(logo_id) WHERE logo_id <> '';
+
+CREATE TABLE IF NOT EXISTS author_profiles (
+  author TEXT PRIMARY KEY,
+  slug TEXT NOT NULL DEFAULT '',
+  contacts TEXT NOT NULL DEFAULT '{}'
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_author_profiles_slug ON author_profiles(slug) WHERE slug <> '';
 
 CREATE TABLE IF NOT EXISTS author_addresses (
   slug TEXT PRIMARY KEY,                  -- /author/<slug>/

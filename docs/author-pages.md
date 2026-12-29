@@ -40,25 +40,27 @@ admins approve each claim under 管理 → 出版社及作者申請, **nobody ca
 change a page before that**, and a page has **one admin at most**, besides the
 shop's.
 
-An author's admin sets the **name**, a **photo** (cut square in the browser, a
-JPEG of 400 px) and a **description** of up to 1,000 characters. The rules for
-each are the publishers', except that the address follows the name. Two more
+An author's admin sets the **name**, the **address** (`/author/<slug>/`), a
+**photo** (cut square in the browser, a JPEG of 400 px), a **description** of up
+to 1,000 characters and **how to reach them** (email, WhatsApp, Signal,
+Instagram, Threads and Facebook). The rules for each are the publishers'. Two
 things differ:
 
 - **People with the same name share a page**, so one of them would run it for
   all. The form asks the member to say so, and whoever approves should look at
   the books first. A page cannot be split yet.
 - **What is set is about a person**, so it goes when the member who set it
-  deletes their account: name, photo, description, the addresses made from the
-  chosen names, and the text in `revisions`. `author_pages.uid` says whose it is.
+  deletes their account: name, photo, description, contacts, every address they
+  chose or a chosen name gave, and the text in `revisions`. `author_pages.uid`
+  says whose it is.
 
 They can also add books and correct those on the page
 ([adding-books.md](adding-books.md)), and add their covers
 ([covers.md](covers.md)). That reaches the books of everyone with
 the name, another reason to look at them before approving.
 
-The tables are `author_claims`, `author_pages` and `author_addresses` in
-`tools/d1/marketplace.sql`.
+The tables are `author_claims`, `author_pages`, `author_profiles` (the address
+and contacts) and `author_addresses` in `tools/d1/marketplace.sql`.
 
 ## How it works
 

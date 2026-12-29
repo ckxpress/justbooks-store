@@ -542,7 +542,7 @@ button.tab {
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
-/* How to reach a publisher: icons in the color of the text. */
+/* How to reach a publisher or an author: icons in the color of the text. */
 .scope-contacts {
   display: flex;
   flex-wrap: wrap;

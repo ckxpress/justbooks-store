@@ -56,8 +56,8 @@ function scopeHref(facet, value) {
   return scopePath(facet, value) ? slugHref(facet, scopeSlug(value)) : '';
 }
 
-/** The page at an address that need not be the one its name gives: a
-   publisher's admin can choose another. */
+/** The page at an address that need not be the one its name gives: its
+   admin can choose another. */
 function slugHref(facet, slug) {
   return '/' + SCOPE_DIR[facet] + '/' + encodeURIComponent(slug) + '/';
 }

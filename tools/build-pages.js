@@ -146,9 +146,9 @@ async function liveAuthors(api) {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const { authors } = await res.json();
     if (!authors.length) throw new Error('none');
-    return authors.map(([name, total]) => ({
+    return authors.map(([name, total, slug]) => ({
       facet: 'author', value: name, name, spec: FACETS.author,
-      dir: scopePath('author', name).replace(/^\/|\/$/g, ''), total,
+      dir: slug ? FACETS.author.dir + '/' + slug : scopePath('author', name).replace(/^\/|\/$/g, ''), total,
     }));
   } catch (err) {
     console.error('! no authors (' + err.message + '): leaving them out');

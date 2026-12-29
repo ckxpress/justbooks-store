@@ -1,9 +1,8 @@
 /**
  * The admins of publishers' and authors' pages: a member asks to run a page,
  * one of the shop's admins approves it, and from then on the member can set the
- * name, picture and description it shows, and for a publisher its address and
- * how to reach it. Nobody gets any rights before that
- * approval.
+ * name, picture and description it shows, its address, and how to reach them.
+ * Nobody gets any rights before that approval.
  *
  * A page has one admin at most. Besides them, the shop's admins can edit every
  * page, and end anyone's role. See docs/publisher-pages.md and
@@ -77,7 +76,8 @@ async function answer(ctx, kind, found) {
     description: found.page.description,
     logo: found.page.logo,
     href: ScopePath.slugHref(kind, found.slug),
-    ...(kind === 'publisher' ? { slug: found.slug, contacts: found.page.contacts } : {}),
+    slug: found.slug,
+    contacts: found.page.contacts,
     claim: claim ? claim.status : '',
     claimed: !!admin,
     can_edit: ctx.user.role === 'admin' || (!!admin && admin.uid === ctx.user.uid),
@@ -211,9 +211,9 @@ function jpeg(image) {
   return image;
 }
 
-/** The address a publisher has after an edit. A new name does not change it:
+/** The address a page has after an edit. A new name does not change it:
  * only `slug` does, '' for the one the name gives. */
-async function newSlug(env, found, name, input) {
+async function newSlug(env, kind, found, name, input) {
   const { page, main } = found;
   const renamed = name !== page.chosen;
   if (!('slug' in input)) return renamed ? found.slug : page.slug;
@@ -222,7 +222,7 @@ async function newSlug(env, found, name, input) {
   if (slug === found.slug) return slug;
   if (typed && (typed.length > SLUG_MAX || !SLUG.test(typed))) throw new ClaimError(400, 'the address has other than words, numbers and dashes');
   if (offensive(slug.replace(/[-_.]/g, ' '))) throw new ClaimError(400, 'offensive words');
-  if (await taken(env, 'publisher', found, slug, slug)) throw new ClaimError(409, 'another publisher has that address');
+  if (await taken(env, kind, found, slug, slug)) throw new ClaimError(409, 'another ' + kind + ' has that address');
   return slug;
 }
 
@@ -237,16 +237,15 @@ function newContacts(contacts, given) {
   return out;
 }
 
-/** Any of `name` ('' for the usual one), `description` and `logo` (a JPEG in
- * base64, '' for none), and for a publisher `slug` and `contacts`. What is left
- * out stays as it is. */
+/** Any of `name` ('' for the usual one), `slug`, `description`, `contacts` and
+ * `logo` (a JPEG in base64, '' for none). What is left out stays as it is. */
 export async function editPage(ctx, write, kind, id, input) {
   const { env } = ctx;
   const found = await find(ctx, kind, input[kind]);
   if (!(await answer(ctx, kind, found)).can_edit) throw new ClaimError(403, 'not an admin of this ' + kind);
   const { page, main } = found;
   const at = now();
-  const before = { name: page.chosen, description: page.description, ...(kind === 'publisher' ? { slug: page.slug, contacts: page.contacts } : {}) };
+  const before = { name: page.chosen, description: page.description, slug: page.slug, contacts: page.contacts };
   const after = { ...before };
   const statements = [];
 
@@ -273,14 +272,12 @@ export async function editPage(ctx, write, kind, id, input) {
     `INSERT INTO ${kind}_pages (${kind}, name, description, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)` +
     ` ON CONFLICT(${kind}) DO UPDATE SET name = ?2, description = ?3, updated_at = ?4`
   ).bind(page.anchor, after.name, after.description, at));
-  if (kind === 'publisher') {
-    after.slug = await newSlug(env, found, after.name, input);
-    after.contacts = newContacts(page.contacts, input.contacts);
-    if (after.slug) statements.push(env.DB.prepare('INSERT OR IGNORE INTO publisher_addresses (slug, publisher) VALUES (?, ?)').bind(after.slug, page.anchor));
-    statements.push(env.DB.prepare(
-      'INSERT INTO publisher_profiles (publisher, slug, contacts) VALUES (?1, ?2, ?3) ON CONFLICT(publisher) DO UPDATE SET slug = ?2, contacts = ?3'
-    ).bind(page.anchor, after.slug, JSON.stringify(after.contacts)));
-  }
+  after.slug = await newSlug(env, kind, found, after.name, input);
+  after.contacts = newContacts(page.contacts, input.contacts);
+  if (after.slug) statements.push(env.DB.prepare(`INSERT OR IGNORE INTO ${kind}_addresses (slug, ${kind}) VALUES (?, ?)`).bind(after.slug, page.anchor));
+  statements.push(env.DB.prepare(
+    `INSERT INTO ${kind}_profiles (${kind}, slug, contacts) VALUES (?1, ?2, ?3) ON CONFLICT(${kind}) DO UPDATE SET slug = ?2, contacts = ?3`
+  ).bind(page.anchor, after.slug, JSON.stringify(after.contacts)));
   // Whose it is, for when they delete their account. An edit by the shop does
   // not make it the shop's.
   if (kind === 'author' && ctx.user.role !== 'admin') {
@@ -295,9 +292,9 @@ export async function editPage(ctx, write, kind, id, input) {
   try {
     await write(ctx, kind + '.update', kind + ':' + page.anchor, before, after, statements);
   } catch (err) {
-    // Another publisher took the address between the check and here.
+    // Another page took the address between the check and here.
     if (!/UNIQUE/i.test(String(err && err.message))) throw err;
-    throw new ClaimError(409, 'another publisher has that address');
+    throw new ClaimError(409, 'another ' + kind + ' has that address');
   }
   return pageFor(ctx, kind, main);
 }

@@ -6,6 +6,8 @@
  * but for the name: publisher_pages.publisher, author_pages.author. Both are
  * names as the books have them.
  */
+import ScopePath from '../../site/scope-path.js';
+
 export const all = (env, sql, ...params) => env.DB.prepare(sql).bind(...params).all().then((r) => r.results || []);
 
 export const orNone = (err) => {
@@ -30,15 +32,38 @@ export async function chosenNames(env, kind, names) {
   return new Map(rows.map((r) => [r.recorded, r.name]));
 }
 
+/** recorded name -> the address its admin chose, for those that have one, or
+ * for those of `names` only. */
+export async function chosenSlugs(env, kind, names) {
+  if (names && !names.length) return new Map();
+  const only = (column) => (names ? ` AND ${column} IN (${holes(names)})` : '');
+  const rows = await all(env,
+    `SELECT n.name AS recorded, x.slug, g.created_at FROM ${kind}_profiles x JOIN ${kind}_pages g ON g.${kind} = x.${kind}` +
+    ` JOIN ${kind}s p ON p.name = x.${kind} JOIN ${kind}s n ON n.main = p.main WHERE x.slug <> ''` + only('n.name') +
+    // As in chosenNames.
+    ` UNION ALL SELECT x.${kind}, x.slug, g.created_at FROM ${kind}_profiles x JOIN ${kind}_pages g ON g.${kind} = x.${kind}` +
+    ` WHERE x.slug <> ''` + only('x.' + kind) + ' ORDER BY 3 DESC', ...(names || []), ...(names || [])).catch(orNone);
+  return new Map(rows.map((r) => [r.recorded, r.slug]));
+}
+
+/** The name a page shows and its address. The admin can choose either; an
+ * address they did not choose is made from the name. */
+export function shown(page, main) {
+  const name = page.chosen || main;
+  return { name, slug: page.slug || ScopePath.scopeSlug(name) };
+}
+
+/** Whose page has the address `slug`, as its recorded name, or null. */
+export async function ownerOf(env, kind, slug) {
+  const [own] = await all(env, `SELECT ${kind} AS anchor FROM ${kind}_profiles WHERE slug = ?`, slug).catch(orNone);
+  return own ? own.anchor : null;
+}
+
 /** What a page's admin wrote, by any of its recorded names. `anchor` is the
  * recorded name it is kept under, which stays the same when the main one changes. */
 export async function pageOf(env, kind, names) {
-  // Only publishers have an address and contacts of their own.
-  const more = kind === 'publisher'
-    ? ['x.slug, x.contacts', ' LEFT JOIN publisher_profiles x ON x.publisher = g.publisher']
-    : ["'' AS slug, NULL AS contacts", ''];
   const [[page], [claimed]] = await Promise.all([
-    all(env, `SELECT g.${kind} AS anchor, g.name, g.description, g.logo_id, ${more[0]} FROM ${kind}_pages g${more[1]} WHERE g.${kind} IN (${holes(names)})` +
+    all(env, `SELECT g.${kind} AS anchor, g.name, g.description, g.logo_id, x.slug, x.contacts FROM ${kind}_pages g LEFT JOIN ${kind}_profiles x ON x.${kind} = g.${kind} WHERE g.${kind} IN (${holes(names)})` +
       ' ORDER BY g.created_at LIMIT 1', ...names).catch(orNone),
     all(env, `SELECT 1 AS yes FROM ${kind}_claims WHERE status = 'approved' AND ${kind} IN (${holes(names)}) LIMIT 1`, ...names)
       .catch(orNone),

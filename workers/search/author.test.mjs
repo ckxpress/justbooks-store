@@ -132,7 +132,7 @@ check('one with no books left goes from the table', !db.prepare("SELECT 1 FROM a
   check('books under a chosen name join the page', want.get('Kap Yuet').main === '甲乙丙' && want.get('甲乙丙').total === 8, [...want]);
   const held = new Map([row('舊名字', '舊名字', 3), row('新名字', '舊名字', 3)]);
   const sql = claims.moves('author', ['舊名字', '新名字'], held, new Map(), books({ 新名字: 3 }));
-  check('a claim follows a corrected spelling, also to one not in the table', sql.length === 3 && sql.every((s) => s.endsWith("SET author = '新名字' WHERE author = '舊名字';")), sql);
+  check('a claim follows a corrected spelling, also to one not in the table', sql.length === 4 && sql.every((s) => s.endsWith("SET author = '新名字' WHERE author = '舊名字';")), sql);
 }
 
 process.exit(failures ? 1 : 0);
