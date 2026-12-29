@@ -7,6 +7,7 @@
  * offered: those are two editions, and each has its own entry.
  */
 import AuthorNames from '../../site/author-names.js';
+import BookUrl from '../../site/book-url.js';
 import ScopePath from '../../site/scope-path.js';
 import Tokenize from '../../site/tokenize.js';
 import { asBooks, recordsNaming } from './book.js';
@@ -71,6 +72,15 @@ function sameTitle(a, b) {
   return Math.max(...forms(a).flatMap((x) => forms(b).map((y) => alike(x, y))));
 }
 
+/** Whether one title could be the other's, for books known to share an ISBN.
+ * Only another volume of a set must not pass: each often has the set's. */
+function related(a, b) {
+  const [x, y] = [parts(a), parts(b)];
+  const [m, n] = [x.said, y.said].map((s) => s.split(' ').filter(Boolean));
+  if (m.length && n.length && !m.every((s) => n.includes(s)) && !n.every((s) => m.includes(s))) return false;
+  return x.full.includes(y.main) || y.full.includes(x.main) || likeness(x.main, y.main) >= 0.5;
+}
+
 const ENDING = /(股份有限公司|有限公司|companylimited|coltd|limited|ltd|inc|llc)$/;
 const TRADE = /(出版社|出版公司|出版事業|出版|publishing|publishers|publications|press|books)$/;
 /** A publisher's name without what only says that it is one. */
@@ -117,7 +127,8 @@ function matching(env, match) {
  * this very book, or null, and `similar` up to three books it may be, as cards
  * of a search. `spellings` are the recorded names of its publisher, if known.
  * `same` is the one of those with the very same title, and a publisher or
- * author in common, unless their years differ; null for none.
+ * author in common, unless their years differ; null for none. `numbered` is the
+ * only book with its ISBN, when the title is written another way there.
  */
 export async function findSimilar(env, row, spellings) {
   const names = spellings || (row.publisher && (await publisherNamed(env, row.publisher) || {}).names) || [row.publisher];
@@ -135,7 +146,8 @@ export async function findSimilar(env, row, spellings) {
   ]);
   // The rule since before this file: that book, whoever is said to have made it.
   const have = shared.find((r) => fold(r.title) === fold(row.title) || fold(r.title_display) === fold(row.title)) || null;
-  if (have) return { have, similar: [], same: null };
+  if (have) return { have, similar: [], same: null, numbered: null };
+  const numbered = shared.length && BookUrl.books(shared).length === 1 ? BookUrl.books(shared)[0][0] : null;
 
   const named = naming.length
     ? await all(env, 'SELECT ' + COLUMNS + ' FROM books b WHERE b.id IN (' + naming.map(() => '?').join(',') + ')', ...naming.map((r) => r.id)) : [];
@@ -152,5 +164,6 @@ export async function findSimilar(env, row, spellings) {
     have: null,
     similar: best.length ? (await asBooks(env, best)).slice(0, SHOWN) : [],
     same: twin ? (await asBooks(env, [twin[0]]))[0] : null,
+    numbered: numbered && related(row, numbered) ? numbered : null,
   };
 }

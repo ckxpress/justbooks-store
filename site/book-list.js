@@ -11,6 +11,8 @@
     title: ['書名', '題名', '正題名', '書刊名', '名稱', '書籍名稱', '中文書名', 'title', 'booktitle'],
     subtitle: ['副題', '副書名', '副題名', '副標題', 'subtitle'],
     authors: ['作者', '著者', '作者譯者', '著譯者', '作者編者', '編者', '作者名稱', 'author', 'authors', 'authoreditor'],
+    // Everyone else a cover names, with what they did: 李家真 譯註.
+    contributors: ['譯者', '譯者編者', '譯者編者等', '譯者及編者', '編譯者', '譯註者', '翻譯', '翻譯者', '繪者', '插圖', '插畫', '其他作者', '其他貢獻者', 'translator', 'translators', 'illustrator', 'contributor', 'contributors'],
     publisher: ['出版社', '出版者', '出版商', '出版', '出版單位', '出版機構', 'publisher'],
     year: ['出版年份', '年份', '出版年', '出版年月', '出版日期', '出版日', '出版時間', 'year', 'date', 'publicationdate', 'pubdate'],
     isbn: ['isbn', 'isbn13', '國際書號', '書號', '國際標準書號'],
@@ -18,7 +20,7 @@
     language: ['語言', '語文', 'language'],
     // Shown on the book's page. Not 備註 or notes: in people's own lists those
     // are remarks to themselves.
-    notes: ['簡介', '內容簡介', 'description']
+    description: ['簡介', '內容簡介', 'description']
   };
   var LANGUAGES = {
     中文: 'zh', 繁體中文: 'zh', 簡體中文: 'zh', 英文: 'en', 日文: 'ja', 韓文: 'ko', 法文: 'fr', 德文: 'de',
@@ -90,6 +92,7 @@
       var book = { line: line.n };
       columns.forEach(function (column, i) {
         var value = line.cells[i];
+        if (column === 'contributors' && value && book[column] && !NOTHING.test(value)) { book[column] += '；' + value; return; }
         if (!column || !value || book[column] || (column !== 'title' && NOTHING.test(value))) return;
         if (column === 'year') value = (value.match(/(?:^|\D)(1[4-9]\d\d|20\d\d)(?!\d)/) || [0, value])[1];
         if (column === 'language') value = LANGUAGES[key(value)] || value.toLowerCase();

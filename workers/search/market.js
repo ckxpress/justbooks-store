@@ -1645,7 +1645,7 @@ async function adminRecent(ctx) {
     " WHEN 'book.list' THEN (SELECT SUM(json_extract(x.after, '$.n')) FROM revisions x WHERE x.target = r.target AND x.action = r.action) END AS n," +
     " CASE WHEN r.action IN ('cover.add', 'cover.page') THEN EXISTS (SELECT 1 FROM covers c WHERE c.id = json_extract(r.after, '$.cover') AND c.small <> '') END AS there" +
     ' FROM revisions r LEFT JOIN people u ON u.uid = r.uid' +
-    " WHERE r.action IN ('book.add', 'book.correct', 'copy.add', 'user.update', 'user.username', 'user.avatar', 'publisher.update', 'author.update', 'cover.add')" +
+    " WHERE r.action IN ('book.add', 'book.correct', 'book.fill', 'copy.add', 'user.update', 'user.username', 'user.avatar', 'publisher.update', 'author.update', 'cover.add')" +
     " OR r.seq IN (SELECT MAX(seq) FROM revisions WHERE action = 'cover.page' GROUP BY uid, substr(at, 1, 10))" +
     " OR r.seq IN (SELECT MAX(seq) FROM revisions WHERE action = 'book.list' GROUP BY target) ORDER BY r.seq DESC LIMIT 200"
   ).all();

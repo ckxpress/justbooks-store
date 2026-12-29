@@ -27,7 +27,7 @@ const { CJK } = Corrections;
 
 const LIMITS = {
   title: 300, subtitle: 300, parallelTitle: 300, author: 120, authors: 10,
-  publisher: 200, series: 200, classification: 100, notes: 2000, language: 8,
+  publisher: 200, series: 200, classification: 100, notes: 2000, description: 2000, language: 8,
 };
 
 const LANGS = new Set(['zh', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'pt', 'it', 'ru', 'vi', 'th', 'id', 'ms', 'und']);
@@ -58,9 +58,8 @@ export function buildCommunityRecord(input) {
   const rawAuthors = Array.isArray(input.authors)
     ? input.authors
     : String(input.authors || '').split(/[,，、;；\n]/);
-  const authors = rawAuthors
-    .map((a) => text(a, LIMITS.author))
-    .filter(Boolean)
+  const named = rawAuthors.map((a) => text(a, LIMITS.author)).filter(Boolean);
+  const authors = [...named, ...contributorsMissing(named, input.contributors, input.publisher)]
     .slice(0, LIMITS.authors)
     .map((name) => {
       const display = N.displayName(name);
@@ -88,12 +87,40 @@ export function buildCommunityRecord(input) {
     isbns,
     language,
   };
+  const blurb = text(input.description, LIMITS.description);
+  if (blurb) rec.description = { text: blurb, source: GIVEN };
   // The Open Library edition its details came from, when they did (lookup.js).
   if (/^OL\d+M$/.test(input.openlibrary || '')) rec.openlibrary = input.openlibrary;
   return describe(rec);
 }
 
+/** Where a description came from when somebody wrote it, not site/derive.js. */
+const GIVEN = 'given';
+
+const fold = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/**
+ * Those of `contributors`, such as "王強 譯；Barry Moser 插圖", whom `authors`
+ * does not name yet, each as written. A name inside another is the same person:
+ * a registry shortens some. The publisher as its own editor is left out.
+ */
+export function contributorsMissing(authors, contributors, publisher) {
+  const have = AuthorNames.names(authors.join(', ')).map(fold);
+  const house = fold(publisher);
+  const out = [];
+  for (const one of String(contributors || '').split(/[,，、;；\n]/)) {
+    // 譯者：王強 is 王強.
+    const said = text(one, LIMITS.author).replace(/^[^：:]{1,8}[：:]\s*/, '');
+    const name = fold(AuthorNames.nameOf(said));
+    if (!name || (house && house.includes(name)) || have.some((h) => h === name || (h.length > 1 && (h.includes(name) || name.includes(h))))) continue;
+    have.push(name);
+    out.push(said);
+  }
+  return out;
+}
+
 function describe(rec) {
+  if (rec.description && rec.description.source === GIVEN) return { ...rec, copyright: N.buildCopyright(rec) };
   // The generated one says a book was published in Hong Kong; these were not.
   rec.description = rec.openlibrary ? null : N.buildDescription(rec);
   rec.copyright = N.buildCopyright(rec);
@@ -159,6 +186,7 @@ export function correctedRecord(rec, fields) {
     if (column === 'parallel_title') out.parallelTitle = value;
     else if (column === 'series') out.series = value ? { title: value } : null;
     else if (column === 'authors') out.authors = AuthorNames.split(value).map((name) => ({ name }));
+    else if (column === 'description') out.description = value ? { text: value, source: GIVEN } : null;
     else if (column === 'isbn') Object.assign(out, { isbn: value, isbns: isbnsOf(value) });
     else out[column] = value;
   }

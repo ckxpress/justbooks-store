@@ -35,6 +35,25 @@ and shown as new, already there, perhaps there, or wrong, before anything is
 added. All books go under the publisher of the page, whatever the list says. A
 list has up to 2,000 books, and so has a day.
 
+A line with the ISBN of a book in the catalogue is that book even if its title is
+written another way there, unless it gives another volume or the ISBN has several
+books. 不是同一本，加入新書 is there for the exceptions.
+
+### What the list knows and the catalogue does not
+
+A line of a book the catalogue has adds no book, but fills in what the book lacks:
+
+- **簡介**, when it has none. The sentence the site makes up from the other
+  fields (推算) does not count as one, nor does a registry's 附註.
+- **譯者／編者**, the people among them not yet in its authors. They go after the
+  authors, with what they did as the list says it: 李家真 譯註.
+
+Nothing already there is replaced, and the page says what will be filled in
+before it is. It is only done to books recorded under the page's own names. Each
+is a correction, as below: it survives a rebuild, and the shop can put it back
+under 管理：最近新增. `corrections` then also holds `description`, which is not a
+column of `books`: only the book's page reads it.
+
 ## A member's list
 
 批量新增, on 我的書架 (`#/list`, `workers/search/lists.js`), takes the same from

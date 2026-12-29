@@ -1541,7 +1541,8 @@
   function addList(host, kind, p, done) {
     listEntry(host, {
       intro: '<h2>上載書單</h2>' + LIST_HOW +
-        '<p class="mk-faint">必須有「書名」，其他可選：副題、作者、出版年份、ISBN、叢書、語言、簡介。多位作者以逗號分隔。所有書都會加到「' + esc(p.publisher) + '」。</p>',
+        '<p class="mk-faint">必須有「書名」，其他可選：副題、作者、譯者／編者、出版年份、ISBN、叢書、語言、簡介。多位作者以逗號分隔。所有書都會加到「' + esc(p.publisher) + '」。</p>' +
+        '<p class="mk-faint">目錄已有的書不會重複加入，但會補上所欠的簡介、譯者和編者。已有的資料不會改動。</p>',
       columns: ['書名', '作者', '出版年份', 'ISBN'],
       send: function (books, save, list) { return call('POST', '/api/publisher/books', { publisher: p.publisher, list: list, save: save, books: books }); },
       cancel: function () { done(p); },
@@ -1634,6 +1635,7 @@
     var listId = '';
     var waits = false; // for the shop to approve
     var added = 0;
+    var filled = 0;
     var submitted = 0;
     var shelved = 0;
     var full = false;
@@ -1659,9 +1661,11 @@
             row.error = result.error;
             row.match = result.book ? [result.book] : result.similar;
             row.guess = !!result.guess;
+            row.fills = result.fills;
             row.repeats = result.repeats === undefined ? 0 : chunk[result.repeats].book.line;
-            row.sent = save && (!!result.sent || /^(added|have)$/.test(row.state));
+            row.sent = save && (!!result.sent || /^(added|have|filled)$/.test(row.state));
             if (row.state === 'added') added++;
+            if (row.state === 'filled') filled++;
             if (result.sent) submitted++;
           });
           at += chunk.length;
@@ -1673,15 +1677,17 @@
 
     var of = function (state) { return rows.filter(function (r) { return r.state === state; }); };
     var fresh = function () { return rows.filter(function (r) { return r.state === 'new' || (r.sure && (r.state === 'similar' || r.state === 'have')); }); };
+    // Those it has with less said about them, to fill in.
+    var lacking = function () { return rows.filter(function (r) { return r.state === 'have' && r.fills && !r.sure; }); };
     // Those the catalogue has, to put on the member's shelf.
     var held = function () { return own ? rows.filter(function (r) { return !r.sent && !r.sure && (r.state === 'have' || (r.state === 'similar' && r.same)); }) : []; };
 
     function line(r, more) {
       var b = r.book;
       // Written in by the API when the line has only one of the two.
-      var filled = to.own && r.state === 'new';
+      var made = to.own && r.state === 'new';
       return '<li><strong>' + esc(b.title || '（沒有書名）') + '</strong>' + (b.subtitle ? ' ' + esc(b.subtitle) : '') +
-        ' <span class="mk-faint">第 ' + b.line + ' 行' + [b.authors || (filled && '佚名'), to.own && (b.publisher || (filled && '不詳')), b.year, b.isbn].filter(Boolean).map(function (x) { return ' · ' + esc(x); }).join('') + '</span>' + (more || '') + '</li>';
+        ' <span class="mk-faint">第 ' + b.line + ' 行' + [b.authors || (made && '佚名'), b.contributors, to.own && (b.publisher || (made && '不詳')), b.year, b.isbn].filter(Boolean).map(function (x) { return ' · ' + esc(x); }).join('') + '</span>' + (more || '') + '</li>';
     }
     function section(title, some, more, open) {
       return some.length ? '<details' + (open ? ' open' : '') + '><summary>' + title + '（' + some.length + '）</summary><ul class="mk-list">' + some.map(function (r) { return line(r, more && more(r)); }).join('') + '</ul></details>' : '';
@@ -1699,7 +1705,7 @@
     }
 
     function draw(err) {
-      var said = [added && '已加入 ' + added + ' 本', submitted && '已提交 ' + submitted + ' 本，等待批核', shelved && '已把 ' + shelved + ' 本放上書架'].filter(Boolean);
+      var said = [added && '已加入 ' + added + ' 本', filled && '已補充 ' + filled + ' 本', submitted && '已提交 ' + submitted + ' 本，等待批核', shelved && '已把 ' + shelved + ' 本放上書架'].filter(Boolean);
       box.innerHTML = '<h2>' + (said.join('，') || '檢查結果') + '</h2>' +
         (submitted ? '<p>批核後，這些書才會出現在目錄' + (own ? '和你的書架' : '') + '。有結果時，你的頭像會有提示。</p>' : '') +
         (full ? '<p class="mk-wrong">書架最多放 3,000 本，其餘的沒有放上。</p>' : '') +
@@ -1710,7 +1716,11 @@
         }, true) +
         section('有問題，不會加入', of('error'), function (r) { return '<div class="mk-wrong">' + esc(bookError(r.error)) + '</div>'; }, !said.length) +
         section('可以加入', of('new'), null, false) +
-        section('目錄已有，不會重複加入', of('have'), function (r) { return similarHtml(r.match) + (r.guess && !r.sent ? sureBox(r, '不是同一本，加入新書') : ''); }, false) +
+        section('目錄已有，可以補充資料', of('have').filter(function (r) { return r.fills; }), function (r) {
+          return '<div class="mk-faint">補上：' + esc([r.fills.description && '簡介'].concat(r.fills.contributors).filter(Boolean).join('、')) + '</div>' +
+            similarHtml(r.match) + (r.guess ? sureBox(r, '不是同一本，加入新書') : '');
+        }, !said.length) +
+        section('目錄已有，不會重複加入', of('have').filter(function (r) { return !r.fills; }), function (r) { return similarHtml(r.match) + (r.guess && !r.sent ? sureBox(r, '不是同一本，加入新書') : ''); }, false) +
         section('已在等待批核，不會重複提交', of('waiting').filter(function (r) { return !r.sent; }), null, false) +
         (waits && !submitted ? '<p class="mk-faint" data-waits>這些新書要由義守書店批核後才會加入目錄。</p>' : '') +
         '<div class="mk-actions"><button class="btn primary" type="button" data-add></button>' +
@@ -1721,8 +1731,9 @@
       function count() {
         var n = fresh().length;
         var m = held().length;
-        add.hidden = !n && !m;
-        add.textContent = [n && (waits ? '提交 ' : '加入 ') + n + ' 本', m && '把' + (n ? '另外 ' : ' ') + m + ' 本放上書架'].filter(Boolean).join('，');
+        var k = lacking().length;
+        add.hidden = !n && !m && !k;
+        add.textContent = [n && (waits ? '提交 ' : '加入 ') + n + ' 本', m && '把' + (n ? '另外 ' : ' ') + m + ' 本放上書架', k && '補充 ' + k + ' 本'].filter(Boolean).join('，');
       }
       count();
       box.querySelectorAll('[data-sure]').forEach(function (c) {
@@ -1737,7 +1748,7 @@
         });
       });
       add.addEventListener('click', function () {
-        var some = fresh().concat(held());
+        var some = fresh().concat(held(), lacking());
         send(some, true, waits ? '提交中…' : '加入中…').then(function () { draw(); }, draw);
       });
       if (said.length) box.querySelector('[data-done]').addEventListener('click', to.done);
@@ -1760,7 +1771,7 @@
     box.innerHTML = '<a class="backlink" href="#/shelf">← 返回我的書架</a><h1>批量新增</h1><div></div><div id="mk-lists"></div>';
     listEntry(box.querySelector('h1 + div'), {
       intro: LIST_HOW +
-        '<p class="mk-faint">每本書都要有書名，以及作者或出版社。沒有作者的會寫上「佚名」，沒有出版社的會寫上「不詳」。其他可選：副題、出版年份、ISBN、叢書、語言、簡介。多位作者以頓號或逗號分隔。每天最多 ' + LIST_MOST.toLocaleString('en-US') + ' 本。</p>' +
+        '<p class="mk-faint">每本書都要有書名，以及作者或出版社。沒有作者的會寫上「佚名」，沒有出版社的會寫上「不詳」。其他可選：副題、譯者／編者、出版年份、ISBN、叢書、語言、簡介。多位作者以頓號或逗號分隔。每天最多 ' + LIST_MOST.toLocaleString('en-US') + ' 本。</p>' +
         '<p class="mk-faint">目錄已有的書不會重複加入。你的第一份書單要由義守書店批核，管理員會看到你的登入電郵；批准後，之後的書單會即時加入。</p>' +
         '<p class="mk-faint">「匯出書架」存下的 JSON 檔案也可以在這裏選擇。</p>',
       extra: '<label class="mk-switch"><input type="checkbox" name="own" checked> 我有這些書，放上我的書架</label>',
@@ -1942,6 +1953,7 @@
         var before = {};
         try { before = JSON.parse(r.before || '{}') || {}; } catch (e) { /* ignore */ }
         var label = r.action === 'book.list' ? '上載書單：' + (after.publisher ? after.publisher + '，' : '') + r.n + ' 本'
+          : r.action === 'book.fill' ? '補充書目資料：' + after.publisher + '，' + after.n + ' 本'
           : r.action === 'book.correct' ? '更正《' + after.of + '》：' + Object.keys(before).map(function (k) {
             return (COLUMN[k] || k) + '「' + (before[k] === null ? '' : before[k]) + '」改為「' + (after[k] === null ? '' : after[k]) + '」';
           }).join('，')
@@ -1953,11 +1965,13 @@
           : r.action === 'publisher.update' ? '更新出版社頁面：' + (after.name || id)
           : r.action === 'author.update' ? '更新作者頁面：' + (after.name || id)
           : r.action === 'user.username' ? '更改用戶名：@' + (after.username || '') : '更新資料';
-        var hideKind = /^(book\.correct|cover\..*)$/.test(r.action) ? '' : /^(book|copy|list)$/.test(kind) ? kind : '';
+        var hideKind = /^(book\.correct|book\.fill|cover\..*)$/.test(r.action) ? '' : /^(book|copy|list)$/.test(kind) ? kind : '';
         return '<li><span class="mk-faint">' + esc(when(r.at)) + '</span> ' +
           userLink({ uid: r.uid, username: r.username, name: r.name || r.uid }) + ' · ' + esc(label) +
           (hideKind ? ' <button class="linkish" data-hide="' + esc(hideKind) + '" data-id="' + esc(id) + '">' + (hideKind === 'list' ? '隱藏全部' : '隱藏') + '</button>' : '') +
           (r.action === 'book.correct' ? ' ' + bookLink(id, '查看') + ' <button class="linkish" data-undo="' + esc(id) + '">還原</button>' : '') +
+          (r.action === 'book.fill' ? ' <button class="linkish" data-unfill="' + esc(JSON.stringify(after.books.map(function (b) { return b[0]; }))) + '">還原</button><details><summary>查看</summary><ul>' +
+            after.books.map(function (b) { return '<li>' + bookLink(b[0], b[1]) + '</li>'; }).join('') + '</ul></details>' : '') +
           (/^cover\./.test(r.action) ? ' ' + bookLink(id, '查看') + (!r.there ? ' <span class="mk-faint">已移除或更換</span>' : ' <button class="linkish" data-uncover="' + esc(after.cover) + '">移除' + (r.n > 1 ? '最後這個' : '') + '</button>' + coverThumb(after.cover)) : '') +
           ' <button class="linkish" data-hide="user" data-id="' + esc(r.uid) + '">停用帳戶</button></li>';
       }).join('') + '</ul>';
@@ -1967,6 +1981,19 @@
           call('POST', '/api/admin/uncorrect', { id: b.dataset.undo }).then(function () {
             b.replaceWith(document.createTextNode('已還原'));
           }, function (err) { handle(/no correction/.test(err.message) ? new Error('這本書的更正已經還原。') : err, host); });
+        });
+      });
+      host.querySelectorAll('[data-unfill]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var ids = JSON.parse(b.dataset.unfill);
+          if (!confirm('還原這 ' + ids.length + ' 本書的所有更正和補充，回復到原本的書目資料？')) return;
+          b.disabled = true;
+          ids.reduce(function (before, id) {
+            return before.then(function () { return call('POST', '/api/admin/uncorrect', { id: id }); })
+              .catch(function (err) { if (!/no correction/.test(err.message)) throw err; });
+          }, Promise.resolve()).then(function () {
+            b.replaceWith(document.createTextNode('已還原'));
+          }, function (err) { b.disabled = false; handle(err, host); });
         });
       });
       host.querySelectorAll('[data-uncover]').forEach(function (b) {

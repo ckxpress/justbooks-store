@@ -120,7 +120,7 @@ async function booksOfRows(env, rows) {
 }
 
 /** id -> the details of each of `rows` that has some. */
-async function docsOf(env, rows) {
+export async function docsOf(env, rows) {
   // Neither of these has a row in docs.
   const ids = [...new Set(rows.map((r) => r.id))].filter((id) => !/^(community|open-library):/.test(id));
   let docs = [];
@@ -284,6 +284,7 @@ export async function recordsNaming(env, isbn) {
  *   row      the book: tools/lib/card.js, led by the paperback
  *   doc      its deflated details as hex, or `full` for one a reader added
  *   corrected  the columns a page's admin corrected (books.js), over `doc`
+ *   description  the one a publisher's list gave a book that had none
  *   path     its own key; differs from the key when the page has moved, or
  *            the key names another of its formats
  *   same     the records combined into it, itself first
@@ -329,14 +330,18 @@ export async function findBook(env, key) {
 
 async function details(env, row) {
   const id = row.id;
-  if (row.dataset === Outside.DATASET) return { doc: null, full: outsideRecord(row) };
   if (id.startsWith('community:')) {
     const d = await all(env, "SELECT doc FROM community_docs WHERE id = ? AND status = 'live'", [id]);
     return { doc: null, full: d.length ? JSON.parse(d[0].doc) : null };
   }
   const corrected = await all(env, 'SELECT fields FROM corrections WHERE id = ?', [id])
     .catch((err) => { if (missingTable(err)) return []; throw err; });
-  const over = corrected.length ? { corrected: Object.keys(JSON.parse(corrected[0].fields)) } : {};
+  const { description, notes, ...fields } = corrected.length ? JSON.parse(corrected[0].fields) : {};
+  if (row.dataset === Outside.DATASET) {
+    const full = outsideRecord(row);
+    return { doc: null, full: description ? { ...full, description: { text: description, source: 'given' } } : full };
+  }
+  const over = { ...(corrected.length ? { corrected: Object.keys(fields) } : {}), ...(description ? { description } : {}) };
   try {
     const d = await all(env, 'SELECT hex(d.doc) AS doc FROM books b JOIN docs d ON d.rowid = b.rowid WHERE b.id = ?', [id]);
     return { doc: d.length ? d[0].doc : null, ...over };

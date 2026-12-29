@@ -19,6 +19,9 @@ check('cells pasted from a spreadsheet', JSON.stringify(r.books) === JSON.string
 check('a collector\'s headings', JSON.stringify(BookList.parse('書名,出版社,作者／編者,ISBN,出版年月\n燈塔通訊 第 3 期,遠岸書屋,何立 主編,,2016-12\n').books) === JSON.stringify([
   { line: 2, title: '燈塔通訊 第 3 期', publisher: '遠岸書屋', authors: '何立 主編', year: '2016' },
 ]));
+check('translators and others, from as many columns as there are', JSON.stringify(BookList.parse('書名,作者,譯者／編者等,插圖,內容簡介\n潮汐表,周行,王強 譯,何立 插圖,一本書\n').books) === JSON.stringify([
+  { line: 2, title: '潮汐表', authors: '周行', contributors: '王強 譯；何立 插圖', description: '一本書' },
+]));
 check('columns that mean nothing are named', r.ignored.join() === '定價' && !r.error, r);
 r = BookList.parse('\uFEFFTitle,Author(s),Language\r\n"Tides, a ""memoir""\nin parts","Chow, Hang",English\r\n');
 check('a CSV file with quoted cells', r.books.length === 1 && r.books[0].title === 'Tides, a "memoir"\nin parts' && r.books[0].authors === 'Chow, Hang' && r.books[0].language === 'en', r);

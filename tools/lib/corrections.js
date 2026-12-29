@@ -17,6 +17,10 @@ const CJK = /[㐀-䶿一-鿿豈-﫿぀-ヿ가-힯]/;
 /** The columns that can be corrected. */
 const COLUMNS = ['title', 'subtitle', 'parallel_title', 'authors', 'publisher', 'year', 'isbn', 'series', 'language'];
 
+/** What a publisher's list filled in that is not a column of `books`. Only the
+ * book's page reads these; the builder and sync.js have no use for them. */
+const DETAILS = ['description', 'notes'];
+
 /** The Chinese title where a record has one: what the site shows and sorts by. */
 function displayTitle(title, parallel) {
   return !CJK.test(title || '') && CJK.test(parallel || '') ? parallel : title || '';
@@ -42,7 +46,9 @@ const ALL = 'SELECT id, MAX(fields) AS fields, MAX(cover) AS cover FROM (' +
 
 /** A row of ALL as columns of `books` and their values. */
 function fieldsOf(row) {
-  return { ...(row.fields ? JSON.parse(row.fields) : {}), ...(row.cover ? { cover: row.cover } : {}) };
+  const fields = row.fields ? JSON.parse(row.fields) : {};
+  for (const d of DETAILS) delete fields[d];
+  return { ...fields, ...(row.cover ? { cover: row.cover } : {}) };
 }
 
 /** The corrections the live site holds, id -> fields. */
@@ -58,4 +64,4 @@ async function fetchAll(api, get = fetch) {
   return out;
 }
 
-module.exports = { CJK, COLUMNS, displayTitle, apply, ALL, fieldsOf, fetchAll };
+module.exports = { CJK, COLUMNS, DETAILS, displayTitle, apply, ALL, fieldsOf, fetchAll };

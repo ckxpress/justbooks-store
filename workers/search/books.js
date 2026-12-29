@@ -7,12 +7,12 @@
  */
 import BookUrl from '../../site/book-url.js';
 import Corrections from '../../tools/lib/corrections.js';
-import { findBook, recordsNaming } from './book.js';
+import { docsOf, findBook, recordsNaming } from './book.js';
 import { orNone } from './chosen.js';
 import { coversOfBooks } from './covers.js';
 import { pageFor, runsPageOf } from './page-admin.js';
 import {
-  BOOK_COLUMNS, bookRow, buildCommunityRecord, COMMUNITY, COMMUNITY_ROWID_BASE, correctedFields, correctedRecord, InputError, searchText,
+  BOOK_COLUMNS, bookRow, buildCommunityRecord, COMMUNITY, COMMUNITY_ROWID_BASE, contributorsMissing, correctedFields, correctedRecord, InputError, searchText,
 } from './record.js';
 import { findSimilar, likely } from './similar.js';
 import { offensive } from './words.js';
@@ -79,7 +79,7 @@ export function recordOf(input) {
     if (err instanceof InputError) throw new BookError(400, err.message);
     throw err;
   }
-  if (offensive(String(input.notes || ''))) throw new BookError(400, 'offensive words');
+  if (offensive(String(input.notes || '')) || offensive(String(input.description || ''))) throw new BookError(400, 'offensive words');
   return rec;
 }
 
@@ -173,7 +173,10 @@ export async function checkLines(given, look) {
  * page's admin. Without `save` it only says what would happen to each:
  *
  *   new      it would be added; `added` with its id, once it is
- *   have     the catalogue has it: `book`
+ *   have     the catalogue has it: `book`. With `guess`, by its ISBN alone,
+ *            unless the row says `new: true`. `fills` is what the line has and
+ *            the book lacks: `description`, and `contributors` by name
+ *   filled   the same, once `save` has put that in
  *   similar  it may be one of `similar`, or repeats line `repeats` of this
  *            request (from 0). Not added unless the row says `new: true`
  *   error    it cannot be added: `error`
@@ -191,9 +194,17 @@ export async function addList(ctx, write, newId, input) {
   const { results, fresh } = await checkLines(given, async (one) => {
     const rec = recordOf({ ...one, publisher: page.publisher });
     const row = bookRow(rec);
-    const { have, similar } = await findSimilar(env, row, page.names);
-    return have ? { have } : { rec, row, sure: !!(one && one.new), similar };
+    const sure = !!(one && one.new);
+    const { have, similar, numbered } = await findSimilar(env, row, page.names);
+    if (have) return { have };
+    return numbered && !sure ? { have: numbered, guess: true } : { rec, row, sure, similar };
   });
+  const fills = await fillsOf(env, page, given, results);
+  for (const f of fills) results[f.i].fills = { description: !!f.fields.description, contributors: f.contributors };
+  if (input.save && fills.length) {
+    await fill(ctx, write, page, fills);
+    for (const f of fills) results[f.i].state = 'filled';
+  }
   if (!input.save || !fresh.length) return { list: input.list || '', results };
 
   if (user.role !== 'admin') {
@@ -210,6 +221,103 @@ export async function addList(ctx, write, newId, input) {
     (recs) => ({ publisher: page.publisher, n: recs.length, ids: recs.map((r) => r.id) }));
   fresh.forEach(([, i], k) => { results[i] = { state: 'added', id: rows[k].id }; });
   return { list, results };
+}
+
+/* ------------------------------------------------------------------ filling in */
+
+/**
+ * What the lines of a publisher's list say that the books they are lack: a
+ * description, and the translators and others not among the authors. Nothing
+ * that is there is replaced. Only for books recorded under the page's names.
+ * [{ i, book, fields, contributors, records }], `records` being the rows of
+ * `books` the page combines for that ISBN, each with its `doc` if a member's.
+ */
+async function fillsOf(env, page, given, results) {
+  const wanted = results.map((r, i) => ({ r, i, one: given[i] || {} }))
+    .filter(({ r, one }) => r.state === 'have' && page.names.includes(r.book.publisher) && (one.description || one.contributors));
+  if (!wanted.length) return [];
+  const isbns = [...new Set(wanted.map(({ r }) => r.book.isbn).filter(Boolean))];
+  const ids = wanted.map(({ r }) => r.book.id);
+  const columns = 'SELECT rowid, ' + BOOK_COLUMNS.join(', ') + ' FROM books WHERE ';
+  const [shared, own] = await Promise.all([
+    isbns.length ? all(env, columns + 'isbn IN (' + holes(isbns) + ')', ...isbns) : [],
+    all(env, columns + 'id IN (' + holes(ids) + ')', ...ids),
+  ]);
+  const unitOf = (book) => {
+    const same = book.isbn && BookUrl.sameBook(shared.filter((r) => r.isbn === book.isbn), book.id);
+    return same ? same.records : own.filter((r) => r.id === book.id);
+  };
+  const units = new Map(wanted.map(({ r, i }) => [i, unitOf(r.book)]));
+  const rows = [...new Map([...units.values()].flat().map((r) => [r.id, r])).values()];
+  const [docs, members, corrected] = await Promise.all([
+    docsOf(env, rows),
+    byIds(env, 'SELECT id, doc FROM community_docs WHERE id IN ', rows),
+    byIds(env, 'SELECT id, fields FROM corrections WHERE id IN ', rows),
+  ]);
+  for (const r of members) docs.set(r.id, JSON.parse(r.doc));
+  const filled = new Set(corrected.filter((c) => JSON.parse(c.fields).description).map((c) => c.id));
+  const described = (r) => {
+    const { description } = docs.get(r.id) || {};
+    return filled.has(r.id) || !!(description && description.text && description.source !== 'derived');
+  };
+
+  const out = [];
+  const taken = new Set();
+  for (const { i, one } of wanted) {
+    const records = units.get(i);
+    if (!records.length || taken.has(records[0].id)) continue;
+    const lead = BookUrl.combine(records);
+    const fields = {};
+    const rec = recordOf({ title: '書', description: one.description });
+    if (rec.description.source !== 'derived' && !records.some(described)) {
+      fields.description = rec.description.text;
+      // Lists used to put it there.
+      const { notes } = docs.get(records[0].id) || {};
+      if (records[0].dataset === COMMUNITY && notes === fields.description) fields.notes = '';
+    }
+    const contributors = contributorsMissing([lead.authors], one.contributors, page.publisher);
+    if (contributors.length) fields.authors = [lead.authors, ...contributors].filter(Boolean).join(', ');
+    if (!Object.keys(fields).length) continue;
+    taken.add(records[0].id);
+    out.push({ i, book: lead, fields, contributors, records: records.map((r) => ({ ...r, notes: (docs.get(r.id) || {}).notes || '' })) });
+  }
+  return out;
+}
+
+async function byIds(env, sql, rows) {
+  const out = [];
+  for (let i = 0; i < rows.length; i += 90) {
+    const some = rows.slice(i, i + 90).map((r) => r.id);
+    out.push(...await all(env, sql + '(' + holes(some) + ')', ...some));
+  }
+  return out;
+}
+
+/** Saves those as corrections, which outlive a rebuild and can be undone. */
+async function fill(ctx, write, page, fills) {
+  const { env, user } = ctx;
+  const records = fills.flatMap((f) => f.records);
+  const earlier = new Map((await byIds(env, 'SELECT id, book, fields, base FROM corrections WHERE id IN ', records)).map((r) => [r.id, r]));
+  const statements = [];
+  const books = [];
+  for (const { book, fields, records } of fills) {
+    const lead = (records.map((r) => earlier.get(r.id)).find(Boolean) || { book: records[0].id }).book;
+    books.push([lead, BookUrl.titleOf(book)]);
+    for (const { notes, ...held } of records) {
+      statements.push(...await rewrite(env, held, fields),
+        correction(env, held.id, lead, earlier.get(held.id), fields, { ...held, notes, description: '' }, user.uid));
+    }
+  }
+  await write(ctx, 'book.fill', 'publisher:' + page.publisher, null, { publisher: page.publisher, n: books.length, books }, statements);
+}
+
+/** The row of `corrections` once `fields` are added to what it `had`. What the
+ * record held before the first change of each is kept, for undoing. */
+function correction(env, id, book, had, fields, held, uid) {
+  const base = { ...Object.fromEntries(Object.keys(fields).map((c) => [c, held[c]])), ...(had ? JSON.parse(had.base) : {}) };
+  const merged = { ...(had ? JSON.parse(had.fields) : {}), ...fields };
+  return env.DB.prepare('INSERT OR REPLACE INTO corrections (id, book, fields, base, uid, at) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(id, book, JSON.stringify(merged), JSON.stringify(base), uid, now());
 }
 
 /* ------------------------------------------------------------------ hiding */
@@ -269,14 +377,13 @@ async function rewrite(env, held, fields) {
   const { rowid, ...before } = held;
   const after = Corrections.apply(before, fields);
   const columns = BOOK_COLUMNS.filter((c) => after[c] !== before[c]);
-  if (!columns.length) return [];
-  const statements = [
+  const statements = !columns.length ? [] : [
     env.DB.prepare('UPDATE books SET ' + columns.map((c) => c + ' = ?').join(', ') + ' WHERE rowid = ?').bind(...columns.map((c) => after[c]), rowid),
     env.DB.prepare('DELETE FROM books_fts WHERE rowid = ?').bind(rowid),
     env.DB.prepare('INSERT INTO books_fts (rowid, search) VALUES (?, ?)').bind(rowid, searchText(after)),
     ...facetCounts(env, [[before, -1], [after, 1]]),
   ];
-  if (held.dataset === COMMUNITY) {
+  if (held.dataset === COMMUNITY && (columns.length || Corrections.DETAILS.some((d) => d in fields))) {
     const doc = await env.DB.prepare('SELECT doc FROM community_docs WHERE id = ?').bind(held.id).first('doc');
     if (doc) {
       statements.push(env.DB.prepare('UPDATE community_docs SET doc = ?, updated_at = ? WHERE id = ?')
@@ -331,14 +438,7 @@ export async function correctBook(ctx, write, id, input) {
   const earlier = new Map((await all(env, 'SELECT id, fields, base FROM corrections WHERE id IN (' + holes(ids) + ')', ...ids)).map((r) => [r.id, r]));
   const statements = [];
   for (const one of held) {
-    const had = earlier.get(one.id);
-    const base = { ...Object.fromEntries(Object.keys(fields).map((c) => [c, one[c]])), ...(had ? JSON.parse(had.base) : {}) };
-    const merged = { ...(had ? JSON.parse(had.fields) : {}), ...fields };
-    statements.push(
-      ...await rewrite(env, one, fields),
-      env.DB.prepare('INSERT OR REPLACE INTO corrections (id, book, fields, base, uid, at) VALUES (?, ?, ?, ?, ?, ?)')
-        .bind(one.id, lead.id, JSON.stringify(merged), JSON.stringify(base), user.uid, now())
-    );
+    statements.push(...await rewrite(env, one, fields), correction(env, one.id, lead.id, earlier.get(one.id), fields, one, user.uid));
   }
   const before = Object.fromEntries(Object.keys(fields).map((c) => [c, row[c]]));
   await write(ctx, 'book.correct', 'book:' + lead.id, before, { ...fields, of: BookUrl.titleOf(row) }, statements);

@@ -54,7 +54,7 @@ var AuthorNames = (function () {
   var DOT = '\\s*[.．·‧・、/／&＆兼]\\s*';
   var END_LONG = new RegExp('\\s*[\\[(（]?(?:' + ANY + DOT + ')*(?:' + LONG + '|' + ANY + '(?=' + DOT + '?$)(?:' + DOT + ')|' + ANY + DOT + ANY + ')[\\])）]?\\s*[.．]?$');
   // One role is certain too when a space or a bracket parts it from the name.
-  var ROLE_APART = /(?:\s+|(?<=[)）]))(?:著|編|譯|校|校注|評注)$/;
+  var ROLE_APART = /(?:\s+|(?<=[)）]))(?:著|編|譯|校|校注|評注|譯[註注]|選編)$/;
   var END_BRACKETED = /\s*[[〔【](?:作|著|編|譯|繪|撰|文|圖|編著|主編)[\]〕】]$/;
   var ONLY_LONG = new RegExp('^(?:(?:' + ANY + '|編輯|導演|編劇|歌詞|故事)(?:' + DOT + '|\\s+|$))+$');
 

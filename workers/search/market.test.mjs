@@ -1870,6 +1870,45 @@ env.OPEN_SIGNUP = '';
   r = await call('POST', '/api/admin/hide', K, { kind: 'list', id: first });
   check('the shop takes all of it down at once', r.status === 200 && total() === size && finds('潮汐表') === '' && count('publisher', '海角出版社') === cape, r);
 
+  /* What a list knows and the catalogue does not. */
+  {
+    const has = (id) => db.prepare('SELECT * FROM books WHERE id = ?').get(id);
+    const page = async (key) => (await call('GET', '/api/record?key=' + encodeURIComponent(key))).json;
+    db.exec("INSERT INTO books (rowid, id, dataset, title, title_display, zh_first, authors, publisher, year, isbn, language) VALUES" +
+      " (99801, 'hkpl-2025:f1', 'hkpl-2025', '燈下集 =Lamp /何立著', '燈下集 =Lamp /何立著', 0, 'Lamb, 周行', '海角出版社有限公司', 2020, '9789881000200', 'zh')," +
+      " (99802, 'hkpl-2025:f2', 'hkpl-2025', '海圖全集 第一冊', '海圖全集 第一冊', 0, '何立', '海角出版社有限公司', 2020, '9789881000217', 'zh')," +
+      " (99803, 'hkpl-2025:f3', 'hkpl-2025', '別家的燈', '別家的燈', 0, '何立', '遠岸書屋', 2020, '9789881000224', 'zh')");
+    await list(E, [{ title: '舊簡介', isbn: '9789881000231', notes: '從前寫在附註。' }], { save: true });
+    const before = JSON.stringify([db.prepare('SELECT * FROM books ORDER BY rowid').all(), db.prepare('SELECT id, doc FROM community_docs ORDER BY id').all()]);
+    size = total();
+    const lines = [
+      { title: '燈下集（精裝）', isbn: '9789881000200', description: '一盞燈。', contributors: '周行 譯；王強 譯註、海角出版社 編' },
+      { title: '海圖全集 第二冊', isbn: '9789881000217', description: '第二冊。' },
+      { title: '別家的燈', isbn: '9789881000224', description: '不是你的。' },
+      { title: '舊簡介', isbn: '9789881000231', description: '從前寫在附註。' },
+    ];
+    r = await list(E, lines);
+    check('a title written another way is the same by its ISBN, another volume is not', states(r) === 'have similar have have' && r.json.results[0].guess === true, r);
+    check('what the book lacks is named', JSON.stringify(r.json.results.map((x) => x.fills || 0)) ===
+      '[{"description":true,"contributors":["王強 譯註"]},0,0,{"description":true,"contributors":[]}]' && total() === size, r.json.results.map((x) => x.fills));
+    check('the publisher has the last word', states(await list(E, [{ ...lines[0], new: true }])) === 'new');
+    r = await list(E, lines, { save: true });
+    let shown = await page('9789881000200');
+    check('and filled in, adding no book', states(r) === 'filled similar have filled' && total() === size && has('hkpl-2025:f1').authors === 'Lamb, 周行, 王強 譯註' &&
+      shown.description === '一盞燈。' && shown.corrected.join() === 'authors' && finds('王強') === 'hkpl-2025:f1' && !(await page('9789881000224')).description, shown);
+    shown = (await page('9789881000231')).full;
+    check('a description once kept as a note moves', shown.description.text === '從前寫在附註。' && shown.description.source === 'given' && shown.notes === '', shown);
+    check('nothing there is replaced', (await list(E, [{ ...lines[0], description: '另一盞。' }], { save: true })).json.results[0].state === 'have' && (await page('9789881000200')).description === '一盞燈。');
+    check('the builder gets only what is in a row', JSON.stringify(new Map((await call('GET', '/api/corrections?after=')).json.corrections).get('hkpl-2025:f1')) === '{"authors":"Lamb, 周行, 王強 譯註"}');
+    const seen = (await call('GET', '/api/admin/recent', K)).json.recent.filter((x) => x.action === 'book.fill');
+    check('the shop sees it', seen.length === 1 && JSON.parse(seen[0].after).n === 2, seen);
+    for (const [id] of JSON.parse(seen[0].after).books) await call('POST', '/api/admin/uncorrect', K, { id });
+    check('and can put it all back', JSON.stringify([db.prepare('SELECT * FROM books ORDER BY rowid').all(), db.prepare('SELECT id, doc FROM community_docs ORDER BY id').all()]) === before);
+    r = await list(E, [{ title: '新的譯本', authors: '何立', contributors: '譯者：王強', description: '新書。' }], { save: true });
+    check('a new book has both from the start', has(r.json.results[0].id).authors === '何立, 王強' && (await page(r.json.results[0].id)).full.description.text === '新書。', r);
+    await call('POST', '/api/admin/hide', K, { kind: 'list', id: r.json.list });
+  }
+
   /* A member's own list. */
   {
     const G = await token('reader-g', 'g@example.com');
