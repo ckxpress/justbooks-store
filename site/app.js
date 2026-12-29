@@ -2911,14 +2911,15 @@
       var held = b.heldAs();
       if (held.length) {
         held.forEach(Shelf.remove);
-        if (!el.shelf.hidden) renderShelf();
+        // Only that book goes: drawing the shelf again would empty it first.
+        var grid = !el.shelf.hidden && document.getElementById('shelf-grid');
+        if (grid) grid.drop(held);
         return;
       }
 
       if (!Shelf.canWrite()) return;
       // No price here: it is asked for only when a copy is put up for sale.
-      if (!Shelf.add(id)) return;
-      if (!el.shelf.hidden) renderShelf();
+      Shelf.add(id);
     });
     return b;
   }
@@ -5404,14 +5405,36 @@
       grid.textContent = '';
       draw(books);
     };
+    /* Takes books just removed off the page, and leaves the others alone. */
+    grid.drop = function (gone) {
+      if (!mine) return; // someone else's shelf keeps its books
+      gone.forEach(function (id) {
+        if (Shelf.has(id)) return; // signed out meanwhile: not removed
+        var i = ids.indexOf(id);
+        if (i < 0) return;
+        ids.splice(i, 1);
+        if (i < asked) asked--;
+        for (var n = books.length - 1; n >= 0; n--) {
+          if (books[n].id !== id) continue;
+          books.splice(n, 1);
+          grid.children[n].remove();
+        }
+      });
+      // None left here: the empty shelf, or the books after these.
+      if (!books.length) { renderShelf(); return; }
+      el.shelf.querySelector('.shelf-count strong').textContent = fmt(ids.length);
+      more.hidden = asked >= ids.length;
+    };
     grid.redraw();
     setViewButtons();
 
     /* Looks up the books as far as `upTo`, and on past any stretch of them
        that is no longer in the catalogue. */
     function load(upTo) {
-      return ensureSource().then(function () { return source.byIds(ids.slice(asked, upTo)); }).then(function (rows) {
-        asked = Math.min(upTo, ids.length);
+      var some = ids.slice(asked, upTo);
+      return ensureSource().then(function () { return source.byIds(some); }).then(function (rows) {
+        // Books above these may have been taken off while they were on their way.
+        asked += some.length;
         shelfOpen.upTo = Math.max(shelfOpen.upTo, upTo);
         books = books.concat(rows);
         draw(rows);
