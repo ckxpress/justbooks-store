@@ -145,7 +145,7 @@ if (waitButton) {
   seen = windows();
 }
 // The page's own text is not in there: a WebView lists it only for a screen reader.
-check('and the launch screen makes way for it', seen.includes('webview') && !seen.includes('因為義') && await page(`document.body.innerText.includes('再試一次')`), seen.slice(-600));
+check('and the launch screen makes way for it', seen.includes('webview') && !seen.includes('匯聚正體') && await page(`document.body.innerText.includes('再試一次')`), seen.slice(-600));
 sh('cmd connectivity airplane-mode disable');
 const back = await until(`location.hash === '#/signin-confirm' && location.hash`, 90);
 check('and opens the same link once connected', back === '#/signin-confirm', back || await page(`[location.href, navigator.onLine, history.length].join()`).catch(String));

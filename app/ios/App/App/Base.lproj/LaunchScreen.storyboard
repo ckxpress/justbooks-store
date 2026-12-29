@@ -31,8 +31,8 @@
                             <constraint firstItem="un0-00-001" firstAttribute="trailing" secondItem="na0-00-001" secondAttribute="trailing" id="co0-00-008"/>
                             <constraint firstItem="un0-00-001" firstAttribute="top" secondItem="na0-00-001" secondAttribute="top" id="co0-00-009"/>
                             <constraint firstItem="un0-00-001" firstAttribute="bottom" secondItem="na0-00-001" secondAttribute="bottom" id="co0-00-010"/>
-                            <constraint firstItem="li0-00-001" firstAttribute="width" secondItem="na0-00-001" secondAttribute="width" multiplier="0.27" id="co0-00-011"/>
-                            <constraint firstItem="li0-00-001" firstAttribute="height" secondItem="li0-00-001" secondAttribute="width" multiplier="8.84" id="co0-00-012"/>
+                            <constraint firstItem="li0-00-001" firstAttribute="width" secondItem="na0-00-001" secondAttribute="width" multiplier="0.7425" id="co0-00-011"/>
+                            <constraint firstItem="li0-00-001" firstAttribute="height" secondItem="li0-00-001" secondAttribute="width" multiplier="8840:2750" id="co0-00-012"/>
                             <constraint firstItem="li0-00-001" firstAttribute="bottom" secondItem="na0-00-001" secondAttribute="bottom" id="co0-00-013"/>
                             <constraint firstItem="li0-00-001" firstAttribute="leading" relation="greaterThanOrEqual" secondItem="ro0-00-001" secondAttribute="trailing" multiplier="0.12" id="co0-00-014"/>
                             <constraint firstItem="li0-00-001" firstAttribute="leading" relation="greaterThanOrEqual" secondItem="un0-00-001" secondAttribute="leading" id="co0-00-015"/>
@@ -45,7 +45,7 @@
         </scene>
     </scenes>
     <resources>
-        <image name="LaunchLine" width="366" height="3235.4399"/>
+        <image name="LaunchLine" width="1006.5" height="3235.4400"/>
         <image name="LaunchName" width="366" height="1547"/>
         <namedColor name="Ink">
             <color red="0.074509803921568626" green="0.074509803921568626" blue="0.074509803921568626" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>

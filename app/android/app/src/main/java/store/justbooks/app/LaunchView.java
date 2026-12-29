@@ -7,7 +7,7 @@ import android.view.View;
 import androidx.appcompat.content.res.AppCompatResources;
 
 /**
- * 義守書店 and 因為義，所以守。, shown from the moment the app opens.
+ * 義守書店 and 匯聚正體中文書目　讓書與人找到彼此, shown from the moment the app opens.
  *
  * The page draws the same screen (#splash in site/index.html) once it has
  * loaded and takes over from this one, so the sizes here are that stylesheet's:
@@ -35,10 +35,10 @@ class LaunchView extends View {
         float nameRight = w * 0.91f;
         name.setBounds(Math.round(nameRight - unit), Math.round(top), Math.round(nameRight), Math.round(top + unit * 1547 / 366));
 
-        float lineWidth = unit * 0.27f;
+        float lineWidth = unit * 0.7425f;
         float lineLeft = Math.max(w * 0.12f, w * 0.91f - unit * 4);
         float lineBottom = top + unit * 4.227f;
-        line.setBounds(Math.round(lineLeft), Math.round(lineBottom - lineWidth * 8.84f), Math.round(lineLeft + lineWidth), Math.round(lineBottom));
+        line.setBounds(Math.round(lineLeft), Math.round(lineBottom - lineWidth * 8840 / 2750), Math.round(lineLeft + lineWidth), Math.round(lineBottom));
     }
 
     @Override
