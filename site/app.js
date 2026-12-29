@@ -3781,7 +3781,9 @@
 
     // The ebook's ISBN or the paperback's: the shop lists either.
     var isbns = (book.editions || [book]).map(function (e) { return e.isbn; }).filter(Boolean);
-    if (!isbns.length) return drop();
+    // Apple restricts apps that link out to buy digital goods, and an ebook
+    // is one, so the iPhone app shows neither the link nor its price.
+    if (!isbns.length || inIphoneApp()) return drop();
 
     threeookMap()
       .then(function (map) {
@@ -5732,7 +5734,7 @@
       '<li>國家圖書館館藏書目資訊，及全國圖書書目資訊網（NBINet）圖書聯合目錄。</li>' +
       '<li>' + a('https://openlibrary.org/', 'Open Library') + '（Internet Archive）的香港書刊紀錄、英文書資料及英文書封面，' +
         a('https://openlibrary.org/developers/licensing', '授權說明') + '。</li>' +
-      '<li>' + a('https://3ook.com/', '3ook.com') + '、' +
+      '<li>' + (inIphoneApp() ? '3ook.com' : a('https://3ook.com/', '3ook.com')) + '、' +
         a('https://kubrick.com.hk/kubrick-publication.html', 'Kubrick') + ' 及' +
         a('https://www.btproduct.com/', '突破出版社') + '的書目。</li>' +
       '</ul>'
