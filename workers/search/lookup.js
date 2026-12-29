@@ -73,12 +73,12 @@ async function spend(env, user) {
 }
 
 /* Open Library asks callers to say who they are and how to reach them, and
- * allows three requests a second instead of one to those who do. The address
- * is a secret, OPENLIBRARY_CONTACT, because this repository is public. */
+ * allows three requests a second instead of one to those who do. */
+const CONTACT = 'staff@justbooks.store';
+
 async function fetchJson(env, ask, path) {
-  const contact = env.OPENLIBRARY_CONTACT;
   const options = {
-    headers: { accept: 'application/json', 'user-agent': 'JustBooks/1.0 (' + ['https://justbooks.store', contact].filter(Boolean).join('; ') + ')' },
+    headers: { accept: 'application/json', 'user-agent': 'JustBooks/1.0 (https://justbooks.store; ' + CONTACT + ')' },
   };
   for (let tries = 1; ; tries++) {
     try {

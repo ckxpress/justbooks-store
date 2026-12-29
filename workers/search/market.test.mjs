@@ -1076,7 +1076,6 @@ env.OPEN_SIGNUP = '';
 {
   const { DAILY_LOOKUPS } = await import('./lookup.js');
   env.OPEN_SIGNUP = '1';
-  env.OPENLIBRARY_CONTACT = 'shop@example.com';
   const member = await token('u-look', 'look@example.com');
   const look = (tok, query) => call('GET', '/api/lookup?' + new URLSearchParams(query), tok);
   const ISBN = '9780143127741';
@@ -1103,7 +1102,7 @@ env.OPEN_SIGNUP = '';
   const book = r.json.books && r.json.books[0];
   check('an ISBN-10 finds its book, in the form\'s words', r.status === 200 && r.json.books.length === 1 && book.title === 'The Body Keeps the Score' &&
     book.authors === 'Bessel van der Kolk, King Jr.' && book.publisher === 'Penguin Group' && book.year === 2015 && book.isbn === ISBN && book.language === 'en', r.json);
-  check('Open Library is told who asks', /justbooks\.store; shop@example\.com/.test(asked[0].options.headers['user-agent']), asked[0].options.headers);
+  check('Open Library is told who asks', /justbooks\.store; staff@justbooks\.store/.test(asked[0].options.headers['user-agent']), asked[0].options.headers);
   check('nothing is in the catalogue yet', !db.prepare('SELECT 1 FROM books WHERE isbn = ?').get(ISBN));
   await look(member, { isbn: ISBN });
   check('asked once', asked.length === 1, asked.length);
@@ -1162,7 +1161,6 @@ env.OPEN_SIGNUP = '';
   check('the day has a limit', (await look(member, { isbn: '9781906598877' })).status === 429);
   check('but kept answers are free', (await look(member, { isbn: '9780316731027' })).status === 200);
   delete env.__lookupFetch;
-  delete env.OPENLIBRARY_CONTACT;
   env.OPEN_SIGNUP = '';
 }
 

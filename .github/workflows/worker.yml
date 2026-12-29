@@ -18,9 +18,6 @@
 #   secrets   AIRWALLEX_CLIENT_ID, AIRWALLEX_API_KEY, AIRWALLEX_WEBHOOK_SECRET
 #                                    FPS payments; off until the first two are set.
 #                                    Copied into the Worker's own secrets on deploy.
-#             OPENLIBRARY_CONTACT    the email address Open Library can reach us at
-#                                    (lookup.js). Lookups work without it, slower.
-#                                    Copied to the Worker the same way.
 #
 # Without the token the tests still run and the deploy step says it skipped.
 name: Deploy API Worker
@@ -145,7 +142,6 @@ jobs:
           AIRWALLEX_CLIENT_ID: ${{ secrets.AIRWALLEX_CLIENT_ID }}
           AIRWALLEX_API_KEY: ${{ secrets.AIRWALLEX_API_KEY }}
           AIRWALLEX_WEBHOOK_SECRET: ${{ secrets.AIRWALLEX_WEBHOOK_SECRET }}
-          OPENLIBRARY_CONTACT: ${{ secrets.OPENLIBRARY_CONTACT }}
           APNS_KEY: ${{ secrets.APNS_KEY }}
           APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
           APNS_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -174,10 +170,6 @@ jobs:
             node -e 'const e=process.env;process.stdout.write(JSON.stringify({AIRWALLEX_CLIENT_ID:e.AIRWALLEX_CLIENT_ID,AIRWALLEX_API_KEY:e.AIRWALLEX_API_KEY,AIRWALLEX_WEBHOOK_SECRET:e.AIRWALLEX_WEBHOOK_SECRET||""}))' \
               | npx -y wrangler@4 secret bulk > /dev/null
             echo "Airwallex secrets updated" >> /tmp/deploy.txt
-          fi
-          if [ -n "$OPENLIBRARY_CONTACT" ]; then
-            node -e 'process.stdout.write(JSON.stringify({OPENLIBRARY_CONTACT:process.env.OPENLIBRARY_CONTACT}))' \
-              | npx -y wrangler@4 secret bulk > /dev/null
           fi
           if [ -n "$APNS_KEY" ] && [ -n "$APNS_KEY_ID" ] && [ -n "$APNS_TEAM_ID" ]; then
             node -e 'const e=process.env;process.stdout.write(JSON.stringify({APNS_KEY:e.APNS_KEY,APNS_KEY_ID:e.APNS_KEY_ID.trim(),APNS_TEAM_ID:e.APNS_TEAM_ID.trim()}))' \

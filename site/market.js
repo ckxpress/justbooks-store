@@ -587,11 +587,11 @@
     else if (/finish your open orders/.test(msg)) msg = '你還有未完成的交易或款項，請先在「交易」處理好，再刪除帳戶。';
     else if (/admin account cannot be deleted/.test(msg)) msg = '管理員帳戶不能在這裏刪除。';
     else if (/could not delete the sign-in|deleting accounts is not set up/.test(msg)) msg = '暫時未能刪除帳戶，請稍後再試。你的資料沒有改變。';
-    else if (/another publisher has that name/.test(msg)) msg = '這個名稱已屬於另一家出版社。如果兩者其實是同一家，請寫信到 justbooks.852@gmail.com。';
+    else if (/another publisher has that name/.test(msg)) msg = '這個名稱已屬於另一家出版社。如果兩者其實是同一家，請寫信到 staff@justbooks.store。';
     else if (/another publisher has that address/.test(msg)) msg = '這個網址已屬於另一家出版社，請另選一個。';
     else if (/the address has other than/.test(msg)) msg = '網址只可以用文字和數字，中間可以加連字號（-），最多 80 個字。';
     else if (/not a contact: (\w+)/.test(msg)) msg = CONTACTS[/not a contact: (\w+)/.exec(msg)[1]].wrong;
-    else if (/another author has that name/.test(msg)) msg = '這個名稱已屬於另一位作者。如果兩者其實是同一人，請寫信到 justbooks.852@gmail.com。';
+    else if (/another author has that name/.test(msg)) msg = '這個名稱已屬於另一位作者。如果兩者其實是同一人，請寫信到 staff@justbooks.store。';
     else if (/that is not a name/.test(msg)) msg = '請填寫名稱。';
     else if (/this author already has an admin/.test(msg)) msg = '這位作者的頁面已有管理員，每頁只限一位。';
     else if (/already has an admin/.test(msg)) msg = '這家出版社已有管理員，每家只限一位。';
@@ -988,7 +988,7 @@
           (u.blocked.length ? '<h2 class="section-title">已封鎖的書友（' + u.blocked.length + '）</h2><ul class="mk-list">' + u.blocked.map(function (b) {
             return '<li>' + userLink(b) + ' ' + blockLink(b.uid) + '</li>';
           }).join('') + '</ul>' : '') +
-          '<h2 class="section-title">幫助</h2><p>有問題或意見，請寫信到 <a href="mailto:justbooks.852@gmail.com">justbooks.852@gmail.com</a>。</p>' +
+          '<h2 class="section-title">幫助</h2><p>有問題或意見，請寫信到 <a href="mailto:staff@justbooks.store">staff@justbooks.store</a>。</p>' +
           '<p><a href="/member-terms">使用條款</a> · <a href="/privacy">私隱政策</a></p>' +
           '<h2 class="section-title">刪除帳戶</h2><div id="mk-delete"></div>';
 
@@ -3177,7 +3177,7 @@
       open.addEventListener('click', function () {
         open.hidden = true;
         head.insertAdjacentHTML('afterend', '<form class="mk mk-form mk-elsewhere mk-correct"><h2>更正書目資料</h2>' + bookFields(d.fields) +
-          (d.isbn_fixed ? '<p class="mk-faint">ISBN 是這本書的網址，不能更改。如有錯誤，請寫信到 justbooks.852@gmail.com。</p>' : '') +
+          (d.isbn_fixed ? '<p class="mk-faint">ISBN 是這本書的網址，不能更改。如有錯誤，請寫信到 staff@justbooks.store。</p>' : '') +
           '<p class="mk-faint">更正會即時顯示，所有人都會看到。</p>' +
           '<div class="mk-actions"><button class="btn primary" type="submit">儲存</button><button class="btn ghost" type="button">取消</button></div></form>');
         var form = head.nextElementSibling;
