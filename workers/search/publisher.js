@@ -11,16 +11,23 @@ import { addressOf, all, chosenNames, holes, orNone, pageOf } from './chosen.js'
 const NAMES_MAX = 90;
 
 /**
- * { name, main, names, total, near, page }, or null. `name` is the one shown
- * and the one the address is made from: what the publisher's admin chose, else
- * `main`. `names` are the recorded spellings, for finding its books. `total` is
- * null for a publisher added since the table was last made, and `near` are six
- * of about its size.
+ * { name, slug, main, names, total, near, page }, or null. `name` is the one
+ * shown: what the publisher's admin chose, else `main`. `slug` is its address:
+ * also what the admin chose, else made from the name. `names` are the recorded
+ * spellings, for finding its books. `total` is null for a publisher added since
+ * the table was last made, and `near` are six of about its size, as
+ * { name, slug }.
  */
 export async function findPublisher(env, key) {
-  const [hit] = await all(env, 'SELECT main, total FROM publishers WHERE slug = ? LIMIT 1', key).catch(orNone);
+  const [[own], [hit]] = await Promise.all([
+    all(env, 'SELECT publisher FROM publisher_profiles WHERE slug = ?', key).catch(orNone),
+    all(env, 'SELECT main, total FROM publishers WHERE slug = ? LIMIT 1', key).catch(orNone),
+  ]);
+  // First, so that a name that comes in later does not take the address over.
+  const chosen = own && await publisherNamed(env, own.publisher);
+  if (chosen) return chosen;
   if (hit) return described(env, hit);
-  // A name its admin chose, now or before.
+  // An address or name its admin chose, now or before.
   const recorded = await addressOf(env, 'publisher', key);
   if (recorded) return publisherNamed(env, recorded);
   // Not in the table yet. The address has dashes where the name may have spaces.
@@ -39,7 +46,22 @@ async function unlisted(env, names) {
   const [book] = await all(env, 'SELECT publisher FROM books WHERE publisher IN (' + holes(names) + ') LIMIT 1', ...names);
   if (!book) return null;
   const page = await pageOf(env, 'publisher', [book.publisher]);
-  return { name: page.chosen || book.publisher, main: book.publisher, names: [book.publisher], total: null, near: [], page };
+  return { ...shown(page, book.publisher), main: book.publisher, names: [book.publisher], total: null, near: [], page };
+}
+
+function shown(page, main) {
+  const name = page.chosen || main;
+  return { name, slug: page.slug || ScopePath.scopeSlug(name) };
+}
+
+/** main name -> the address its admin chose, for those that have one, or for
+ * those of `mains` only. */
+async function chosenSlugs(env, mains) {
+  if (mains && !mains.length) return new Map();
+  const rows = await all(env,
+    'SELECT p.main, x.slug FROM publisher_profiles x JOIN publisher_pages g ON g.publisher = x.publisher JOIN publishers p ON p.name = x.publisher' +
+    " WHERE x.slug <> ''" + (mains ? ' AND p.main IN (' + holes(mains) + ')' : '') + ' ORDER BY g.created_at DESC', ...(mains || [])).catch(orNone);
+  return new Map(rows.map((r) => [r.main, r.slug]));
 }
 
 async function described(env, { main, total }) {
@@ -51,13 +73,16 @@ async function described(env, { main, total }) {
   // The main one first: it is the one shown on the filter.
   const spellings = [main, ...names.map((r) => r.name).filter((n) => n !== main)].slice(0, NAMES_MAX);
   const near = [...above.reverse(), ...below].map((r) => r.name);
-  const [page, chosen] = await Promise.all([pageOf(env, 'publisher', spellings), chosenNames(env, 'publisher', near)]);
+  const [page, chosen, slugs] = await Promise.all([pageOf(env, 'publisher', spellings), chosenNames(env, 'publisher', near), chosenSlugs(env, near)]);
   return {
-    name: page.chosen || main,
+    ...shown(page, main),
     main,
     names: spellings,
     total,
-    near: near.map((n) => chosen.get(n) || n),
+    near: near.map((n) => {
+      const name = chosen.get(n) || n;
+      return { name, slug: slugs.get(n) || ScopePath.scopeSlug(name) };
+    }),
     page,
   };
 }
@@ -84,8 +109,8 @@ export async function publisherBooks(env, { names }, n) {
   };
 }
 
-/** Every publisher with at least `min` books, as [name, total, other names].
- * The name is the one its admin chose, if any. */
+/** Every publisher with at least `min` books, as [name, total, other names],
+ * and its address if its admin chose one. So with the name. */
 export async function listPublishers(env, min) {
   const rows = await all(env, 'SELECT name, main, total FROM publishers WHERE total >= ? ORDER BY main, name', min);
   const out = new Map();
@@ -101,5 +126,6 @@ export async function listPublishers(env, min) {
     row[0] = name;
     row[2] = [...new Set([main, ...row[2]])].filter((n) => n !== name);
   }
+  for (const [main, slug] of await chosenSlugs(env)) if (out.has(main)) out.get(main)[3] = slug;
   return [...out.values()];
 }

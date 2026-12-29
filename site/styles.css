@@ -542,6 +542,23 @@ button.tab {
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
+/* How to reach a publisher: icons in the color of the text. */
+.scope-contacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 0 0 14px -11px; /* the first icon in line with the text */
+}
+.scope-contacts a {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  color: var(--text);
+}
+.scope-contacts a:hover {
+  opacity: 0.65;
+}
 /* An author's photo, already cut square. */
 .scope-logo.scope-photo {
   width: 72px;
@@ -560,6 +577,32 @@ button.tab {
 }
 .mk-page {
   gap: 12px;
+}
+.mk-slug {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mk-slug > span {
+  color: var(--text-faint);
+}
+.mk-slug > input {
+  flex: 1;
+  min-width: 0;
+}
+.mk-contacts {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.mk-contacts legend {
+  padding: 0;
+}
+.mk-contacts p {
+  margin: 0;
 }
 .mk-logo {
   display: grid;

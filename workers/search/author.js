@@ -33,9 +33,9 @@ function linesWith(env, names, columns) {
 }
 
 /**
- * { name, main, names, total, page }, or null. `name` is the one shown and the
- * one the address is made from: what the author chose (page-admin.js), else
- * `main`. `names` are the recorded spellings, the main one first. `total` is
+ * { name, slug, main, names, total, page }, or null. `name` is the one shown and
+ * the one the address, `slug`, is made from: what the author chose
+ * (page-admin.js), else `main`. `names` are the recorded spellings, the main one first. `total` is
  * null for an author who is not in the table.
  */
 export async function findAuthor(env, key) {
@@ -56,7 +56,7 @@ async function described(env, { main, total }) {
   const spellings = await all(env, 'SELECT name FROM authors WHERE main = ? LIMIT ' + NAMES_MAX, main);
   const names = [main, ...spellings.map((r) => r.name).filter((n) => n !== main)];
   const page = await pageOf(env, 'author', names);
-  return { name: page.chosen || main, main, names, total, page };
+  return { ...shown(page.chosen || main), main, names, total, page };
 }
 
 /** The table leaves out authors of few books whose address has the very words
@@ -70,8 +70,10 @@ async function unlisted(env, words, slug) {
   const names = [...found].sort().slice(0, NAMES_MAX);
   if (!names.length) return null;
   const page = await pageOf(env, 'author', names);
-  return { name: page.chosen || names[0], main: names[0], names, total: null, page };
+  return { ...shown(page.chosen || names[0]), main: names[0], names, total: null, page };
 }
+
+const shown = (name) => ({ name, slug: ScopePath.scopeSlug(name) });
 
 /**
  * Page `n` of an author's books, each once whichever formats it is in, as
@@ -97,7 +99,7 @@ export async function authorBooks(env, { names }, n) {
     total: books.length,
     page: n,
     pages,
-    near: [...new Set(near.map((name) => chosen.get(name) || name))],
+    near: [...new Set(near.map((name) => chosen.get(name) || name))].map(shown),
   };
 }
 

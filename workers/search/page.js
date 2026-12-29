@@ -81,10 +81,10 @@ export function publisherPage(request, env, shell = siteShell) {
 /** What the page's own admin set (page-admin.js), as ScopePage.page() takes it. */
 function setByAdmin({ main, page }) {
   return {
-    about: { main, claimed: page.claimed, description: page.description, logo: page.logo && API + page.logo },
+    about: { main, claimed: page.claimed, description: page.description, logo: page.logo && API + page.logo, contacts: page.contacts },
     // So that an admin sees a change at once, and a name changed back does
     // not meet a redirect the browser kept.
-    fresh: page.claimed || page.anchor !== main || !!(page.chosen || page.description || page.logo),
+    fresh: page.claimed || page.anchor !== main || !!(page.chosen || page.description || page.logo || page.slug || Object.keys(page.contacts).length),
   };
 }
 
@@ -98,8 +98,8 @@ export function authorPage(request, env, shell = siteShell) {
 }
 
 /**
- * The page of a name. `find(key)` answers whose address it is, as { name, … },
- * or null; `load` of that answers what ScopePage.page() shows.
+ * The page of a name. `find(key)` answers whose address it is, as
+ * { name, slug, … }, or null; `load` of that answers what ScopePage.page() shows.
  */
 async function namePage(facet, request, shell, find, load) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
@@ -114,16 +114,17 @@ async function namePage(facet, request, shell, find, load) {
   try {
     const found = await find(key);
     if (found) {
-      const at = ScopePath.scopeHref(facet, found.name);
-      // Decoded, as clients differ in which characters of a name they encode.
-      if (decodeURIComponent(at) !== dir + key + '/' || !url.pathname.endsWith('/')) return redirect(at + url.search, found.page && found.page.chosen ? 0 : 300);
+      // Compared decoded, as clients differ in which characters of a name they encode.
+      if (found.slug !== key || !url.pathname.endsWith('/')) {
+        return redirect(ScopePath.slugHref(facet, found.slug) + url.search, found.page.chosen || found.page.slug ? 0 : 300);
+      }
       const loaded = await load(found);
       if (loaded.rows.length) {
         scope = {
           facet,
           value: found.name,
           spec: ScopePage.FACETS[facet],
-          dir: ScopePath.scopePath(facet, found.name).replace(/^\/|\/$/g, ''),
+          dir: dir.slice(1) + found.slug,
           ...loaded,
         };
       }
@@ -135,9 +136,7 @@ async function namePage(facet, request, shell, find, load) {
 
   const html = await shell();
   const body = () => (scope
-    ? ScopePage.page(html, scope, scope.value, scope.near.map((name) => ({
-      name, dir: ScopePath.scopePath(facet, name).replace(/^\/|\/$/g, ''),
-    })))
+    ? ScopePage.page(html, scope, scope.value, scope.near.map(({ name, slug }) => ({ name, dir: dir.slice(1) + slug })))
     : plain(html));
   return new Response(request.method === 'HEAD' ? null : body(), {
     status: scope ? 200 : failed ? 503 : 404,

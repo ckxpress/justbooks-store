@@ -33,11 +33,20 @@ admins can edit every page.
 
 A publisher's admin sets:
 
-- **The name**, on the page, in 瀏覽 and in the sitemap. The address follows it.
-  The old address and every recorded spelling move to the new one. A name or
-  address that belongs to another publisher is refused. Books still show the
+- **The name**, on the page, in 瀏覽 and in the sitemap. A name that belongs to
+  another publisher is refused. Books still show the
   name they were recorded with, and `hand.json` is still how spellings are
   merged. Books that later arrive under the chosen name join that publisher.
+- **The address**, `/publisher/<slug>/`, apart from the name: changing the name
+  leaves it as it is. Left empty, it is made from the name. Words and numbers of
+  any language, with single `-`, `_` or `.` between them, up to 80 characters.
+  Every earlier address, every chosen name and every recorded spelling move to
+  it. An address that leads, or once led, to another publisher is refused. If
+  books later arrive under a name that would give the same address, the
+  publisher that chose it keeps it.
+- **How to reach it**: email, WhatsApp, Signal, Instagram, Threads and Facebook,
+  each optional. Those filled in are icons under the description. What each may
+  hold, and where it leads, is in `tools/lib/contacts.js`. They are public.
 - **A logo**, shrunk in the browser to a JPEG of at most 400 px on white.
 - **A description** of up to 1,000 characters, which is also what search engines
   and shared links show.
@@ -48,13 +57,13 @@ are in [covers.md](covers.md).
 
 Authors' pages work the same way ([author-pages.md](author-pages.md)). The API
 of both is `workers/search/page-admin.js`; the tables are
-`publisher_claims`, `publisher_pages` and `publisher_addresses` in
-`tools/d1/marketplace.sql`. They refer to a publisher by one of its recorded
+`publisher_claims`, `publisher_pages`, `publisher_profiles` (the address and
+contacts) and `publisher_addresses` in `tools/d1/marketplace.sql`. They refer to a publisher by one of its recorded
 names, so they stay with its books when the main name changes. Each edit is in
-`revisions` with the name and description before it, to undo it by hand.
+`revisions` with what was there before it, but for the logo, to undo it by hand.
 
-瀏覽 and the sitemap are files, so a new name shows there after the next site
-deploy. Until then their links redirect.
+瀏覽 and the sitemap are files, so a new name or address shows there after the next
+site deploy. Until then their links redirect.
 
 ## How it works
 

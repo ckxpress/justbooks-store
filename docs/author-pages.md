@@ -42,7 +42,8 @@ shop's.
 
 An author's admin sets the **name**, a **photo** (cut square in the browser, a
 JPEG of 400 px) and a **description** of up to 1,000 characters. The rules for
-each are the publishers'. Two things differ:
+each are the publishers', except that the address follows the name. Two more
+things differ:
 
 - **People with the same name share a page**, so one of them would run it for
   all. The form asks the member to say so, and whoever approves should look at

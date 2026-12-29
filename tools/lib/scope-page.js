@@ -11,6 +11,7 @@
 
 const BookUrl = require('../../site/book-url.js');
 const { SCOPE_DIR } = require('../../site/scope-path.js');
+const Contacts = require('./contacts.js');
 
 const ORIGIN = 'https://justbooks.store';
 
@@ -190,6 +191,9 @@ function page(shell, scope, name, siblings) {
     : shown < scope.total ? '<a class="btn" href="' + all + '">顯示全部 ' + scope.total.toLocaleString('en-US') + ' 筆</a>' : '';
 
   const logo = about.logo ? '<img class="scope-logo' + (scope.facet === 'author' ? ' scope-photo' : '') + '" src="' + esc(about.logo) + '" alt="">' : '';
+  const contacts = Contacts.links(about.contacts).map((c) =>
+    '<a href="' + esc(c.href) + '" title="' + c.label + '" aria-label="' + c.label + '"' + (/^https:/.test(c.href) ? ' target="_blank" rel="noopener nofollow"' : '') +
+    '><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="' + c.icon + '"/></svg></a>').join('');
   const admin = about.main
     ? '<div id="page-admin" data-' + scope.facet + '="' + esc(about.main) + '"' + (about.claimed ? ' data-claimed' : '') + '></div>'
     : '';
@@ -200,6 +204,7 @@ function page(shell, scope, name, siblings) {
     '<p class="count"><strong>' + scope.total.toLocaleString('en-US') + '</strong> 筆書目' + which + '</p></div>\n' +
     '<div class="scope-title">' + logo + '<h1>' + esc(name) + ' <small>' + esc(scope.spec.label) + '</small></h1>' + VIEW_TOGGLE + '</div>\n' +
     (about.description ? '<p class="scope-about">' + esc(about.description) + '</p>\n' : '') +
+    (contacts ? '<div class="scope-contacts">' + contacts + '</div>\n' : '') +
     '<div class="grid">\n' + scope.rows.map(bookItem).join('\n') + '\n</div>\n' +
     (more || admin ? '<div class="scope-more">' + (more || '<span class="count">共 ' + scope.total.toLocaleString('en-US') + ' 本</span>') + admin + '</div>\n' : '') +
     (siblings.length

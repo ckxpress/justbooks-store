@@ -588,6 +588,9 @@
     else if (/admin account cannot be deleted/.test(msg)) msg = '管理員帳戶不能在這裏刪除。';
     else if (/could not delete the sign-in|deleting accounts is not set up/.test(msg)) msg = '暫時未能刪除帳戶，請稍後再試。你的資料沒有改變。';
     else if (/another publisher has that name/.test(msg)) msg = '這個名稱已屬於另一家出版社。如果兩者其實是同一家，請寫信到 justbooks.852@gmail.com。';
+    else if (/another publisher has that address/.test(msg)) msg = '這個網址已屬於另一家出版社，請另選一個。';
+    else if (/the address has other than/.test(msg)) msg = '網址只可以用文字和數字，中間可以加連字號（-），最多 80 個字。';
+    else if (/not a contact: (\w+)/.test(msg)) msg = CONTACTS[/not a contact: (\w+)/.exec(msg)[1]].wrong;
     else if (/another author has that name/.test(msg)) msg = '這個名稱已屬於另一位作者。如果兩者其實是同一人，請寫信到 justbooks.852@gmail.com。';
     else if (/that is not a name/.test(msg)) msg = '請填寫名稱。';
     else if (/this author already has an admin/.test(msg)) msg = '這位作者的頁面已有管理員，每頁只限一位。';
@@ -1417,6 +1420,16 @@
     }
   };
 
+  /* How to reach a publisher: what tools/lib/contacts.js reads. */
+  var CONTACTS = {
+    email: { label: '電郵', mode: 'email', hint: 'info@example.com', wrong: '這不是有效的電郵地址。' },
+    whatsapp: { label: 'WhatsApp', hint: '+852 電話號碼', wrong: 'WhatsApp 應該是電話號碼（香港以外請加區號，例如 +886），或 wa.me 連結。' },
+    signal: { label: 'Signal', hint: '+852 電話號碼或 signal.me 連結', wrong: 'Signal 應該是電話號碼（香港以外請加區號，例如 +886），或在 Signal 複製的 signal.me 連結。只有用戶名稱不能連結。' },
+    instagram: { label: 'Instagram', hint: '用戶名稱或連結', wrong: 'Instagram 應該是用戶名稱或個人檔案的連結。' },
+    threads: { label: 'Threads', hint: '用戶名稱或連結', wrong: 'Threads 應該是用戶名稱或個人檔案的連結。' },
+    facebook: { label: 'Facebook', hint: '專頁名稱或連結', wrong: 'Facebook 應該是專頁的用戶名稱或連結。' }
+  };
+
   /** { publisher: name } or { author: name }, as the API takes it. */
   function about(kind, name, more) {
     var out = more || {};
@@ -1463,7 +1476,7 @@
     var words = PAGES[kind];
     var form;
     sheet('<h3>' + words.title + '</h3>' +
-      '<p>批准後，你可以設定「' + esc(name) + '」的名稱、' + words.picture + '和簡介，並新增和更正這一頁的書目，以及上載封面。我們會先核實你的身分。</p>' +
+      '<p>批准後，你可以設定「' + esc(name) + '」的名稱、' + (kind === 'publisher' ? '網址、聯絡方法、' : '') + words.picture + '和簡介，並新增和更正這一頁的書目，以及上載封面。我們會先核實你的身分。</p>' +
       '<label><span>你和' + words.this + '的關係</span><textarea name="note" rows="4" maxlength="1000" required' +
       ' placeholder="' + words.hint + '"></textarea></label>' +
       '<p class="mk-faint">只有義守書店的管理員會看到以上內容和你的登入電郵。' + words.note + '</p>' +
@@ -1480,12 +1493,24 @@
     var logo; // undefined: as it is, '' none, else the new one
     host.innerHTML = '<form class="mk-form mk-elsewhere mk-page">' +
       '<label><span>名稱</span><input name="name" maxlength="80" required autocomplete="off" value="' + esc(p.name) + '"></label>' +
-      '<p class="mk-faint">更改名稱後，網址會跟着更改，舊網址仍然有效。每本書仍會顯示書目原本記錄的' + words.recorded +
+      (kind === 'publisher'
+        ? '<label><span>網址</span><span class="mk-slug"><span>/publisher/</span><input name="slug" maxlength="80" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(p.slug || '') + '"></span></label>'
+        : '') +
+      '<p class="mk-faint">' + (kind === 'publisher' ? '更改名稱不會改變網址。網址留空會按名稱產生。更改網址後，' : '更改名稱後，網址會跟着更改，') + '舊網址仍然有效。每本書仍會顯示書目原本記錄的' + words.recorded +
       (p.names.length > 1 ? '（' + esc(p.names.slice(0, 6).join('、')) + (p.names.length > 6 ? '…' : '') + '）' : '') + '。</p>' +
       '<div class="mk-logo"><span>' + words.picture + '</span><div><span class="mk-logo-now"></span>' +
       '<button class="btn" type="button" data-pick>選擇圖片</button> <button class="linkish" type="button" data-drop>移除</button>' +
       '<input type="file" accept="image/*" hidden></div></div>' +
       '<label><span>簡介</span><textarea name="description" rows="6" maxlength="1000">' + esc(p.description) + '</textarea></label>' +
+      (kind === 'publisher'
+        ? '<fieldset class="mk-contacts"><legend>聯絡方法</legend><p class="mk-faint">全部可留空。填寫了的會以圖示公開顯示在頁面上。</p>' +
+          Object.keys(CONTACTS).map(function (k) {
+            var c = CONTACTS[k];
+            // Not type=email or tel: a link is fine too, and the answer says what is wrong.
+            return '<label><span>' + c.label + '</span><input name="contact_' + k + '" maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false"' +
+              (c.mode ? ' inputmode="' + c.mode + '"' : '') + ' placeholder="' + c.hint + '" value="' + esc((p.contacts || {})[k] || '') + '"></label>';
+          }).join('') + '</fieldset>'
+        : '') +
       '<div class="mk-actions"><button class="btn primary" type="submit">儲存</button>' +
       '<button class="btn ghost" type="button" data-cancel>取消</button> <span class="mk-faint" role="status"></span></div></form>';
     var form = host.firstChild;
@@ -1511,6 +1536,11 @@
       form.querySelector('[role=status]').textContent = '儲存中…';
       var change = about(kind, p[kind], { name: form.elements.name.value, description: form.description.value });
       if (logo !== undefined) change.logo = logo;
+      if (kind === 'publisher') {
+        change.slug = form.elements.slug.value;
+        change.contacts = {};
+        Object.keys(CONTACTS).forEach(function (k) { change.contacts[k] = form.elements['contact_' + k].value; });
+      }
       call('PATCH', '/api/' + kind, change).then(function (now) {
         // The page itself is drawn by the Worker.
         if (now.href === p.href) location.reload();
@@ -1931,7 +1961,7 @@
         var to = b.dataset.to;
         var li = b.closest('[data-claim]');
         var words = PAGES[li.dataset.page.split(':')[0]];
-        if (!confirm({ approved: '批准後，這位書友會成為' + words.this + '唯一的頁面管理員，可以更改此頁的名稱、' + words.picture + '和簡介，並新增和更正此頁的書目' + (words === PAGES.author ? '（包括同名作者的書）' : '') + '。' +
+        if (!confirm({ approved: '批准後，這位書友會成為' + words.this + '唯一的頁面管理員，可以更改此頁的名稱、' + (words === PAGES.publisher ? '網址、聯絡方法、' : '') + words.picture + '和簡介，並新增和更正此頁的書目' + (words === PAGES.author ? '（包括同名作者的書）' : '') + '。' +
           (waiting.filter(function (c) { return c.kind + ':' + c.page.name === li.dataset.page; }).length > 1 ? '其他人對' + words.this + '的申請會同時被拒絕。' : '') + '確定？', refused: '拒絕這項申請？', ended: '取消這位書友的管理權？頁面內容會保留。' }[to])) return;
         b.disabled = true;
         call('POST', '/api/admin/claims/' + encodeURIComponent(li.dataset.claim), { status: to })

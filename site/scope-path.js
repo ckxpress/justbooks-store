@@ -53,13 +53,17 @@ function scopePath(facet, value) {
 
 /** The same path, encoded for an href. */
 function scopeHref(facet, value) {
-  var p = scopePath(facet, value);
-  if (!p) return '';
-  return '/' + p.replace(/^\/|\/$/g, '').split('/').map(encodeURIComponent).join('/') + '/';
+  return scopePath(facet, value) ? slugHref(facet, scopeSlug(value)) : '';
+}
+
+/** The page at an address that need not be the one its name gives: a
+   publisher's admin can choose another. */
+function slugHref(facet, slug) {
+  return '/' + SCOPE_DIR[facet] + '/' + encodeURIComponent(slug) + '/';
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { isPlaceholder, scopeSlug, scopePath, scopeHref, SCOPE_DIR, SCOPE_PLACEHOLDERS };
+  module.exports = { isPlaceholder, scopeSlug, scopePath, scopeHref, slugHref, SCOPE_DIR, SCOPE_PLACEHOLDERS };
 }
 if (typeof window !== 'undefined') {
   window.scopePath = scopePath;

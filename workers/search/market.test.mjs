@@ -1650,7 +1650,7 @@ env.OPEN_SIGNUP = '';
   check('it covers no other publisher', (await call('PATCH', '/api/publisher', P, { publisher: '別家出版社', description: '哈' })).status === 403);
 
   const logo = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(500)]).toString('base64');
-  r = await edit(P, { name: ' 山火  文化 ', description: '出版 <b>香港</b> 文學。\n始於 2001 年。', logo });
+  r = await edit(P, { name: ' 山火  文化 ', slug: '', description: '出版 <b>香港</b> 文學。\n始於 2001 年。', logo });
   check('name, description and logo', r.status === 200 && r.json.name === '山火 文化' && r.json.href === '/publisher/' + encodeURIComponent('山火-文化') + '/', r);
   let html = await page('山火-文化');
   check('are on the page at its new address', html.status === 200 && html.cache === 'no-cache' && html.html.includes('<h1>山火 文化 ') &&
@@ -1667,9 +1667,12 @@ env.OPEN_SIGNUP = '';
   const list = (await call('GET', '/api/publishers?min=5')).json.publishers;
   db.exec("UPDATE publishers SET total = 9 WHERE main = '山火出版社'");
   check('the site build lists the chosen name', !list.length && JSON.stringify((await call('GET', '/api/publishers?min=5')).json.publishers) ===
-    JSON.stringify([['山火 文化', 9, ['山火出版社', '山火出版']]]));
+    JSON.stringify([['山火 文化', 9, ['山火出版社', '山火出版'], '山火-文化']]));
 
   r = await edit(P, { name: '山火書房' });
+  check('a new name leaves the address as it is', r.json.name === '山火書房' && r.json.slug === '山火-文化' && (await page('山火-文化')).html.includes('<h1>山火書房 ') &&
+    (await page('山火書房')).to === at('山火-文化'), r);
+  r = await edit(P, { slug: '' });
   check('what is left out stays', r.json.description.startsWith('出版') && !!r.json.logo, r);
   check('an earlier chosen name still leads there', (await page('山火-文化')).to === at('山火書房'));
   check('not the name of another publisher', (await edit(P, { name: '別家出版社' })).status === 409);
@@ -1678,7 +1681,40 @@ env.OPEN_SIGNUP = '';
   check('nor abuse, no name, or a picture that is none', (await edit(P, { description: '仆街' })).status === 400 &&
     (await edit(P, { name: '[s.n.]' })).status === 400 && (await edit(P, { name: '???' })).status === 400 &&
     (await edit(P, { logo: Buffer.from('<svg>').toString('base64') })).status === 400);
-  r = await edit(P, { name: '山火出版社', logo: '' });
+
+  r = await edit(P, { slug: ' Shan  Fo ' });
+  html = await page('Shan-Fo');
+  check('an address of its own', r.json.slug === 'Shan-Fo' && r.json.href === '/publisher/Shan-Fo/' && r.json.name === '山火書房' && html.status === 200 &&
+    html.html.includes('<h1>山火書房 ') && html.html.includes('rel="canonical" href="' + at('Shan-Fo') + '"'), r);
+  for (const old of ['山火書房', '山火-文化', '山火出版社', '山火出版']) check(old + ' moves to it', (await page(old)).to === at('Shan-Fo'));
+  check('others link to it', (await page('別家出版社')).html.includes('<a href="/publisher/Shan-Fo/">山火書房</a>'));
+  check('so does the site build', (await call('GET', '/api/publishers?min=5')).json.publishers[0][3] === 'Shan-Fo');
+  check('and the account of its admin', (await call('GET', '/api/me/publishers', P)).json.publishers[0].href === '/publisher/Shan-Fo/');
+  for (const bad of ['別家出版社', '新來-書房', '新來 書房']) check('not the address of another: ' + bad, (await edit(P, { slug: bad })).status === 409);
+  const other = (change) => call('PATCH', '/api/publisher', K, { publisher: '別家出版社', ...change });
+  check('nor one it has or had', (await other({ slug: 'Shan-Fo' })).status === 409 && (await other({ slug: '山火-文化' })).status === 409 && (await other({ name: 'Shan Fo' })).status === 409);
+  for (const bad of ['a/b', '../x', 'a?b', '-', 'a--b', '<b>', 'x'.repeat(81), '仆街']) check('nor ' + bad.slice(0, 9), (await edit(P, { slug: bad })).status === 400);
+  db.exec("SAVEPOINT later");
+  book('Shan-Fo');
+  listed('Shan-Fo', 'Shan-Fo', 1);
+  check('a name that comes in later does not take it over', (await page('Shan-Fo')).html.includes('<h1>山火書房 '));
+  db.exec("ROLLBACK TO later");
+  db.exec("RELEASE later");
+
+  check('no icons without contacts', !html.html.includes('scope-contacts'));
+  r = await edit(P, { contacts: { email: 'info@shanfo.example', whatsapp: '9123 4567', signal: 'https://signal.me/#eu/abc_-9', instagram: 'https://www.instagram.com/shan.fo/?hl=en', threads: '@shan.fo', facebook: '' } });
+  check('contacts, tidied', r.status === 200 && JSON.stringify(r.json.contacts) === JSON.stringify({ email: 'info@shanfo.example', whatsapp: '+85291234567', signal: 'https://signal.me/#eu/abc_-9', instagram: 'shan.fo', threads: 'shan.fo' }), r);
+  html = await page('Shan-Fo');
+  const icons = [.../<div class="scope-contacts">([^]*?)<\/div>/.exec(html.html)[1].matchAll(/<a href="([^"]+)" title="([^"]+)"/g)].map((m) => m[2] + ' ' + m[1]);
+  check('are icons on the page, but for the empty ones', icons.join('\n') === ['電郵 mailto:info@shanfo.example', 'WhatsApp https://wa.me/85291234567', 'Signal https://signal.me/#eu/abc_-9',
+    'Instagram https://www.instagram.com/shan.fo/', 'Threads https://www.threads.com/@shan.fo'].join('\n'), icons);
+  r = await edit(P, { contacts: { email: '', facebook: 'fb.com/shanfo' } });
+  check('one can be changed or taken away', !('email' in r.json.contacts) && r.json.contacts.facebook === 'shanfo' && r.json.contacts.threads === 'shan.fo' && r.json.slug === 'Shan-Fo', r);
+  r = await edit(P, { description: '新簡介', contacts: { signal: 'someone.01' } });
+  check('a wrong one is refused, with the rest', r.status === 400 && /not a contact: signal/.test(r.json.error) && !(await page('Shan-Fo')).html.includes('新簡介'), r);
+  check('an outsider changes neither', (await edit(Q, { slug: 'q' })).status === 403 && (await edit(Q, { contacts: { email: 'q@example.com' } })).status === 403);
+
+  r = await edit(P, { name: '山火出版社', slug: '', logo: '' });
   check('back to the usual name, without a logo', r.json.name === '山火出版社' && r.json.logo === '' && (await page('山火出版社')).status === 200 &&
     (await page('山火書房')).to === at('山火出版社'), r);
   check('the shop\'s admin can edit any page', (await call('PATCH', '/api/publisher', K, { publisher: '別家出版社', description: '好書' })).status === 200);

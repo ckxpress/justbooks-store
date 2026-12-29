@@ -33,9 +33,13 @@ export async function chosenNames(env, kind, names) {
 /** What a page's admin wrote, by any of its recorded names. `anchor` is the
  * recorded name it is kept under, which stays the same when the main one changes. */
 export async function pageOf(env, kind, names) {
+  // Only publishers have an address and contacts of their own.
+  const more = kind === 'publisher'
+    ? ['x.slug, x.contacts', ' LEFT JOIN publisher_profiles x ON x.publisher = g.publisher']
+    : ["'' AS slug, NULL AS contacts", ''];
   const [[page], [claimed]] = await Promise.all([
-    all(env, `SELECT ${kind} AS anchor, name, description, logo_id FROM ${kind}_pages WHERE ${kind} IN (${holes(names)})` +
-      ' ORDER BY created_at LIMIT 1', ...names).catch(orNone),
+    all(env, `SELECT g.${kind} AS anchor, g.name, g.description, g.logo_id, ${more[0]} FROM ${kind}_pages g${more[1]} WHERE g.${kind} IN (${holes(names)})` +
+      ' ORDER BY g.created_at LIMIT 1', ...names).catch(orNone),
     all(env, `SELECT 1 AS yes FROM ${kind}_claims WHERE status = 'approved' AND ${kind} IN (${holes(names)}) LIMIT 1`, ...names)
       .catch(orNone),
   ]);
@@ -44,11 +48,13 @@ export async function pageOf(env, kind, names) {
     chosen: page ? page.name : '',
     description: page ? page.description : '',
     logo: page && page.logo_id ? PICTURES[kind] + page.logo_id : '',
+    slug: (page && page.slug) || '',
+    contacts: JSON.parse((page && page.contacts) || '{}'),
     claimed: !!claimed,
   };
 }
 
-/** The recorded name an address leads to, if it was made from a chosen one. */
+/** The recorded name an address leads to, if the page's admin gave it that one. */
 export async function addressOf(env, kind, slug) {
   const [address] = await all(env, `SELECT ${kind} AS anchor FROM ${kind}_addresses WHERE slug = ?`, slug).catch(orNone);
   return address ? address.anchor : null;

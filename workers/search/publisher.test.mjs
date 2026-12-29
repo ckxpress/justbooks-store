@@ -9,6 +9,7 @@ import { publisherPage } from './page.js';
 import job from '../../tools/d1/publishers.js';
 import claims from '../../tools/d1/claims.js';
 import names from '../../tools/publishers/names.js';
+import Contacts from '../../tools/lib/contacts.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (...p) => fs.readFileSync(path.join(root, ...p), 'utf8');
@@ -131,11 +132,46 @@ check('goes from the table', !db.prepare("SELECT 1 FROM publishers WHERE name = 
   check('books that arrive under a chosen name join that publisher',
     job.wanted(publishers, new Map(), [['甲社', '甲文化']]).get('甲文化').main === '甲社' && job.wanted(publishers, new Map()).get('甲文化').main === '甲文化');
   db.exec("INSERT INTO publisher_pages (publisher, name, created_at, updated_at) VALUES ('舊寫法', '某某', '2026', '2026')");
+  db.exec("INSERT INTO publisher_profiles (publisher, slug) VALUES ('舊寫法', 'some')");
   const row = (name, main) => [name, { name, main }];
   const held = new Map([row('舊寫法', '舊寫法'), row('新寫法', '舊寫法')]);
   for (const sql of claims.moves('publisher', ['舊寫法'], held, new Map([row('新寫法', '新寫法')]))) db.exec(sql);
   check('a page follows its publisher when the spelling it was under is gone',
-    db.prepare('SELECT publisher FROM publisher_pages').get().publisher === '新寫法');
+    db.prepare('SELECT publisher FROM publisher_pages').get().publisher === '新寫法' &&
+    db.prepare('SELECT publisher FROM publisher_profiles').get().publisher === '新寫法');
 }
+
+// What each contact may hold, and where it leads. null is refused.
+for (const [kind, typed, href] of [
+  ['email', ' Info@Example.com ', 'mailto:Info@Example.com'],
+  ['email', 'mailto:a+b@example.com.hk', 'mailto:a%2Bb@example.com.hk'],
+  ['email', 'a@b', null],
+  ['email', 'a@example.com?bcc=x@example.com', null],
+  ['whatsapp', '+852 9123-4567', 'https://wa.me/85291234567'],
+  ['whatsapp', '２１２３４５６７', 'https://wa.me/85221234567'],
+  ['whatsapp', '+886 912 345 678', 'https://wa.me/886912345678'],
+  ['whatsapp', 'wa.me/85291234567?text=hi', 'https://wa.me/85291234567'],
+  ['whatsapp', 'https://api.whatsapp.com/send?phone=85291234567', 'https://wa.me/85291234567'],
+  ['whatsapp', 'https://wa.me/message/ABC123', 'https://wa.me/message/ABC123'],
+  ['whatsapp', '0912345678', null],
+  ['whatsapp', '+852 123', null],
+  ['signal', '91234567', 'https://signal.me/#p/+85291234567'],
+  ['signal', 'https://signal.me/#p/+85291234567', 'https://signal.me/#p/+85291234567'],
+  ['signal', 'https://signal.me/', null],
+  ['instagram', '@some.one_', 'https://www.instagram.com/some.one_/'],
+  ['instagram', 'https://instagram.com/p/abc', null],
+  ['instagram', 'https://evil.example/someone', null],
+  ['threads', 'https://www.threads.net/@someone', 'https://www.threads.com/@someone'],
+  ['facebook', 'https://zh-hk.facebook.com/some.page/', 'https://www.facebook.com/some.page'],
+  ['facebook', 'https://www.facebook.com/profile.php?id=100012&x=1', 'https://www.facebook.com/profile.php?id=100012'],
+  ['facebook', 'https://www.facebook.com/people/山火/6155/', 'https://www.facebook.com/people/%E5%B1%B1%E7%81%AB/6155'],
+  ['facebook', 'https://facebook.com.evil.example/a', null],
+  ['facebook', 'javascript:alert(1)', null],
+]) {
+  const value = Contacts.read(kind, typed);
+  const got = value && Contacts.links({ [kind]: value })[0].href;
+  check(kind + ' ' + typed, got === href && (!value || Contacts.read(kind, value) === value), [value, got]);
+}
+check('nothing typed is no contact', Contacts.read('email', '  ') === '' && Contacts.read('email', null) === '');
 
 process.exit(failures ? 1 : 0);

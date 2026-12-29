@@ -129,9 +129,9 @@ async function livePublishers(api) {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const { publishers } = await res.json();
     if (!publishers.length) throw new Error('none');
-    return publishers.map(([name, total, others]) => ({
+    return publishers.map(([name, total, others, slug]) => ({
       facet: 'publisher', value: name, name, names: [name, ...others], spec: FACETS.publisher,
-      dir: scopePath('publisher', name).replace(/^\/|\/$/g, ''), total,
+      dir: slug ? FACETS.publisher.dir + '/' + slug : scopePath('publisher', name).replace(/^\/|\/$/g, ''), total,
     }));
   } catch (err) {
     console.error('! no publishers (' + err.message + '): listing the largest of the last rebuild');

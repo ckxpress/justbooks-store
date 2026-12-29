@@ -407,8 +407,16 @@ CREATE TABLE IF NOT EXISTS publisher_pages (
 );
 CREATE INDEX IF NOT EXISTS idx_publisher_pages_logo ON publisher_pages(logo_id) WHERE logo_id <> '';
 
--- Every address a chosen name has given a publisher. Never deleted, so links
--- keep working after the name changes again.
+-- More of what its admin set, by the same name: a row here has one there.
+CREATE TABLE IF NOT EXISTS publisher_profiles (
+  publisher TEXT PRIMARY KEY,             -- as in publisher_pages
+  slug TEXT NOT NULL DEFAULT '',          -- its address now, '' for the one the name gives
+  contacts TEXT NOT NULL DEFAULT '{}'     -- JSON, by the kinds in tools/lib/contacts.js
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_publisher_profiles_slug ON publisher_profiles(slug) WHERE slug <> '';
+
+-- Every address a publisher was given, by a chosen name or by itself. Never
+-- deleted, so links keep working after it changes again.
 CREATE TABLE IF NOT EXISTS publisher_addresses (
   slug TEXT PRIMARY KEY,                  -- /publisher/<slug>/
   publisher TEXT NOT NULL                 -- as in publisher_pages
