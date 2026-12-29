@@ -179,7 +179,7 @@ function page(shell, scope, name, siblings) {
   // offers to claim or edit the page.
   const about = scope.about || {};
   const numbered = scope.pages > 1;
-  const at = (n) => href(scope.dir) + (n > 1 ? '?page=' + n : '');
+  const at = (n) => href(scope.dir) + (n > 1 ? n : '');
   const url = ORIGIN + at(scope.page || 1);
   const all = esc(scope.facet === 'author' ? '/#/?q=' + encodeURIComponent(about.main || name) : appLink(scope.facet, scope.names || scope.value));
   // Only the scopes without pages leave some out.

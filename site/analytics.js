@@ -41,6 +41,9 @@
     if (/^\/(@|%40)/i.test(pathname)) return '/@';
     // Books and the lists of them: public pages, named after no reader.
     if (/^\/(isbn|book|publisher|author|category|year|language)\/[^/]+\/?$/.test(pathname) || pathname === '/browse/') return pathname;
+    // The later pages of a publisher or an author count as the first.
+    var numbered = /^(\/(publisher|author)\/[^/]+\/)\d+\/?$/.exec(pathname);
+    if (numbered) return numbered[1];
     if (pathname !== '/' && pathname !== '/index.html') return '/404';
     var view = String(hash || '').replace(/^#\/?/, '').split(/[/?]/)[0];
     if (!view) return '/';

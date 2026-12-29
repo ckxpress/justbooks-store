@@ -63,6 +63,7 @@ add('突破出版', 5, '9789888392018');
 add("O'Reilly & <b>Sons</b>, Inc.", 2);
 add('一本書店', 1);
 add('[s.n.]', 3);
+add('1984', 1);
 
 let r = await get('一本書店');
 check('a page before the table is made', r.status === 200 && r.html.includes('<h1>一本書店 '), r.status);
@@ -73,13 +74,25 @@ r = await get('突破出版社');
 check('a publisher\'s page', r.status === 200 && r.html.includes('<link rel="canonical" href="' + at('突破出版社') + '"'), r.status);
 const ids = (html) => JSON.parse(/id="scope-rows">([^]*?)<\/script>/.exec(html)[1]).map((b) => b.id);
 check('counts every spelling', r.html.includes('<strong>75</strong> 筆書目，第 1 頁，共 2 頁') && ids(r.html).length === 50);
-check('and leads to the next page', r.html.includes('?page=2">下一頁') && !r.html.includes('上一頁') && !r.html.includes('顯示全部'));
+check('and leads to the next page', r.html.includes('href="/publisher/' + encodeURIComponent('突破出版社') + '/2">下一頁') && !r.html.includes('上一頁') && !r.html.includes('顯示全部'));
 check('and it links to others', /scope-near[^]*一本書店/.test(r.html));
 const first = ids(r.html);
-r = await get('突破出版社', 'GET', undefined, '?page=2');
+r = await get('', 'GET', encodeURIComponent('突破出版社') + '/2');
 check('which has the rest', r.status === 200 && ids(r.html).length === 25 && !ids(r.html).some((id) => first.includes(id)) &&
-  r.html.includes('上一頁') && !r.html.includes('下一頁') && r.html.includes('rel="canonical" href="' + at('突破出版社') + '?page=2"'), r.status);
-for (const n of ['3', '-1', '1.5']) check('no page ' + n, (await get('突破出版社', 'GET', undefined, '?page=' + n)).status === 404);
+  r.html.includes('上一頁') && !r.html.includes('下一頁') && r.html.includes('rel="canonical" href="' + at('突破出版社') + '2"'), r.status);
+for (const n of ['3', '0', '-1', '1.5', '2/2']) check('no page ' + n, (await get('', 'GET', encodeURIComponent('突破出版社') + '/' + n)).status === 404);
+for (const [what, name, rest, query, to] of [
+  ['the older address of a page', '突破出版社', '/', '?page=2', '2'],
+  ['and of the first', '突破出版社', '/', '?page=1', ''],
+  ['keeping the rest of it', '突破出版社', '/', '?page=2&utm_source=news', '2?utm_source=news'],
+  ['a page with a slash after it', '突破出版社', '/2/', '', '2'],
+  ['page 1', '突破出版社', '/1', '', ''],
+  ['a page under another spelling', '突破出版', '/2', '', '2'],
+  ['and its older address', '突破出版', '/', '?page=2', '2'],
+]) {
+  r = await get('', 'GET', encodeURIComponent(name) + rest, query);
+  check(what + ' moves', r.status === 301 && r.to === at('突破出版社') + to, r.to);
+}
 
 // Two records of one book, by its ISBN, and two formats of another.
 db.exec("CREATE TABLE IF NOT EXISTS editions (id TEXT PRIMARY KEY, lead TEXT NOT NULL) WITHOUT ROWID");
@@ -88,7 +101,7 @@ db.exec("UPDATE books SET isbn = '9789888392001', title = '書 1' WHERE id = 'hk
 db.exec("INSERT INTO editions VALUES ('hkpl-2025:3', 'hkpl-2025:3'), ('hkpl-2025:4', 'hkpl-2025:3')");
 r = await get('突破出版社');
 check('a book is one of the fifty, however many records it has', ids(r.html).length === 50 && r.html.includes('<strong>73</strong> 筆書目，第 1 頁'), ids(r.html).length);
-r = await get('突破出版社', 'GET', undefined, '?page=2');
+r = await get('', 'GET', encodeURIComponent('突破出版社') + '/2');
 check('and the last page has what is left', ids(r.html).length === 23, ids(r.html).length);
 db.exec("ROLLBACK TO merged");
 db.exec("RELEASE merged");
@@ -106,6 +119,10 @@ r = await get(slug);
 check('a hostile name stays text', r.status === 200 && !r.html.includes('<b>Sons') && r.html.includes('O\'Reilly &amp; &lt;b&gt;'), [slug, r.status]);
 r = await get('', 'GET', encodeURIComponent(slug).replace(/%2C/g, ',') + '/');
 check('however it is encoded', r.status === 200, r);
+r = await get('1984');
+check('a name that is a number is not a page number', r.status === 200 && r.html.includes('<h1>1984 '), r.status);
+r = await get('', 'GET', '1984');
+check('without the last slash either', r.status === 301 && r.to === at('1984'), r);
 r = await get('[s.n.]');
 check('no page for no name', r.status === 404, r.status);
 r = await get('', 'GET', '');

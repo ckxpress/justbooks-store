@@ -70,12 +70,11 @@ export async function bookPage(request, env, shell = siteShell) {
 
 /**
  * /publisher/<name>/. Another spelling of the name moves to the publisher's
- * own address. ?page=2 and on are the rest of the books.
+ * own address. /publisher/<name>/2 and on are the rest of the books.
  */
 export function publisherPage(request, env, shell = siteShell) {
-  const n = pageIn(request);
   return namePage('publisher', request, shell, (key) => findPublisher(env, key),
-    async (found) => ({ names: found.names, near: found.near, ...(await publisherBooks(env, found, n)), ...setByAdmin(found) }));
+    async (found, n) => ({ names: found.names, near: found.near, ...(await publisherBooks(env, found, n)), ...setByAdmin(found) }));
 }
 
 /** What the page's own admin set (page-admin.js), as ScopePage.page() takes it. */
@@ -88,26 +87,37 @@ function setByAdmin({ main, page }) {
   };
 }
 
-const pageIn = (request) => Number(new URL(request.url).searchParams.get('page')) || 1;
-
 /** /author/<name>/, the same. */
 export function authorPage(request, env, shell = siteShell) {
-  const n = pageIn(request);
   return namePage('author', request, shell, (key) => findAuthor(env, key),
-    async (found) => ({ ...(await authorBooks(env, found, n)), ...setByAdmin(found) }));
+    async (found, n) => ({ ...(await authorBooks(env, found, n)), ...setByAdmin(found) }));
 }
 
 /**
  * The page of a name. `find(key)` answers whose address it is, as
- * { name, slug, … }, or null; `load` of that answers what ScopePage.page() shows.
+ * { name, slug, … }, or null; `load` of that and a page number answers what
+ * ScopePage.page() shows. Pages after the first are at <name>/2. They were at
+ * <name>/?page=2 until 2026-12-29, which is in shared links and search engines.
  */
 async function namePage(facet, request, shell, find, load) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
   const url = new URL(request.url);
   const dir = '/' + ScopePath.SCOPE_DIR[facet] + '/';
-  let key = url.pathname.slice(dir.length).replace(/\/$/, '');
+  // Split before decoding. A name that is itself a number, /publisher/2/, is not a page.
+  const [, raw, number] = /^(.*?)(?:\/([1-9]\d{0,5}))?\/?$/.exec(url.pathname.slice(dir.length));
+  let key = raw;
   try { key = decodeURIComponent(key); } catch (err) { /* no such name */ }
   if (!key) return redirect('/browse/');
+  let n = Number(number || 1);
+  let { search } = url;
+  if (url.searchParams.has('page')) {
+    const old = url.searchParams.get('page');
+    n = /^[1-9]\d{0,5}$/.test(old) ? Number(old) : 1;
+    url.searchParams.delete('page');
+    search = url.search;
+  }
+  const tail = n > 1 ? String(n) : ''; // after the name's own address, which ends in a slash
+  const moved = search !== new URL(request.url).search || url.pathname !== dir + raw + '/' + tail;
 
   let scope = null;
   let failed = false;
@@ -115,10 +125,10 @@ async function namePage(facet, request, shell, find, load) {
     const found = await find(key);
     if (found) {
       // Compared decoded, as clients differ in which characters of a name they encode.
-      if (found.slug !== key || !url.pathname.endsWith('/')) {
-        return redirect(ScopePath.slugHref(facet, found.slug) + url.search, found.page.chosen || found.page.slug ? 0 : 300);
+      if (found.slug !== key || moved) {
+        return redirect(ScopePath.slugHref(facet, found.slug) + tail + search, found.page.chosen || found.page.slug ? 0 : 300);
       }
-      const loaded = await load(found);
+      const loaded = await load(found, n);
       if (loaded.rows.length) {
         scope = {
           facet,

@@ -27,6 +27,8 @@ const pages = [
   ['/isbn/9786267792230', '', '/isbn/9786267792230'],
   ['/isbn/na00048213', '#/shelf', '/isbn/na00048213'],
   ['/publisher/%E5%8F%B0/', '', '/publisher/%E5%8F%B0/'],
+  ['/publisher/%E5%8F%B0/2', '', '/publisher/%E5%8F%B0/'],
+  ['/author/A/2/SECRET', '', '/404'],
   ['/browse/', '', '/browse/'],
   ['/SECRET', '', '/404'],
   ['/isbn/1/SECRET', '', '/404'],

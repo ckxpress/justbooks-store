@@ -74,7 +74,7 @@ but is not merged until then.
 
 The Worker draws the page (`publisherPage` in `workers/search/page.js`) with the
 layout `tools/build-pages.js` uses for categories, years and languages. The books
-are 50 a page (`?page=2`), each once however many records or formats it has, and
+are 50 a page (`/publisher/<name>/2`; the older `?page=2` moves there), each once however many records or formats it has, and
 the total counts them the same way. 瀏覽 and the search count records, so their
 number for a publisher can be a little higher.
 
