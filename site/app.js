@@ -3028,6 +3028,10 @@
      falls back to a generated one. */
   var GB_PLACEHOLDERS = { '128x170': 1, '128x184': 1 };
 
+  /* The same two at the larger size. Google can have a cover's thumbnail and
+     still answer the larger one with these. */
+  var GB_LARGE_PLACEHOLDERS = { '575x750': 1, '575x829': 1 };
+
   function coverEl(row, large) {
     var wrap = document.createElement('div');
     wrap.className = 'cover';
@@ -3042,7 +3046,6 @@
     img.referrerPolicy = 'no-referrer';
 
     var at = 0;
-    var upgrading = false;
 
     function attempt() {
       if (at >= sources.length) {
@@ -3059,26 +3062,33 @@
     }
 
     img.addEventListener('load', function () {
-      if (upgrading) {
-        show();
-        return;
-      }
       if (img.naturalWidth < 4 || GB_PLACEHOLDERS[img.naturalWidth + 'x' + img.naturalHeight]) {
         attempt();
         return;
       }
       show();
-      // A real thumbnail means the book has a cover, so the detail view can
-      // safely ask for the bigger rendering.
-      if (large && row.isbn && img.src.indexOf('books.google.com') !== -1) {
-        upgrading = true;
-        img.src = googleCover(row.isbn, 2);
-      }
+      if (large) enlarge();
     });
-    img.addEventListener('error', function () {
-      if (upgrading) return; // keep the thumbnail already on screen
-      attempt();
-    });
+    img.addEventListener('error', attempt);
+
+    /* The bigger rendering of the very thumbnail on screen: its ISBN can be
+       another format's, and Google may have no cover under this record's own.
+       It replaces the thumbnail only once it is known to be a real cover. */
+    function enlarge() {
+      var bigger = largerGoogleCover(img.src);
+      if (!bigger) return;
+      var next = document.createElement('img');
+      next.decoding = 'async';
+      next.alt = '';
+      next.referrerPolicy = 'no-referrer';
+      next.addEventListener('load', function () {
+        if (next.naturalWidth <= img.naturalWidth) return;
+        if (GB_LARGE_PLACEHOLDERS[next.naturalWidth + 'x' + next.naturalHeight]) return;
+        next.classList.add('ready');
+        if (img.parentNode) img.parentNode.replaceChild(next, img);
+      });
+      next.src = bigger;
+    }
 
     wrap.appendChild(img);
     whenVisible(wrap, attempt);
@@ -3161,6 +3171,12 @@
 
   function googleCover(isbn, zoom) {
     return 'https://books.google.com/books/content?vid=ISBN' + isbn + '&printsec=frontcover&img=1&zoom=' + zoom;
+  }
+
+  /* '' for any address that is not a Google thumbnail. */
+  function largerGoogleCover(url) {
+    if (!/^https:\/\/books\.google\.com\/books\/content\?/.test(url)) return '';
+    return /[?&]zoom=1(?=&|$)/.test(url) ? url.replace(/([?&]zoom=)1(?=&|$)/, '$12') : '';
   }
 
   /* A generated cover so every book still reads as a book. */
