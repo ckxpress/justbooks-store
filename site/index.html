@@ -213,19 +213,21 @@
 
       <!-- Browse view -->
       <div id="browse-view">
-        <!-- Narrow screens only: the panel starts folded, so the switch is
-             here rather than in its heading. 瀏覽 is a real path, not a hash
-             route: see #scopes-view. The result count moves in here beside the
-             tabs; on a wide screen it stays in the toolbar next to the sort
-             control, and this whole row is hidden. -->
+        <!-- Narrow screens only: the filters are out of sight there, so the
+             switch is here rather than in their heading, and its first half
+             is called 書目 for what is on screen. 瀏覽 is a real path, not a
+             hash route: see #scopes-view. 格狀 / 列表 and the result count
+             move in here (placeToolbar in app.js), which leaves the row below
+             to 篩選 and 排序. On a wide screen this whole row is hidden. -->
         <div class="browse-head" id="browse-head">
-          <button class="filters-toggle tab on" id="filters-toggle" type="button" aria-expanded="false">
-            篩選 <span class="badge" id="filters-count" hidden>0</span>
-          </button>
+          <span class="tab on" aria-current="page">書目</span>
           <a class="tab" href="/browse/">瀏覽</a>
         </div>
 
-        <aside class="sidebar" id="sidebar" aria-label="篩選">
+        <!-- On a narrow screen a sheet over the books, opened by the 篩選
+             button in the toolbar: openPanel() in app.js. -->
+        <div class="sheet-shade" id="sheet-shade"></div>
+        <aside class="sidebar" id="sidebar" aria-label="篩選" tabindex="-1">
           <div class="sidebar-head">
             <!-- On a wide screen the switch is here, where .browse-head has it
                  on a narrow one and on 瀏覽 itself. The plain heading is for
@@ -234,23 +236,29 @@
             <span class="tab on" aria-current="page">篩選</span>
             <a class="tab" href="/browse/">瀏覽</a>
             <button class="linkish sidebar-reset" id="clear-filters" type="button">重設</button>
+            <button class="sheet-close" id="sheet-close" type="button" aria-label="關閉">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
           </div>
           <div id="facets"></div>
+          <div class="sheet-foot"><button class="btn primary" id="sheet-done" type="button">顯示結果</button></div>
         </aside>
 
         <section class="results" id="results" aria-live="polite">
           <div class="toolbar">
             <p class="count" id="count">載入書刊…</p>
             <div class="toolbar-right">
+              <button class="filters-toggle" id="filters-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="sidebar">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>
+                篩選 <span class="badge" id="filters-count" hidden>0</span>
+              </button>
               <label class="select">
                 <span>排序</span>
                 <select id="sort">
-                  <option value="relevance">相關度</option>
-                  <option value="title">書名 A–Z</option>
-                  <option value="title-desc">書名 Z–A</option>
-                  <option value="year-desc">出版年份（新至舊）</option>
-                  <option value="year">出版年份（舊至新）</option>
-                  <option value="publisher">出版者</option>
+                  <!-- 最相關 during a search: render() in app.js -->
+                  <option value="relevance">最多人收藏</option>
+                  <option value="year-desc">最新出版</option>
+                  <option value="year">最舊出版</option>
                 </select>
               </label>
               <div class="viewtoggle" role="group" aria-label="版面">
@@ -275,7 +283,7 @@
            Coming from another view, app.js takes it from there. -->
       <div id="scopes-view" hidden>
         <div class="browse-head">
-          <a class="tab" id="scopes-filter" href="/">篩選</a>
+          <a class="tab" id="scopes-filter" href="/"><span class="on-wide">篩選</span><span class="on-narrow">書目</span></a>
           <a class="tab on" href="/browse/" aria-current="page">瀏覽</a>
           <p class="count" id="scopes-count"></p>
         </div>

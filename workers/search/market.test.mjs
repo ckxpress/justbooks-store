@@ -712,6 +712,29 @@ r = await call('POST', '/api/admin/hide', K, { kind: 'user', id: 'seller-a' });
 r = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1' });
 check('suspended account cannot write', r.status === 403, r);
 
+/* ------------------------------------------------ newest and oldest first */
+{
+  const add = db.prepare(`INSERT INTO books (rowid, id, dataset, title, title_display, zh_first, authors, publisher, year, isbn, language, cover)
+    VALUES (?, ?, 'hkpl-2025', ?, ?, 0, '', '年序社', ?, '', 'yy', ?)`);
+  [['new-bare', 2024, ''], ['new-cover', 2024, 'x'], ['old-bare', 1990, ''], ['old-cover', 1990, 'x'], ['undated-bare', null, ''], ['undated-cover', null, 'x']]
+    .forEach(([id, year, cover], i) => add.run(60 + i, 'y:' + id, id, id, year, cover));
+  const ids = async (sort, more) => (await call('GET', '/api/search?facets=0&language=yy&sort=' + sort + (more || ''))).json.rows.map((x) => x.id.slice(2));
+  const newest = ['new-cover', 'new-bare', 'old-cover', 'old-bare', 'undated-cover', 'undated-bare'];
+  const oldest = ['old-cover', 'old-bare', 'new-cover', 'new-bare', 'undated-cover', 'undated-bare'];
+  for (const [sort, want] of [['year-desc', newest], ['year', oldest]]) {
+    let got = await ids(sort);
+    check(sort + ': covers first in each year, undated last', got.join() === want.join(), got);
+    got = await ids(sort, '&publisher=' + encodeURIComponent('年序社'));
+    check(sort + ': the same with another filter', got.join() === want.join(), got);
+    for (const size of [1, 3, 4, 5]) {
+      got = [];
+      for (let at = 0; at < 8; at += size) got.push(...await ids(sort, '&limit=' + size + '&offset=' + at));
+      check(sort + ': the same ' + size + ' at a time', got.join() === want.join(), got);
+    }
+  }
+  db.exec("DELETE FROM books WHERE language = 'yy'");
+}
+
 /* ------------------------------------------------ held books rank first */
 {
   db.exec("DELETE FROM copies; DELETE FROM shelves");

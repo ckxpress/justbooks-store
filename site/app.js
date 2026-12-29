@@ -378,30 +378,41 @@
       openPanel(!el.sidebar.classList.contains('open'));
     });
 
-    // From 瀏覽 back to the books, with the panel the button is named after.
+    document.getElementById('sheet-close').addEventListener('click', function () { openPanel(false); });
+    document.getElementById('sheet-shade').addEventListener('click', function () { openPanel(false); });
+    document.getElementById('sheet-done').addEventListener('click', function () {
+      openPanel(false);
+      window.scrollTo(0, 0);
+    });
+
+    // From 瀏覽 back to the books.
     document.getElementById('scopes-filter').addEventListener('click', function (e) {
       if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !manifest) return;
       e.preventDefault();
       go(backHref());
-      openPanel(true);
     });
 
     // Widening past 900px puts the sidebar back on screen without anyone
     // touching the toggle, so the counts have to be fetched then too.
     if (window.matchMedia) {
       var wide = window.matchMedia('(max-width: 900px)');
-      var onWidth = function () { if (!wide.matches) ensureFacets(); };
+      var onWidth = function () {
+        openPanel(false);
+        ensureFacets();
+      };
       if (wide.addEventListener) wide.addEventListener('change', onWidth);
       else if (wide.addListener) wide.addListener(onWidth);
     }
 
     initSearchPlaceholder();
-    initCountPlacement();
+    placeToolbar();
 
     document.addEventListener('keydown', function (e) {
       if (e.key === '/' && document.activeElement !== el.q && !/input|textarea|select/i.test(document.activeElement.tagName)) {
         e.preventDefault();
         openSearch();
+      } else if (e.key === 'Escape' && el.sidebar.classList.contains('open')) {
+        openPanel(false);
       } else if (e.key === 'Escape' && document.activeElement === el.q) {
         el.q.blur();
       }
@@ -453,14 +464,12 @@
       if (a.dataset.filter && manifest) {
         e.preventDefault();
         scopesAt = window.scrollY;
-        openPanel(false); // it would cover the books just asked for
         go(a.dataset.filter);
         return;
       }
       if (a.classList.contains('to-filters') && manifest) {
         e.preventDefault();
         go(a.href);
-        openPanel(true);
         return;
       }
       if (!inApp) return;
@@ -479,12 +488,42 @@
     }
   }
 
-  /** The filter panel on a narrow screen. A wide one always shows it. */
+  var panelWatcher = null;
+
+  /** The filters on a narrow screen: a sheet over the books, which change
+      behind it with every tick. A wide screen always shows them, beside. */
   function openPanel(open) {
+    if (open === el.sidebar.classList.contains('open')) return;
+    var toggle = document.getElementById('filters-toggle');
     el.sidebar.classList.toggle('open', open);
-    document.getElementById('filters-toggle').setAttribute('aria-expanded', String(open));
-    // Opening the panel is the request for its counts.
-    if (open) ensureFacets();
+    document.documentElement.classList.toggle('sheet-open', open);
+    toggle.setAttribute('aria-expanded', String(open));
+    // What is under the sheet is out of reach of the keyboard too.
+    [document.getElementById('browse-head'), el.results, el.searchBar, el.island, document.querySelector('.footer')]
+      .forEach(function (under) { if (under) under.inert = open; });
+    if (open) {
+      el.sidebar.setAttribute('role', 'dialog');
+      el.sidebar.setAttribute('aria-modal', 'true');
+      el.sidebar.focus({ preventScroll: true });
+      // Android's back button closes the sheet rather than leaving the page.
+      if (window.CloseWatcher) {
+        panelWatcher = new CloseWatcher();
+        panelWatcher.onclose = function () {
+          panelWatcher = null;
+          openPanel(false);
+        };
+      }
+      // Opening the panel is the request for its counts.
+      ensureFacets();
+      return;
+    }
+    el.sidebar.removeAttribute('role');
+    el.sidebar.removeAttribute('aria-modal');
+    if (panelWatcher) {
+      panelWatcher.destroy();
+      panelWatcher = null;
+    }
+    toggle.focus({ preventScroll: true });
   }
 
   /* ---------------- routing ---------------- */
@@ -622,7 +661,8 @@
     state.q = params.get('q') || '';
     // '#/?q=' is what a search was until Dec 2026, and is in shared links.
     searching = hash.split('?')[0] === '/search' || !!state.q;
-    state.sort = params.get('sort') || 'relevance';
+    // By title or publisher, as offered until Dec 2026, opens in the usual order.
+    state.sort = /^year(-desc)?$/.test(params.get('sort')) ? params.get('sort') : 'relevance';
     state.page = Math.max(1, Number(params.get('page') || 1));
     state.filters = {};
 
@@ -834,6 +874,7 @@
 
   function showView(name) {
     if (name === 'browse' && (!el.scopes.hidden || !el.scope.hidden)) window.scrollTo(0, 0);
+    if (name !== 'browse') openPanel(false);
     el.browse.hidden = name !== 'browse';
     el.scopes.hidden = name !== 'scopes';
     el.scope.hidden = name !== 'scope';
@@ -944,16 +985,10 @@
 
     list.sort(function (a, b) {
       switch (mode) {
-        case 'title':
-          return byTitle(a, b);
-        case 'title-desc':
-          return script(a) - script(b) || collator.compare(displayTitle(b), displayTitle(a));
         case 'year':
-          return (a.year || 9999) - (b.year || 9999) || byTitle(a, b);
+          return (a.year || 9999) - (b.year || 9999) || byCover(a, b) || byTitle(a, b);
         case 'year-desc':
-          return (b.year || 0) - (a.year || 0) || byTitle(a, b);
-        case 'publisher':
-          return collator.compare(a.publisher || 'zzz', b.publisher || 'zzz') || byTitle(a, b);
+          return (b.year || 0) - (a.year || 0) || byCover(a, b) || byTitle(a, b);
         default:
           return (b._score || 0) - (a._score || 0) || byCover(a, b) || byTitle(a, b);
       }
@@ -2135,33 +2170,26 @@
     // With the Chinese-first columns present, every title ordering groups CJK
     // titles ahead of Latin ones — the same rule the in-memory path applies.
     var t = SqliteSource._zh ? 'b.zh_first, b.title_display' : 'b.title';
-    var tDesc = SqliteSource._zh ? 'b.zh_first, b.title_display DESC' : 'b.title DESC';
     // Every term reversed, so an index can be scanned backwards rather than
-    // the result sorted. `tDesc` keeps zh_first ascending, which cannot be.
+    // the result sorted.
     var tDescAll = SqliteSource._zh ? 'b.zh_first DESC, b.title_display DESC' : 'b.title DESC';
 
     switch (state.sort) {
-      case 'title':
-        return t;
-      case 'title-desc':
-        return tDesc;
-      // These three spell out the exact column order of idx_browse_year and
-      // idx_browse_publisher, including the cover expression in the middle,
-      // because anything else makes SQLite sort the whole table in a temp
-      // b-tree — 446,090 rows fetched one range request at a time to return
-      // sixty. Descending reverses every term, which is what lets the same
-      // index be read backwards.
+      // These two spell out the exact column order of idx_browse_year,
+      // including the cover expression in the middle, because anything else
+      // makes SQLite sort the whole table in a temp b-tree — 446,090 rows
+      // fetched one range request at a time to return sixty. Descending
+      // reverses every term, which is what lets the same index be read
+      // backwards.
       //
-      // The cost is that undated books, and books with no publisher, now lead
-      // the ascending orders instead of trailing them: the old expressions put
-      // them last with a `year IS NULL` or `publisher = ''` term in front, and
-      // that term is what no index can satisfy.
+      // The cost is that undated books lead the oldest, and books without a
+      // cover lead each year of the newest. The API, which this file stands in
+      // for when it fails, does better: order() and oldestPage() in
+      // workers/search/index.js.
       case 'year':
         return "b.year, b.cover = '', " + t;
       case 'year-desc':
         return "b.year DESC, b.cover = '' DESC, " + tDescAll;
-      case 'publisher':
-        return "b.publisher, b.cover = '', " + t;
       default:
         // Empty cover sorts last, so books with one lead the browse order.
         return state.q ? 'bm25(books_fts)' : "b.cover = '', " + t;
@@ -2392,6 +2420,7 @@
     searchingTimer = setTimeout(function () {
       if (!el.search.classList.contains('busy')) return;
       el.count.textContent = '搜尋中…';
+      document.getElementById('sheet-done').textContent = '搜尋中…';
       el.count.classList.add('searching');
       el.empty.hidden = true;
       el.grid.innerHTML = '';
@@ -2417,6 +2446,8 @@
     var token = ++renderToken;
     returnToApi();
     state.page = 1;
+    // What the usual order is depends on whether there are words to fit.
+    el.sort.options[0].textContent = state.q ? '最相關' : '最多人收藏';
 
     // Identical data to the query below, already on hand. Painting from it
     // costs no round trips, so the landing view appears with the page.
@@ -2532,6 +2563,7 @@
         }
 
         setSearching(false);
+        document.getElementById('sheet-done').textContent = '顯示結果';
         el.count.textContent = '';
         el.grid.innerHTML = '';
         el.empty.hidden = false;
@@ -2694,6 +2726,7 @@
       totalResults === totalBooks && totalExact
         ? '共 <strong>' + fmt(totalBooks) + '</strong> 筆書目'
         : '<strong>' + n + '</strong> 筆（全部 ' + fmt(totalBooks) + ' 筆書目）';
+    document.getElementById('sheet-done').textContent = totalResults ? '顯示 ' + n + ' 筆書目' : '沒有符合的書刊';
   }
 
   function renderGrid(append, from) {
@@ -3158,15 +3191,14 @@
     var searches = {};
     el.facets.querySelectorAll('.facet-search').forEach(function (i) { searches[i.dataset.key] = i.value; });
 
+    var at = el.facets.scrollTop; // the sheet's place; emptying it loses that
     el.facets.innerHTML = '';
-    var active = 0;
 
     FACETS.forEach(function (facet) {
       var options = counts[facet.key] || [];
       var selected = state.filters[facet.key] || new Set();
-      active += selected.size;
 
-      if (!options.length) return;
+      if (!options.length && !selected.size) return;
 
       var details = document.createElement('details');
       details.className = 'facet';
@@ -3206,6 +3238,15 @@
       // newest-first and got most-books-first: 2024, 2025, 2026, 2023.
       var order = facetOrder(facet);
       if (order) options = options.slice().sort(order);
+
+      // What is ticked is always on show, or it could not be unticked here:
+      // counts taken from a sample can leave it out altogether.
+      var ticked = [...selected]
+        .filter(function (value) { return !options.slice(0, limit).some(function (o) { return o.value === value; }); })
+        .map(function (value) { return options.find(function (o) { return o.value === value; }) || { value: value }; });
+      if (ticked.length) {
+        options = ticked.concat(options.filter(function (o) { return ticked.indexOf(o) === -1; }));
+      }
 
       // Only the options on show go into the DOM. `options` is the counted
       // list, capped at FACET_LIMIT, which is plenty to browse — but searching
@@ -3302,8 +3343,7 @@
       el.facets.appendChild(details);
     });
 
-    el.filtersCount.hidden = active === 0;
-    el.filtersCount.textContent = String(active);
+    el.facets.scrollTop = at;
   }
 
   function option(facet, entry, checked) {
@@ -3328,7 +3368,9 @@
     // first 600 of them, because counting all of them means fetching every
     // matching row. The number is then a sample, and saying so is cheaper and
     // more honest than either pretending or paying for the real figure.
-    if (facetsAreSampled()) {
+    if (entry.count === undefined) {
+      n.textContent = '';
+    } else if (facetsAreSampled()) {
       n.textContent = '≈' + fmt(entry.count);
       n.title = '約數：此搜尋的篩選數字取自前 ' + fmt(facetScanCap()) + ' 筆結果';
     } else {
@@ -3507,10 +3549,12 @@
   function renderChips() {
     el.chips.innerHTML = '';
     var any = false;
+    var active = 0;
 
     FACETS.forEach(function (facet) {
       var set = state.filters[facet.key];
       if (!set) return;
+      active += set.size;
       set.forEach(function (value) {
         any = true;
         var chip = document.createElement('span');
@@ -3525,6 +3569,9 @@
         el.chips.appendChild(chip);
       });
     });
+
+    el.filtersCount.hidden = active === 0;
+    el.filtersCount.textContent = String(active);
 
     scopePageLink();
     el.chips.hidden = !any && !el.chips.firstChild;
@@ -5860,22 +5907,25 @@
   }
 
   /**
-   * The result count belongs beside 篩選 on a narrow screen and beside the
-   * sort control on a wide one. It is moved rather than duplicated, so
-   * there is only ever one element to write the number into — `el.count`
+   * On a wide screen the result count and 格狀 / 列表 are in the toolbar with
+   * the sort control. A narrow one has no room for that beside 篩選, so there
+   * they go up to the row of the tabs. They are moved rather than duplicated,
+   * so there is only ever one element to write the number into — `el.count`
    * keeps pointing at the same node wherever it lands.
    */
-  function initCountPlacement() {
+  function placeToolbar() {
     var head = document.getElementById('browse-head');
     var toolbar = document.querySelector('.toolbar');
     if (!head || !toolbar || !el.count || !window.matchMedia) return;
+    var views = toolbar.querySelector('.viewtoggle');
     var narrow = window.matchMedia('(max-width: 900px)');
 
     function place() {
       if (narrow.matches) {
-        if (el.count.parentNode !== head) head.appendChild(el.count);
+        if (el.count.parentNode !== head) head.append(views, el.count);
       } else if (el.count.parentNode !== toolbar) {
         toolbar.insertBefore(el.count, toolbar.firstChild);
+        toolbar.querySelector('.toolbar-right').appendChild(views);
       }
     }
     place();

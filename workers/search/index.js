@@ -290,7 +290,9 @@ export default {
           'x-d1-queries': String(meter.queries),
         });
       }
-      const rows = heldParam === 'off' || sort !== 'relevance'
+      const rows = sort === 'year'
+        ? await oldestPage(metered, where, filters, limit, offset)
+        : heldParam === 'off' || sort !== 'relevance'
         ? await page(metered, where, sort, limit, offset)
         : await heldFirstPage(metered, where, sort, limit, offset);
       const [placed, total, facets] = await Promise.all([
@@ -395,8 +397,9 @@ export function order(sort, hasMatch) {
   switch (sort) {
     case 'title': return t;
     case 'title-desc': return 'b.zh_first, b.title_display DESC';
+    // Within a year, books with a cover first. Undated ones: oldestPage().
     case 'year': return "b.year, b.cover = '', " + t;
-    case 'year-desc': return "b.year DESC, b.cover = '' DESC, b.zh_first DESC, b.title_display DESC";
+    case 'year-desc': return "b.year DESC, b.cover = '', " + t;
     case 'publisher': return "b.publisher, b.cover = '', " + t;
     default: return hasMatch ? RELEVANCE : "b.cover = '', " + t;
   }
@@ -496,6 +499,32 @@ export async function page(env, where, sort, limit, offset) {
     ' ORDER BY ' + order(sort, !!where.match) + ' LIMIT ? OFFSET ?';
   const res = await env.DB.prepare(sql).bind(...where.params, limit, offset).all();
   return res.results || [];
+}
+
+/**
+ * Oldest first, with undated books at the end.
+ *
+ * An ORDER BY that says so reads every row, so the dated books are asked for,
+ * and the undated ones only once those run out.
+ *
+ * With nothing but a language chosen, as the site opens, SQLite would take the
+ * language's index and sort all of it. The + keeps it off that one, so that it
+ * walks the years and stops when the page is full. Newest first gains nothing
+ * from either: undated is last by itself, and one recent year is so large that
+ * sorting it costs as much as sorting the language.
+ */
+export async function oldestPage(env, where, filters, limit, offset) {
+  const only = (sql, clause) => ({ ...where, sql: (sql ? sql + ' AND ' : ' WHERE ') + clause });
+  const walk = !where.match && Object.keys(filters).join() === 'language'
+    ? where.sql.replace(FACET_SQL.language, '+' + FACET_SQL.language)
+    : where.sql;
+  const dated = only(walk, 'b.year IS NOT NULL');
+  const top = await page(env, dated, 'year', limit, offset);
+  if (top.length === limit) return top;
+  const before = top.length || !offset
+    ? offset + top.length
+    : (await env.DB.prepare('SELECT COUNT(*) AS n FROM ' + dated.from + dated.sql).bind(...dated.params).first()).n;
+  return top.concat(await page(env, only(where.sql, 'b.year IS NULL'), 'year', limit - top.length, Math.max(0, offset - before)));
 }
 
 const COUNTS_PAGE = 20000;

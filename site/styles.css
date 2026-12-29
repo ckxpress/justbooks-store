@@ -445,9 +445,12 @@ a {
   display: none;
   grid-column: 1 / -1;
 }
-.filters-toggle {
+.filters-toggle,
+.sheet-shade,
+.sheet-close,
+.sheet-foot,
+.on-narrow {
   display: none;
-  grid-column: 1 / -1;
 }
 /* Tabs: 篩選 | 瀏覽 over the books, and 我的帳戶 | 交易 (.my-tabs). */
 .tab,
@@ -804,6 +807,13 @@ button.tab {
 .facet-more {
   margin-top: 6px;
   font-size: 12px;
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
 }
 
 /* ---------- toolbar ---------- */
@@ -1519,30 +1529,172 @@ a.tag-link:focus-visible {
   .sidebar h2 {
     display: block;
   }
+  .on-narrow {
+    display: inline;
+  }
+  .on-wide {
+    display: none;
+  }
+  .browse-head .viewtoggle {
+    margin-left: auto;
+  }
+  .browse-head .viewtoggle + .count {
+    flex-basis: 100%;
+  }
+  /* 篩選 and 排序, side by side and of one height. */
+  .toolbar-right {
+    flex: 1 1 100%;
+    align-items: stretch;
+  }
   .filters-toggle {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    justify-self: start;
-    flex: 0 0 auto;
-  }
-  /* Only .toolbar-right is left in the toolbar here, so give it the full
-     width and let it keep 排序 left and the view switch right. */
-  .toolbar-right {
-    flex: 1 1 100%;
-    justify-content: space-between;
-  }
-  .sidebar {
-    display: none;
-    position: static;
-    max-height: none;
+    gap: 7px;
+    flex: none;
+    min-height: 44px;
+    padding: 0 14px 0 11px;
+    font: 600 15px/1 var(--sans);
+    color: var(--text);
     background: var(--bg-elev);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 14px 16px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    cursor: pointer;
   }
-  .sidebar.open {
+  .filters-toggle svg,
+  .sheet-close svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+  }
+  .filters-toggle .badge {
+    line-height: 18px;
+  }
+  .toolbar-right .select {
+    flex: 0 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .toolbar-right .select select {
+    min-width: 0;
+    height: 100%;
+  }
+
+  /* The filters, over the books from the foot of the screen. */
+  .sheet-open {
+    overflow: hidden;
+  }
+  .sheet-open .sheet-shade {
     display: block;
+    position: fixed;
+    z-index: 50;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+  }
+  .sidebar,
+  .search-bar:not([hidden]) ~ #browse-view .sidebar {
+    display: none;
+    position: fixed;
+    z-index: 51;
+    inset: auto 0 0;
+    max-width: 620px;
+    max-height: 85vh;
+    max-height: 85dvh;
+    margin: 0 auto;
+    padding: 0;
+    overflow: hidden;
+    background: var(--bg-elev);
+    border-radius: 16px 16px 0 0;
+    box-shadow: var(--shadow);
+    outline: none;
+  }
+  .sidebar.open,
+  .search-bar:not([hidden]) ~ #browse-view .sidebar.open {
+    display: flex;
+    flex-direction: column;
+    animation: sheet-up 0.2s ease-out;
+  }
+  .sidebar .sidebar-head {
+    flex: none;
+    margin: 0;
+    padding: 6px 6px 6px 20px;
+  }
+  .sidebar h2 {
+    font-size: 17px;
+    letter-spacing: 0;
+    color: var(--text);
+  }
+  .sidebar-reset {
+    padding: 12px 10px;
+    font-size: 15px;
+  }
+  .sheet-close {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    color: var(--text);
+    background: none;
+    border: 0;
+    cursor: pointer;
+  }
+  .sidebar #facets {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0 20px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .sheet-foot {
+    display: block;
+    flex: none;
+    padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+  }
+  .sheet-foot .btn {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 46px;
+    font-size: 16px;
+    text-align: center;
+  }
+  /* Sized for a finger, and one thing scrolls rather than a list in a list. */
+  .sidebar .facet {
+    padding: 0;
+  }
+  .sidebar .facet:first-child {
+    border-top: 0;
+  }
+  .sidebar .facet > summary {
+    padding: 14px 0;
+    font-size: 15px;
+  }
+  .sidebar .facet[open] {
+    padding-bottom: 12px;
+  }
+  .sidebar .facet-body {
+    max-height: none;
+    margin-top: 0;
+  }
+  .sidebar .opt {
+    gap: 12px;
+    padding: 9px 0;
+    font-size: 15px;
+  }
+  .sidebar .opt input {
+    width: 20px;
+    height: 20px;
+  }
+  .sidebar .opt .n {
+    font-size: 13px;
+  }
+  .sidebar .facet-more {
+    padding: 8px 0;
+    font-size: 15px;
   }
   .detail-head {
     grid-template-columns: 130px minmax(0, 1fr);
