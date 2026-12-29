@@ -47,7 +47,9 @@ final class PhoneTests: XCTestCase {
     private let splashOver = "!document.documentElement.classList.contains('splash')"
 
     func test1TheSiteOpensAsAnInstalledApp() async throws {
-        try await until("document.documentElement.classList.contains('splash')", 30)
+        // The page's own launch screen has begun. It can be over in a second,
+        // before a slow Mac gets to look, so this asks for the note it leaves.
+        try await until("sessionStorage.getItem('splashed') === '1'", 30)
         try await shot("1-launch")
         try await until(books)
         try await until(splashOver)
