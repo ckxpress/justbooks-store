@@ -1368,6 +1368,7 @@
       renderClaims(box.querySelector('#mk-claims'));
       if (payOn) renderPayouts(box.querySelector('#mk-payouts'));
       renderAdmin(box.querySelector('#mk-admin'));
+      sawAdmin(u.until);
     }).catch(function (err) { handle(err, box); });
   }
 
@@ -1398,7 +1399,7 @@
           b.disabled = true;
           (b.dataset.hide === 'cover' ? removeCover(b.dataset.id) : b.dataset.hide ? call('POST', '/api/admin/hide', { kind: b.dataset.hide, id: b.dataset.id }) : Promise.resolve()).then(function () {
             return call('POST', '/api/admin/reports/' + encodeURIComponent(row.dataset.reportId));
-          }).then(function () { renderReports(host); }, function (err) { b.disabled = false; handle(err, row); });
+          }).then(function () { renderReports(host); checkNews(true); }, function (err) { b.disabled = false; handle(err, row); });
         });
       });
     }, function (err) { handle(err, host); });
@@ -1970,7 +1971,7 @@
           (waiting.filter(function (c) { return c.kind + ':' + c.page.name === li.dataset.page; }).length > 1 ? '其他人對' + words.this + '的申請會同時被拒絕。' : '') + '確定？', refused: '拒絕這項申請？', ended: '取消這位書友的管理權？頁面內容會保留。' }[to])) return;
         b.disabled = true;
         call('POST', '/api/admin/claims/' + encodeURIComponent(li.dataset.claim), { status: to })
-          .then(function (d) { renderClaims(host, d); }, function (err) { b.disabled = false; handle(err, li); });
+          .then(function (d) { renderClaims(host, d); checkNews(true); }, function (err) { b.disabled = false; handle(err, li); });
       });
     });
   }
@@ -2128,9 +2129,11 @@
           b.textContent = back ? '退款中…' : '轉賬中…';
           call('POST', '/api/admin/payouts/' + encodeURIComponent(b.dataset.auto) + '/auto').then(function () {
             renderPayouts(host);
+            checkNews(true);
           }, function (err) {
             alert((back ? '自動退款失敗：' : '自動轉賬失敗：') + err.message);
             renderPayouts(host);
+            checkNews(true);
           });
         });
       });
@@ -2142,6 +2145,7 @@
           if (ref === null) return;
           busy(b, call('POST', '/api/admin/payouts/' + encodeURIComponent(b.dataset.id), { done: b.dataset.settle, ref: ref })).then(function () {
             renderPayouts(host);
+            checkNews(true);
           }, function (err) { handle(err, host); });
         });
       });
@@ -2150,7 +2154,9 @@
 
   /* The dot, while an order's status has changed and the member has not seen it
      since, on its own page or in the list: on 帳戶 in the menu and on the 交易 tab, with how many
-     such orders there are, and in the list on the order itself. The API keeps track (workers/search/news.js). */
+     such orders there are, and in the list on the order itself. For an admin the
+     number on 帳戶 also counts what came to 管理 since they last looked, as does
+     that tab. The API keeps track (workers/search/news.js). */
   var NEWS_EVERY = 60000;
   var newsAsked = 0; // when
   var newsTurn = 0; // the latest question or answer; an older answer is dropped
@@ -2158,27 +2164,40 @@
   function showNews(orders, lists) {
     newsTurn++;
     showListNews(lists);
-    var n = orders + (lists.lists || 0) + (lists.waiting || 0);
+    var admin = lists.admin || { open: 0, fresh: 0 };
+    var n = orders + (lists.lists || 0) + admin.fresh;
     var account = document.getElementById('account-link');
     var label = '帳戶' + (n ? '（' + n + ' 項更新）' : '');
     var few = n > 9 ? '9+' : String(n || '');
     if (n) account.dataset.news = few; // the style sheet draws it
     else delete account.dataset.news;
     account.setAttribute('aria-label', label);
-    var tab = document.getElementById('trades-news');
-    tab.innerHTML = orders ? (orders > 9 ? '9+' : orders) + '<span class="sr-only"> 項有更新</span>' : '';
-    tab.hidden = !orders;
+    badge('trades-news', orders, '項有更新');
+    badge('admin-news', admin.fresh, '項新增');
+    badge('admin-count', admin.open, '項待處理');
   }
 
-  /* Under the tabs: a list of books the member uploaded has been decided, or
-     for an admin, some wait for that. */
+  function badge(id, n, what) {
+    var at = document.getElementById(id);
+    at.innerHTML = n ? (n > 9 ? '9+' : n) + '<span class="sr-only"> ' + what + '</span>' : '';
+    at.hidden = !n;
+  }
+
+  /* An admin is looking at 管理 as it was at `until`: what is there is not new
+     any more, and the grey count of what still waits takes the mint one's place. */
+  function sawAdmin(until) {
+    newsAsked = Date.now();
+    var turn = ++newsTurn;
+    call('POST', '/api/admin/seen', { until: until }).then(function (d) {
+      if (turn === newsTurn && signedIn()) showNews(d.orders, d);
+    }, function () { /* counted again next time */ });
+  }
+
+  /* Under the tabs: a list of books the member uploaded has been decided. */
   function showListNews(d) {
     var at = document.getElementById('lists-news');
-    at.innerHTML = [
-      d.lists && '<span><a href="#/list">你上載的書單有結果了</a></span>',
-      d.waiting && '<span class="to-admin"><a href="#/admin">有 ' + d.waiting + ' 份書友的書單等待批核</a></span>',
-    ].filter(Boolean).join('');
-    at.hidden = !at.innerHTML;
+    at.innerHTML = d.lists ? '<a href="#/list">你上載的書單有結果了</a>' : '';
+    at.hidden = !d.lists;
   }
 
   /* Asked as the reader moves about and comes back to the page, at most once a

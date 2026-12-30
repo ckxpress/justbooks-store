@@ -87,6 +87,36 @@ site asks when it opens, and as the reader moves about or comes back to it, at
 most once a minute. The number on the picture also counts decisions on the
 member's lists of books ([adding-books.md](adding-books.md)).
 
+## 管理: the admins' dot, and what waits
+
+For an admin the number on the picture also counts what came to 管理 since they
+last looked there: reports, members' lists, claims to publishers' and authors'
+pages, and payouts or refunds to make by hand. The 管理 tab shows the same number
+in mint. Opening the tab clears it (`admin_seen`, one row an admin), and the tab
+then shows in grey how many still wait. `workers/search/admin-items.js` counts
+them. A refund Airwallex is working on does not count; a book posted 14 days ago
+and never confirmed does, from its 14th day.
+
+## The daily email
+
+At 8 in the morning in Hong Kong (`crons` in `wrangler.toml`),
+`workers/search/daily-mail.js` writes to each active member who has something to
+do, and to nobody else:
+
+- a seller with a book to post (paid, or free), or an old request to answer;
+- a buyer with a book that was posted and that they have not marked 已收到;
+- an admin with anything waiting on 管理, new or not.
+
+Orders not paid yet are left out: they lapse in 30 minutes. The email names the
+books and links to each order, and says nothing about the other person.
+`daily_mail` keeps the day of each member's last one, so nobody gets two.
+
+It is sent by [Cloudflare Email Service](https://developers.cloudflare.com/email-service/)
+from staff@justbooks.store, which needs Workers Paid (3,000 emails a month
+included) and one step by hand: Cloudflare → Compute → Email Service → Email
+Sending → **Onboard Domain** → justbooks.store. Until then nothing is sent and the
+cron run shows as failed in the Worker's logs.
+
 ## How it fits together
 
 ```

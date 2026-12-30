@@ -1582,7 +1582,7 @@ env.OPEN_SIGNUP = '';
     for (const word of ['vera@example.com', '維拉書友', '維拉的簡介', '維拉的備註', '維拉的訊息', 'VERA WONG', '93456780']) if (text.includes(word)) left.push(name + ': ' + word);
   }
   check('nothing personal is left in any table', left.length === 0, left);
-  for (const t of ['shelves', 'payout_accounts', 'sf_points', 'avatars', 'usernames', 'blocks', 'accepted_terms', 'order_news', 'after_sale', 'sold_books']) {
+  for (const t of ['shelves', 'payout_accounts', 'sf_points', 'avatars', 'usernames', 'blocks', 'accepted_terms', 'order_news', 'admin_seen', 'daily_mail', 'after_sale', 'sold_books']) {
     check('no row of theirs in ' + t, !db.prepare('SELECT 1 FROM ' + t + ' WHERE uid = ?').get('leaver-v'));
   }
   check('an unused invite goes too', !db.prepare('SELECT 1 FROM invites WHERE code = ?').get(spare));
@@ -2254,7 +2254,7 @@ env.OPEN_SIGNUP = '';
     r = await mine([lines[0], { title: '山中來信', same: 'ncl-2025:w1' }], { save: true, own: true, list: id });
     check('nothing waits twice', states(r) === 'waiting have' && !r.json.results[0].sent && r.json.shelved === 1, r);
     check('nor goes on the shelf twice', (await mine([{ title: '山中來信', same: 'hkpl-2025:w1' }], { save: true, own: true })).json.shelved === 0);
-    check('the shop is told', (await news(K)).waiting === 1 && (await call('GET', '/api/me', K)).json.user.lists === 1 && (await news(G)).waiting === 0);
+    check('the shop is told', (await news(K)).admin.fresh >= 1 && (await call('GET', '/api/me', K)).json.user.lists === 1 && (await news(G)).admin === undefined);
     r = await call('GET', '/api/admin/lists', K);
     check('and sees who sent it, and what', r.json.lists.length === 1 && r.json.lists[0].left === 2 && r.json.lists[0].email === 'g@example.com' &&
       (await call('GET', '/api/admin/lists/' + id, K)).json.books.map((b) => b.title).join() === '燈塔通訊 第 3 期,燈塔通訊 第 4 期', r);
@@ -2485,6 +2485,83 @@ env.OPEN_SIGNUP = '';
   env.__authOpts.fetch = signIns;
   check('a cover outlives the account, without its name', r.status === 200 && cover('hkpl-2025:c3') !== '' && (await get(cover('hkpl-2025:c3'))).status === 200 &&
     !db.prepare("SELECT 1 FROM covers WHERE uid = 'cover-m'").get(), r);
+  env.OPEN_SIGNUP = '';
+}
+
+/* ---- 管理's dot, and the daily email */
+{
+  env.OPEN_SIGNUP = '1';
+  // Only what is made here counts.
+  db.exec("UPDATE reports SET status = 'closed'; UPDATE member_lists SET status = 'refused' WHERE status = 'open';" +
+    " UPDATE publisher_claims SET status = 'refused' WHERE status = 'open'; UPDATE author_claims SET status = 'refused' WHERE status = 'open';" +
+    " UPDATE requests SET status = 'cancelled' WHERE status IN ('asked', 'accepted', 'posted');" +
+    " UPDATE payments SET status = 'refunded' WHERE status IN ('payout_due', 'refund_due', 'paid', 'pending'); DELETE FROM refund_attempts; DELETE FROM admin_seen");
+  const S = await token('mail-seller', 'mail-seller@example.com');
+  const Y = await token('mail-buyer', 'mail-buyer@example.com');
+  for (const t of [S, Y]) await call('GET', '/api/me', t);
+  const NOW = Date.now();
+  const ago = (days) => new Date(NOW - days * 86400000).toISOString();
+  const order = (id, status, price, pay, days = 1) => {
+    db.prepare("INSERT INTO copies (id, book_id, uid, price, status, created_at, updated_at) VALUES (?, 'hkpl-2025:1', 'mail-seller', ?, 'reserved', ?, ?)").run('c-' + id, price, ago(days), ago(days));
+    db.prepare("INSERT INTO requests (id, copy_id, book_id, buyer_uid, seller_uid, status, created_at, updated_at) VALUES (?, ?, 'hkpl-2025:1', 'mail-buyer', 'mail-seller', ?, ?, ?)").run(id, 'c-' + id, status, ago(days), ago(days));
+    if (pay) db.prepare("INSERT INTO payments (id, request_id, buyer_uid, seller_uid, amount, status, created_at, updated_at) VALUES (?, ?, 'mail-buyer', 'mail-seller', ?, ?, ?, ?)").run('p-' + id, id, price, pay, ago(days), ago(days));
+  };
+  const dot = async (t = K) => (await call('GET', '/api/me/news', t)).json.admin;
+  const is = (d, open, fresh) => d.open === open && d.fresh === fresh;
+  const lookAt = (until) => call('POST', '/api/admin/seen', K, { until });
+
+  check('nothing waits on 管理', is(await dot(), 0, 0), await dot());
+  db.prepare("INSERT INTO reports (id, uid, kind, target, about_uid, reason, created_at) VALUES ('m1', 'mail-buyer', 'user', 'mail-seller', 'mail-seller', 'other', ?)").run(ago(1));
+  order('m-owed', 'received', 50, 'payout_due');
+  check('a report and money owed do, and are new', is(await dot(), 2, 2), await dot());
+  check('members hear nothing of it', await dot(S) === undefined && (await call('POST', '/api/admin/seen', S, {})).status === 403);
+  const { until } = (await call('GET', '/api/me', K)).json.user;
+  let r = await lookAt(until);
+  check('once looked at they wait, but are not new', is(r.json.admin, 2, 0) && is(await dot(), 2, 0), r);
+  await lookAt(ago(5));
+  check('an older look does not bring them back', is(await dot(), 2, 0), await dot());
+  db.prepare("INSERT INTO publisher_claims (id, uid, publisher, note, created_at) VALUES ('m2', 'mail-buyer', '商務', 'x', ?)").run(new Date(Date.now() + 1000).toISOString());
+  check('what comes later is new', is(await dot(), 3, 1), await dot());
+  await lookAt('9999');
+  db.prepare("UPDATE publisher_claims SET created_at = ? WHERE id = 'm2'").run(new Date(Date.now() + 1000).toISOString());
+  check('nobody can look into the future', is(await dot(), 3, 1), await dot());
+  order('m-back', 'cancelled', 60, 'refund_due');
+  const refund = (status) => db.prepare("INSERT OR REPLACE INTO refund_attempts (payment_id, refund_id, status, at) VALUES ('p-m-back', 'rf', ?, ?)").run(status, new Date(Date.now() + 1000).toISOString());
+  refund('RECEIVED');
+  check('a refund under way needs nobody', is(await dot(), 3, 1), await dot());
+  refund('FAILED');
+  check('one that failed does, from then on', is(await dot(), 4, 2), await dot());
+  order('m-stale', 'posted', 70, 'paid', 15);
+  check('so does a book nobody confirmed in 14 days', (await dot()).open === 5, await dot());
+
+  order('m-free', 'accepted', 0);
+  order('m-paid', 'accepted', 80, 'paid');
+  order('m-unpaid', 'accepted', 90, 'pending');
+  const box = [];
+  env.EMAIL = { send: async (m) => { box.push(m); return { messageId: 'x' }; } };
+  const eight = Date.parse('2027-01-05T00:00:00Z');
+  const run = (at) => worker.scheduled({ scheduledTime: at }, env).then(() => '', (err) => err.message);
+  const to = (who) => box.filter((m) => m.to === who + '@example.com');
+  check('the daily email goes out', await run(eight) === '' && box.length === 3, box);
+  const [sold] = to('mail-seller');
+  check('to a seller with books to post, and not the unpaid one', /m-free/.test(sold.text) && /m-paid/.test(sold.text) && !/m-unpaid|m-stale|管理/.test(sold.text) && sold.subject === '你有 2 項待辦事項', sold);
+  check('to a buyer with a book to confirm', /m-stale/.test(to('mail-buyer')[0].text) && /已收到/.test(to('mail-buyer')[0].html) && !/m-paid/.test(to('mail-buyer')[0].text), to('mail-buyer'));
+  check('to the admin, with what waits', /舉報：1 項/.test(to('k')[0].text) && /待轉賬／退款：3 項/.test(to('k')[0].text) && to('k')[0].subject === '你有 5 項待辦事項', to('k'));
+  check('from the shop\'s own address', box.every((m) => m.from.email === 'staff@justbooks.store'));
+  await run(eight + 60000);
+  check('once a day', box.length === 3, box.length);
+  db.exec("UPDATE requests SET status = 'cancelled' WHERE id IN ('m-free', 'm-paid')");
+  db.exec("UPDATE users SET status = 'suspended' WHERE uid = 'mail-buyer'");
+  await run(eight + 86400000);
+  check('and not once there is nothing to do, or to a suspended member', box.length === 4 && to('k').length === 2, box.length);
+
+  env.EMAIL.send = async () => { throw Object.assign(new Error('no'), { code: 'E_SENDER_DOMAIN_NOT_AVAILABLE' }); };
+  const said = await run(eight + 2 * 86400000);
+  check('a refused send fails the run, without an address in it', /E_SENDER_DOMAIN_NOT_AVAILABLE/.test(said) && !/@/.test(said), said);
+  env.EMAIL.send = async (m) => { box.push(m); };
+  await run(eight + 2 * 86400000);
+  check('and can be tried again that day', box.length === 5, box.length);
+  delete env.EMAIL;
   env.OPEN_SIGNUP = '';
 }
 

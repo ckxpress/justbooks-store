@@ -18,6 +18,7 @@
  */
 
 import { avatarImage, handleMarket } from './market.js';
+import { sendDaily } from './daily-mail.js';
 import { asBooks, COLUMNS, findBook, isbnSearch, listNumbers, withPaths } from './book.js';
 import { authorPage, bookPage, publisherPage, userPage } from './page.js';
 import { listAuthors } from './author.js';
@@ -36,7 +37,7 @@ export { asBooks, COLUMNS, findBook, isbnSearch, withPaths };
  * repository. Deploys now go through .github/workflows/worker.yml (wrangler
  * bundles market.js, auth.js and record.js with the shared site and tools
  * modules), so pasting this one file into the dashboard no longer works. */
-const VERSION = '2026-12-29b';
+const VERSION = '2026-12-30a';
 
 const PAGE_MAX = 60;
 
@@ -147,6 +148,10 @@ function corsFor(request) {
 }
 
 export default {
+  /** The cron trigger in wrangler.toml. */
+  async scheduled(event, env) {
+    await sendDaily(env, event.scheduledTime);
+  },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') {

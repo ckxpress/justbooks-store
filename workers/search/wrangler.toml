@@ -41,6 +41,14 @@ region = "aws:ap-southeast-1"
 [ai]
 binding = "AI"
 
+# The daily email (daily-mail.js): 00:00 UTC is 8 in the morning in Hong Kong.
+[triggers]
+crons = ["0 0 * * *"]
+
+[[send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["staff@justbooks.store"]
+
 # The web API key from site/auth-config.js, public by design. Deleting an
 # account has to ask Firebase to delete the sign-in too (delete-account.js).
 [vars]

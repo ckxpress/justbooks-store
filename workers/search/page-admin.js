@@ -314,10 +314,6 @@ export async function picture(env, kind, id) {
 
 /* ------------------------------------------------------------------ the shop's admins */
 
-export function openClaims(env) {
-  return env.DB.prepare('SELECT ' + KINDS.map((kind) => `(SELECT COUNT(*) FROM ${kind}_claims WHERE status = 'open')`).join(' + ') + ' AS n').first('n');
-}
-
 /** What is waiting, oldest first, then who runs what now. */
 export async function listClaims(ctx) {
   const { env } = ctx;

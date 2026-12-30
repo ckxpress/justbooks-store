@@ -17,7 +17,7 @@ import { verifyIdToken, bearer, AuthError } from './auth.js';
 import { BOOK_COLUMNS, COMMUNITY } from './record.js';
 import { addBook, addList, bookToCorrect, correctBook, hideBooks, listed, undoCorrection, LIST_BODY } from './books.js';
 import {
-  addMemberList, decideList, hideList, listBooks, myLists, seenLists, waitingLists, withdrawList, SHELF_MAX, listNews,
+  addMemberList, decideList, hideList, listBooks, myLists, seenLists, waitingLists, withdrawList, SHELF_MAX,
 } from './lists.js';
 import { randomDisplayName } from './display-name.js';
 import { COLUMNS, coversByBook, PAGE, sameBookIds, withPaths } from './book.js';
@@ -29,15 +29,16 @@ import { coverRights, coversOf, dropCover, putCover, COVER_BODY, PAGE_COVER } fr
 import { lookup } from './lookup.js';
 import { deleteAccount } from './delete-account.js';
 import { addDevice, dropDevice, tell } from './push.js';
-import { countNews, news, paymentNews, seen, seenInList } from './news.js';
+import { adminItems, OWED, sawAdmin, staleAt } from './admin-items.js';
+import { countNews, news, otherNews, paymentNews, seen, seenInList } from './news.js';
 import { afterSale, answerSold, chooseAfterSale, soldBook, SOLD } from './sold.js';
 import { offensive, offensiveUsername } from './words.js';
 import {
   TERMS, termsAccepted, mustAcceptTerms, acceptTerms, blockedList, blockedBetween, setBlock,
-  addReport, openReports, listReports, closeReport,
+  addReport, listReports, closeReport,
 } from './safety.js';
 import {
-  pageBooks, pageFor, myPages, runsAny, addClaim, dropClaim, editPage, openClaims, listClaims, decideClaim, LOGO_CHARS,
+  pageBooks, pageFor, myPages, runsAny, addClaim, dropClaim, editPage, listClaims, decideClaim, LOGO_CHARS,
 } from './page-admin.js';
 import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError, STATEMENT_NAME } from './pay.js';
 import { autoRefund, catchUpRefunds, refundOrders, refundsEnabled, syncRefund } from './refunds.js';
@@ -165,6 +166,7 @@ export async function handleMarket(request, env, respond, later) {
     else if (seg[0] === 'requests' && seg[1] && seg[2] && method === 'POST') out = await moveRequest(ctx, seg[1], seg[2]);
     else if (path === '/api/admin/hide' && method === 'POST') out = await adminHide(ctx, await body(request));
     else if (path === '/api/admin/uncorrect' && method === 'POST') { adminOnly(ctx); out = await undoCorrection(ctx, write, String((await body(request)).id || '')); }
+    else if (path === '/api/admin/seen' && method === 'POST') { adminOnly(ctx); await sawAdmin(env, ctx.user.uid, String((await body(request)).until || '')); out = await countNews(ctx); }
     else if (path === '/api/admin/recent' && method === 'GET') out = await adminRecent(ctx);
     else if (path === '/api/admin/reports' && method === 'GET') { adminOnly(ctx); out = await listReports(ctx); }
     else if (seg[0] === 'admin' && seg[1] === 'reports' && seg[2] && method === 'POST') { adminOnly(ctx); out = await closeReport(ctx, write, seg[2]); }
@@ -377,8 +379,9 @@ function avatarPath(id) {
 async function getMe(ctx) {
   const { env, user: u } = ctx;
   const admin = isAdmin(u);
+  const until = nowIso(); // see sawAdmin()
   // Asked together: one after another, each waits for the one before.
-  const [payout, point, hidden, sale, blocked, agreed, runs, reports, claims, lists] = await Promise.all([
+  const [payout, point, hidden, sale, blocked, agreed, runs, waiting] = await Promise.all([
     env.DB.prepare('SELECT fps_id, name FROM payout_accounts WHERE uid = ?').bind(u.uid).first(),
     sfPointOf(env, u.uid),
     shelfPrivate(env, u.uid),
@@ -386,9 +389,7 @@ async function getMe(ctx) {
     blockedList(env, u.uid),
     termsAccepted(env, u.uid),
     admin || runsAny(env, u.uid),
-    admin && openReports(env),
-    admin && openClaims(env),
-    admin && listNews(ctx),
+    admin && adminItems(env, u.uid),
   ]);
   return {
     user: {
@@ -400,7 +401,7 @@ async function getMe(ctx) {
       terms_due: agreed ? '' : TERMS,
       // Whether to offer to correct books: any page they run, or all of them.
       corrects: runs,
-      ...(admin ? { reports, claims, lists: lists.waiting } : {}),
+      ...(admin ? { reports: waiting.reports.open, claims: waiting.claims.open, lists: waiting.lists.open, until } : {}),
     },
     payments: paymentsEnabled(env),
   };
@@ -1368,7 +1369,7 @@ async function myRequests(ctx) {
   return {
     requests: rows.map((r) => ({ ...r, news: !!r.news, cover: r.cover || covers.get(r.book_id) || '', role: r.buyer_uid === ctx.user.uid ? 'buyer' : 'seller' })),
     until,
-    ...await listNews(ctx),
+    ...await otherNews(ctx),
   };
 }
 
@@ -1543,7 +1544,6 @@ async function webhook(ctx) {
 async function adminPayouts(ctx) {
   if (!isAdmin(ctx.user)) throw new HttpError(403, 'admins only');
   await catchUpRefunds(ctx.env);
-  const stale = new Date(Date.now() - 14 * 86400000).toISOString();
   const res = await ctx.env.DB.prepare(
     'SELECT p.*, r.book_id, r.status AS request_status, r.updated_at AS request_updated, b.title_display AS title,' +
     ' us.name AS seller_name, us.email AS seller_email, ub.name AS buyer_name, ub.email AS buyer_email, ub.phone AS buyer_phone,' +
@@ -1554,10 +1554,8 @@ async function adminPayouts(ctx) {
     ' LEFT JOIN refund_attempts ra ON ra.payment_id = p.id' +
     ' LEFT JOIN users us ON us.uid = p.seller_uid LEFT JOIN users ub ON ub.uid = p.buyer_uid' +
     ' LEFT JOIN payout_accounts pa ON pa.uid = p.seller_uid' +
-    " WHERE p.status IN ('payout_due', 'refund_due')" +
-    "  OR (p.status = 'paid' AND r.status = 'posted' AND r.updated_at < ?)" +
-    ' ORDER BY p.updated_at LIMIT 200'
-  ).bind(stale).all();
+    ' WHERE ' + OWED + ' ORDER BY p.updated_at LIMIT 200'
+  ).bind(staleAt()).all();
   return {
     auto: payoutsEnabled(ctx.env),
     auto_refund: refundsEnabled(ctx.env),

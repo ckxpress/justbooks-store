@@ -78,8 +78,8 @@ file that 匯出書架 saves goes in there too. It differs from a publisher's li
   what the catalogue has at once, new books when they are added.
 - 2,000 books a day. A refused or withdrawn list does not count.
 - The member sees each list, and why one was refused, on `#/list`. A decision
-  counts in the dot on their picture until they look, and so do waiting lists
-  for the admins.
+  counts in the dot on their picture until they look. For the admins, waiting lists count on 管理
+  ("管理" in [marketplace.md](marketplace.md)).
 
 ## Corrections
 

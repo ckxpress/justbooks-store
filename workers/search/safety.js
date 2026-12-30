@@ -111,10 +111,6 @@ export async function addReport(ctx, write, id, input) {
   return { ok: true, existing: false };
 }
 
-export function openReports(env) {
-  return env.DB.prepare("SELECT COUNT(*) AS n FROM reports WHERE status = 'open'").first('n');
-}
-
 /** For the admins: what is waiting, oldest first, with what it is about. */
 export async function listReports(ctx) {
   const res = await ctx.env.DB.prepare(

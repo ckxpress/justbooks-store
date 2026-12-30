@@ -98,7 +98,7 @@ export async function deleteAccount(ctx, expireUnpaid) {
     run('DELETE FROM copies WHERE uid = ?1 AND id NOT IN (SELECT copy_id FROM requests WHERE seller_uid = ?1)', uid),
     run("UPDATE copies SET status = 'gone', note = '', district = NULL, updated_at = ?2 WHERE uid = ?1", uid, at),
     run("UPDATE messages SET body = '（訊息已刪除）' WHERE sender_uid = ?", uid),
-    ...['shelves', 'private_shelves', 'payout_accounts', 'sf_points', 'avatars', 'photo_reads', 'outside_lookups', 'blocks', 'accepted_terms', 'devices', 'order_news', 'after_sale', 'sold_books', 'publisher_claims', 'author_claims']
+    ...['shelves', 'private_shelves', 'payout_accounts', 'sf_points', 'avatars', 'photo_reads', 'outside_lookups', 'blocks', 'accepted_terms', 'devices', 'order_news', 'admin_seen', 'daily_mail', 'after_sale', 'sold_books', 'publisher_claims', 'author_claims']
       .map((table) => run('DELETE FROM ' + table + ' WHERE uid = ?', uid)),
     // Books of theirs still waiting to be added are not. Those added stay.
     run('DELETE FROM list_books WHERE list IN (SELECT id FROM member_lists WHERE uid = ?)', uid),

@@ -212,12 +212,10 @@ export async function withdrawList(ctx, id) {
   return myLists(ctx);
 }
 
-/** For the dot on the site: lists decided since the member looked, and for an
- * admin the lists that wait for one. */
+/** For the dot on the site: lists decided since the member looked. */
 export async function listNews({ env, user }) {
   const lists = await env.DB.prepare('SELECT COUNT(*) AS n FROM member_lists WHERE uid = ? AND news = 1').bind(user.uid).first('n');
-  const waiting = isAdmin(user) ? await env.DB.prepare("SELECT COUNT(*) AS n FROM member_lists WHERE status = 'open'").first('n') : 0;
-  return { lists: lists || 0, waiting: waiting || 0 };
+  return { lists: lists || 0 };
 }
 
 /* ------------------------------------------------------------------ the shop's admins */

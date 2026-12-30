@@ -371,6 +371,19 @@ CREATE TABLE IF NOT EXISTS order_news (
   PRIMARY KEY (uid, request_id)
 );
 
+-- When each of the shop's admins last looked at 管理 (workers/search/admin-items.js).
+CREATE TABLE IF NOT EXISTS admin_seen (
+  uid TEXT PRIMARY KEY,
+  at TEXT NOT NULL
+);
+
+-- The last day, in Hong Kong, each member was sent the daily email
+-- (workers/search/daily-mail.js), so that nobody gets it twice.
+CREATE TABLE IF NOT EXISTS daily_mail (
+  uid TEXT PRIMARY KEY,
+  day TEXT NOT NULL
+);
+
 -- What a member wants done with a book on their own shelf once it is sold
 -- (workers/search/sold.js). No row = not chosen yet, so the next sale asks.
 CREATE TABLE IF NOT EXISTS after_sale (

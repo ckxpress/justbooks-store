@@ -359,8 +359,8 @@ a {
   }
 }
 
-/* An order's status changed: a dot on the order, and how many such orders on
-   帳戶 in the menu (and on the 交易 tab, see #trades-news). */
+/* An order's status changed: a dot on the order. 帳戶 in the menu counts such
+   orders and an admin's new items (as do the tabs, see #trades-news). */
 .news-dot {
   display: inline-block;
   width: 10px;
@@ -481,13 +481,15 @@ button.tab {
   font: 11px/1.6 var(--sans);
   vertical-align: middle;
 }
-/* How many are open, in grey. Orders with an update are counted in mint, in its
+/* How many are open, in grey. What is new among them is counted in mint, in its
    place: two numbers side by side would not say which is which. */
-#trades-count {
+#trades-count,
+#admin-count {
   background: var(--bg-sunken);
   color: var(--text-soft);
 }
-#trades-news:not([hidden]) + #trades-count {
+#trades-news:not([hidden]) + #trades-count,
+#admin-news:not([hidden]) + #admin-count {
   display: none;
 }
 
@@ -2922,13 +2924,6 @@ label ~ .scan-sell {
 /* Level with the column under it on 我的帳戶 and 管理. */
 .my-tabs:has([href='#/me'][aria-current], [href='#/admin'][aria-current]) + .lists-news {
   max-width: 560px;
-}
-.lists-news span + span::before {
-  content: ' · ';
-}
-/* 管理 lists them itself. */
-.my-tabs:has([href='#/admin'][aria-current]) + .lists-news .to-admin {
-  display: none;
 }
 .lists-news.off {
   display: none;

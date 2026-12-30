@@ -8,6 +8,7 @@
  * the other.
  */
 
+import { adminNews } from './admin-items.js';
 import { listNews } from './lists.js';
 
 const SIDES = { buyer: 'buyer_uid', seller: 'seller_uid' };
@@ -32,10 +33,16 @@ export function paymentNews(env, side, at, paymentId, status, column, by) {
     paymentId, status, at, by || '');
 }
 
-/** GET /api/me/news: how many orders have something new, and lists (lists.js). */
+/** What the dot counts besides orders: lists (lists.js), and for an admin 管理. */
+export async function otherNews(ctx) {
+  const [lists, admin] = await Promise.all([listNews(ctx), adminNews(ctx)]);
+  return { ...lists, ...admin };
+}
+
+/** GET /api/me/news: how many orders have something new, and the rest. */
 export async function countNews(ctx) {
   const n = await ctx.env.DB.prepare('SELECT COUNT(*) AS n FROM order_news WHERE uid = ?').bind(ctx.user.uid).first('n');
-  return { orders: n || 0, ...await listNews(ctx) };
+  return { orders: n || 0, ...await otherNews(ctx) };
 }
 
 /** POST /api/requests/seen: these orders were just shown in the list, which was
