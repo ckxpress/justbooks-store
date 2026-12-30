@@ -4,7 +4,8 @@
  * name, picture and description it shows, its address, and how to reach them.
  * Nobody gets any rights before that approval.
  *
- * A page has one admin at most. Besides them, the shop's admins can edit every
+ * A publisher's page can have several admins, all with the same rights; an
+ * author's has one at most. Besides them, the shop's admins can edit every
  * page, and end anyone's role. See docs/publisher-pages.md and
  * docs/author-pages.md.
  *
@@ -22,6 +23,8 @@ import { offensive } from './words.js';
 const NAMED = { publisher: publisherNamed, author: authorNamed };
 const BOOKS = { publisher: allPublisherBooks, author: allAuthorBooks };
 const KINDS = Object.keys(NAMED);
+/* Whose pages have one admin at most. */
+const ONE_ADMIN = { publisher: false, author: true };
 
 /** Claims one member may have waiting. */
 export const OPEN_CLAIMS = 10;
@@ -59,11 +62,16 @@ function claimOf(ctx, kind, { names }) {
   ).bind(ctx.user.uid, ...names).first();
 }
 
-/** Whose page it is, or null. Two pages with an admin each can turn out to be
- * of one publisher or author (tools/d1): then the first approved is the one. */
+/** The page's first admin, or null. Two authors' pages with an admin each can
+ * turn out to be of one author (tools/d1): then this is the one who runs it. */
 function adminOf(env, kind, { names }) {
   return env.DB.prepare(`SELECT id, uid FROM ${kind}_claims WHERE status = 'approved' AND ${kind} IN (${holes(names)})` +
     ' ORDER BY decided_at, id LIMIT 1').bind(...names).first();
+}
+
+/** Whether this member runs the page, from what claimOf and adminOf found. */
+function runs(ctx, kind, claim, admin) {
+  return ONE_ADMIN[kind] ? !!admin && admin.uid === ctx.user.uid : !!claim && claim.status === 'approved';
 }
 
 /** What the page's buttons need to know. */
@@ -80,7 +88,7 @@ async function answer(ctx, kind, found) {
     contacts: found.page.contacts,
     claim: claim ? claim.status : '',
     claimed: !!admin,
-    can_edit: ctx.user.role === 'admin' || (!!admin && admin.uid === ctx.user.uid),
+    can_edit: ctx.user.role === 'admin' || runs(ctx, kind, claim, admin),
   };
 }
 
@@ -139,8 +147,7 @@ export async function runsPageOf(ctx, { publisher, authors }) {
     for (const claim of claims) {
       const found = await NAMED[kind](env, claim.recorded);
       if (!found || !recorded[kind].some((name) => found.names.includes(name))) continue;
-      const admin = await adminOf(env, kind, found);
-      if (admin && admin.uid === user.uid) return true;
+      if (!ONE_ADMIN[kind] || (await adminOf(env, kind, found))?.uid === user.uid) return true;
     }
   }
   return false;
@@ -153,7 +160,7 @@ export async function addClaim(ctx, write, kind, id, input) {
   if (!note) throw new ClaimError(400, 'say who you are');
   if (note.length > NOTE_MAX) throw new ClaimError(400, 'note is too long');
   if (await claimOf(ctx, kind, found)) return answer(ctx, kind, found);
-  if (await adminOf(env, kind, found)) throw new ClaimError(409, 'this ' + kind + ' already has an admin');
+  if (ONE_ADMIN[kind] && await adminOf(env, kind, found)) throw new ClaimError(409, 'this ' + kind + ' already has an admin');
   const open = await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${kind}_claims WHERE uid = ? AND status = 'open'`).bind(user.uid).first('n');
   if (open >= OPEN_CLAIMS) throw new ClaimError(429, 'too many claims waiting');
   // OR IGNORE: the button pressed twice.
@@ -327,7 +334,7 @@ export async function listClaims(ctx) {
 
 const DECISIONS = { approved: 'open', refused: 'open', ended: 'approved' };
 
-/** Approving one refuses the others waiting for that page. */
+/** Approving one for an author refuses the others waiting for that page. */
 export async function decideClaim(ctx, write, id, input) {
   const { env, user } = ctx;
   const to = String(input.status || '');
@@ -343,7 +350,7 @@ export async function decideClaim(ctx, write, id, input) {
     env.DB.prepare(`UPDATE ${kind}_claims SET status = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = ?`)
       .bind(to, at, user.uid, id, claim.status),
   ];
-  if (to === 'approved') {
+  if (to === 'approved' && ONE_ADMIN[kind]) {
     const found = await find(ctx, kind, claim.recorded);
     if (await adminOf(env, kind, found)) throw new ClaimError(409, 'this ' + kind + ' already has an admin');
     statements.push(env.DB.prepare(`UPDATE ${kind}_claims SET status = 'refused', decided_at = ?, decided_by = ? WHERE status = 'open' AND id <> ?` +

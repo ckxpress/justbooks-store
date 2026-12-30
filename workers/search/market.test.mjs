@@ -1983,14 +1983,24 @@ env.OPEN_SIGNUP = '';
   check('an admin sees who asks', claim.email === 'p@shanfo.example' && claim.note === '我是編輯' && claim.page.name === '山火出版社' &&
     (await call('GET', '/api/me', K)).json.user.claims === 2 && (await call('GET', '/api/me', P)).json.user.claims === undefined, r);
   r = await call('POST', '/api/admin/claims/' + claim.id, K, { status: 'approved' });
-  check('and approves', r.status === 200 && r.json.claims[0].status === 'approved' && (await call('GET', q('山火出版社'), P)).json.can_edit === true, r);
-  check('which refuses the others waiting', r.json.claims.length === 1 && (await call('GET', q('山火出版'), Q)).json.claim === '' &&
-    (await call('GET', q('山火出版'), Q)).json.claimed === true && (await call('GET', q('山火出版'), Q)).json.can_edit === false);
+  check('and approves', r.status === 200 && r.json.claims.find((c) => c.id === claim.id).status === 'approved' && (await call('GET', q('山火出版社'), P)).json.can_edit === true, r);
+  const forQ = (await call('GET', q('山火出版'), Q)).json;
+  check('which leaves the others waiting', r.json.claims.length === 2 && forQ.claim === 'open' && forQ.claimed === true && forQ.can_edit === false, forQ);
+  const second = r.json.claims.find((c) => c.uid === 'pub-q').id;
+  await call('DELETE', '/api/publisher/claim', Q, { publisher: '山火出版社' });
   r = await call('POST', '/api/publisher/claim', Q, { publisher: '山火出版', note: '再試' });
-  check('and there is no second admin', r.status === 409 && /already has an admin/.test(r.json.error), r);
-  db.exec("INSERT INTO publisher_claims (id, uid, publisher, note, created_at) VALUES ('late', 'pub-q', '山火出版', '遲來', '2026')");
-  check('even for a claim that slipped in', (await call('POST', '/api/admin/claims/late', K, { status: 'approved' })).status === 409);
-  db.exec("DELETE FROM publisher_claims WHERE id = 'late'");
+  check('a page with an admin can still be asked for', r.status === 200 && r.json.claim === 'open' && !r.json.can_edit, r);
+  const again = db.prepare("SELECT id FROM publisher_claims WHERE uid = 'pub-q' AND status = 'open'").get().id;
+  r = await call('POST', '/api/admin/claims/' + again, K, { status: 'approved' });
+  check('and have a second admin', again !== second && r.status === 200 && r.json.claims.filter((c) => c.status === 'approved').length === 2, r);
+  check('each can edit it', (await edit(P, { description: '甲' })).status === 200 && (await edit(Q, { contacts: { email: 'q@shanfo.example' } })).status === 200);
+  r = await call('GET', q('山火出版社'), P);
+  check('and keeps what the other set', r.json.description === '甲' && r.json.contacts.email === 'q@shanfo.example', r);
+  check('and reach its books', (await call('GET', '/api/publisher/books?name=' + encodeURIComponent('山火出版社'), Q)).status === 200);
+  await edit(Q, { description: '', contacts: { email: '' } });
+  await call('POST', '/api/admin/claims/' + again, K, { status: 'ended' });
+  check('one can go and the other stays', (await edit(Q, { description: '乙' })).status === 403 && (await edit(P, { description: '' })).status === 200 &&
+    (await call('GET', q('山火出版社'), Q)).json.claimed === true);
   check('once', (await call('POST', '/api/admin/claims/' + claim.id, K, { status: 'refused' })).status === 409);
   check('it covers no other publisher', (await call('PATCH', '/api/publisher', P, { publisher: '別家出版社', description: '哈' })).status === 403);
 

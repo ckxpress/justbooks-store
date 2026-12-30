@@ -642,7 +642,6 @@
     else if (/another author has that name/.test(msg)) msg = '這個名稱已屬於另一位作者。如果兩者其實是同一人，請寫信到 staff@justbooks.store。';
     else if (/that is not a name/.test(msg)) msg = '請填寫名稱。';
     else if (/this author already has an admin/.test(msg)) msg = '這位作者的頁面已有管理員，每頁只限一位。';
-    else if (/already has an admin/.test(msg)) msg = '這家出版社已有管理員，每家只限一位。';
     else if (/not an admin of this publisher/.test(msg)) msg = '你不是這家出版社的管理員。';
     else if (/not an admin of this author/.test(msg)) msg = '你不是這位作者頁面的管理員。';
     else if (/no such publisher/.test(msg)) msg = '找不到這家出版社。';
@@ -1570,8 +1569,10 @@
     var kind = host.dataset.author ? 'author' : 'publisher';
     var name = host.dataset[kind];
     function ask() {
-      if (host.hasAttribute('data-claimed')) { host.innerHTML = '<span class="mk-quiet">此頁由' + PAGES[kind].by + '管理</span>'; return; }
-      host.innerHTML = '<button class="linkish mk-quiet" type="button">申請管理此頁</button>';
+      var run = host.hasAttribute('data-claimed') ? '<span class="mk-quiet">此頁由' + PAGES[kind].by + '管理</span>' : '';
+      // A publisher can have several admins, an author one.
+      if (run && kind === 'author') { host.innerHTML = run; return; }
+      host.innerHTML = (run && run + ' ') + '<button class="linkish mk-quiet" type="button">申請管理此頁</button>';
       host.querySelector('button').addEventListener('click', function () { claimPage(kind, name, draw, this); });
     }
     function draw(p) {
@@ -1655,9 +1656,15 @@
       if (submit.disabled) return;
       submit.disabled = true;
       form.querySelector('[role=status]').textContent = '儲存中…';
-      var contacts = {};
-      Object.keys(CONTACTS).forEach(function (k) { contacts[k] = form.elements['contact_' + k].value; });
-      var change = about(kind, p[kind], { name: form.elements.name.value, slug: form.elements.slug.value, description: form.description.value, contacts: contacts });
+      // Only what was changed: another admin may have saved the rest since.
+      var change = about(kind, p[kind], { contacts: {} });
+      ['name', 'slug', 'description'].forEach(function (k) {
+        if (form.elements[k].value !== form.elements[k].defaultValue) change[k] = form.elements[k].value;
+      });
+      Object.keys(CONTACTS).forEach(function (k) {
+        var box = form.elements['contact_' + k];
+        if (box.value !== box.defaultValue) change.contacts[k] = box.value;
+      });
       if (logo !== undefined) change.logo = logo;
       call('PATCH', '/api/' + kind, change).then(function (now) {
         // The page itself is drawn by the Worker.
@@ -2079,8 +2086,8 @@
         var to = b.dataset.to;
         var li = b.closest('[data-claim]');
         var words = PAGES[li.dataset.page.split(':')[0]];
-        if (!confirm({ approved: '批准後，這位書友會成為' + words.this + '唯一的頁面管理員，可以更改此頁的名稱、網址、聯絡方法、' + words.picture + '和簡介，並新增和更正此頁的書目' + (words === PAGES.author ? '（包括同名作者的書）' : '') + '。' +
-          (waiting.filter(function (c) { return c.kind + ':' + c.page.name === li.dataset.page; }).length > 1 ? '其他人對' + words.this + '的申請會同時被拒絕。' : '') + '確定？', refused: '拒絕這項申請？', ended: '取消這位書友的管理權？頁面內容會保留。' }[to])) return;
+        if (!confirm({ approved: '批准後，這位書友會成為' + words.this + (words === PAGES.author ? '唯一的' : '的其中一位') + '頁面管理員，可以更改此頁的名稱、網址、聯絡方法、' + words.picture + '和簡介，並新增和更正此頁的書目' + (words === PAGES.author ? '（包括同名作者的書）' : '') + '。' +
+          (words === PAGES.author && waiting.filter(function (c) { return c.kind + ':' + c.page.name === li.dataset.page; }).length > 1 ? '其他人對' + words.this + '的申請會同時被拒絕。' : '') + '確定？', refused: '拒絕這項申請？', ended: '取消這位書友的管理權？頁面內容會保留。' }[to])) return;
         b.disabled = true;
         call('POST', '/api/admin/claims/' + encodeURIComponent(li.dataset.claim), { status: to })
           .then(function (d) { renderClaims(host, d); checkNews(true); }, function (err) { b.disabled = false; handle(err, li); });

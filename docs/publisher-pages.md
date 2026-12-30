@@ -25,11 +25,12 @@ not taken apart: each has its own page.
 A signed-in member can ask to run a publisher's page, with the 申請管理此頁
 link under its books. The shop's admins see each claim, with the member's sign-in email and what
 they wrote about themselves, under 管理 → 出版社及作者申請, and approve or
-refuse it there. **Nobody can change a page before that.** A publisher has
-**one admin at most**: once a claim is approved, the others waiting for that
-publisher are refused, and nobody can claim it until the admin gives up the role
-or the shop ends it. What was set then stays until someone edits it. The shop's
-admins can edit every page.
+refuse it there. **Nobody can change a page before that.** A publisher can have
+**several admins**, each approved on their own and all with the same rights. So
+the link stays on a page that has an admin. An admin cannot remove another: each
+can give up the role, and the shop can end it. What was set stays until someone
+edits it. The shop's admins can edit every page. The form sends only what was
+changed, so two admins who edit different things do not undo each other.
 
 A publisher's admin sets:
 
@@ -55,7 +56,7 @@ They can also add books to the page, one or a list at a time, and correct those
 on it: [adding-books.md](adding-books.md). Their covers, one or many at a time,
 are in [covers.md](covers.md).
 
-Authors' pages work the same way ([author-pages.md](author-pages.md)). The API
+Authors' pages work the same way, but with one admin at most ([author-pages.md](author-pages.md)). The API
 of both is `workers/search/page-admin.js`; the tables are
 `publisher_claims`, `publisher_pages`, `publisher_profiles` (the address and
 contacts) and `publisher_addresses` in `tools/d1/marketplace.sql`. They refer to a publisher by one of its recorded

@@ -38,7 +38,9 @@ An author, or someone acting for them, can ask to run their page with the
 ([publisher-pages.md](publisher-pages.md#a-publishers-own-admin)): the shop's
 admins approve each claim under 管理 → 出版社及作者申請, **nobody can
 change a page before that**, and a page has **one admin at most**, besides the
-shop's.
+shop's: once a claim is approved, the others waiting for that author are
+refused, and nobody can claim the page until the admin gives up the role or the
+shop ends it.
 
 An author's admin sets the **name**, the **address** (`/author/<slug>/`), a
 **photo** (cut square in the browser, a JPEG of 400 px), a **description** of up
