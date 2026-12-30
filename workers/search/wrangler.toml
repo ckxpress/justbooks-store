@@ -45,6 +45,7 @@ binding = "AI"
 [triggers]
 crons = ["0 0 * * *"]
 
+# Sends the daily email and the sign-in codes (signin.js).
 [[send_email]]
 name = "EMAIL"
 allowed_sender_addresses = ["staff@justbooks.store"]

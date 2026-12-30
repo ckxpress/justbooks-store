@@ -13,7 +13,7 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 
 | | Where |
 |---|---|
-| Sign in with an email link (no password) | 帳戶 in the menu → `#/signin` |
+| Sign in with a 6-digit code sent by email (no password) | 帳戶 in the menu → `#/signin` |
 | Set a picture, and choose a username, once ([usernames.md](usernames.md)) | `#/me` |
 | Set a display name, phone and 順豐自提點 (found by address, area or number) | `#/me` |
 | Add a book the catalogue lacks, searchable at once | photograph it (camera icon): with no match, the form appears under the photo, filled in. From a shelf photo, `#/add` |
@@ -120,7 +120,7 @@ cron run shows as failed in the Worker's logs.
 ## How it fits together
 
 ```
-browser ── Firebase Auth REST (email link) ──► ID token
+browser ── Firebase Auth REST ──► ID token
    │
    └──► Worker (workers/search) ──► D1 jimbocho-search
           /api/search          catalogue search, as before
@@ -298,13 +298,43 @@ private shelf still counts in the ranking, which names nobody.
 The default ranking counts, per book, the distinct readers who have it on
 their shelf or have a copy listed (available or reserved).
 
+## Sign-in emails with a code
+
+A link in an email opens in the browser, not in the app or the Home Screen app
+that asked for it. So the email carries a 6-digit code, and no link, to type
+into the page or app that asked.
+
+- `POST /api/signin-email` (`{ email, invite }`) does the invite check below,
+  then sends the email from staff@justbooks.store and returns an `id` that
+  only the asking page holds. `POST /api/signin-code` (`{ id, code }`) swaps a
+  right code for a one-time Firebase `oobCode`, and the page signs in with it
+  as it would with the one in a link. Accounts are the same Firebase users
+  either way.
+- A code lasts 10 minutes, works once and allows 5 tries. An address is sent
+  at most 5 an hour and 10 a day. Codes and ids are stored only as hashes
+  (`signin_codes`), for a day.
+- Whenever the Worker cannot send one (not set up, over a limit, Google or
+  Cloudflare failing), it answers `{ sent: false }` and the site asks Firebase
+  for its own email, with a link only. The reason is in the Worker's logs.
+
+It is off until both of these are done:
+
+1. **Cloudflare**: onboard justbooks.store, as for [the daily email](#the-daily-email).
+2. **Google Cloud**, project `justbooks-store` → IAM & Admin → Service
+   Accounts → create one with only the role **Firebase Authentication Admin** →
+   Keys → Add key → JSON. Save the whole file as the repository secret
+   `FIREBASE_SERVICE_ACCOUNT`, then run the *Deploy API Worker* workflow.
+
+To go back to Firebase's email, delete the secret from GitHub and from the
+Worker (Settings → Variables and Secrets).
+
 ## Invite-only sign-up
 
-A new account needs an invite. Before asking Firebase for the sign-in email,
-the site asks `POST /api/signin-check` (`{ email, invite }`); an address that
-is not a member's, with no unused invite, gets 403 and the page says the shop
-is invite only instead of sending anything. That answer reveals whether an
-address is a member's, so one connection gets 20 checks per clock hour, then
+A new account needs an invite. Before the sign-in email is sent,
+`POST /api/signin-email` (or `/api/signin-check`, which only checks) looks at
+`{ email, invite }`; an address that is not a member's, with no unused invite,
+gets 403 and the page says the shop is invite only instead of sending anything. That answer reveals whether an
+address is a member's, so one connection gets 20 of either per clock hour, then
 429 (`signin_checks`).
 
 The check is a courtesy, not the lock: Firebase itself would send an email to
@@ -316,7 +346,7 @@ Each member can make 1 invite (`GET`/`POST /api/me/invites`, `DELETE
 /api/me/invites/:code` withdraws an unused one); admins have no limit. (It was 3
 until 2026-12-27; invites made before then still work.) A link
 is `https://justbooks.store/#/invite/<code>`: the site keeps the code, sends
-the reader to sign in, and also puts it in the sign-in email's link
+the reader to sign in, and also puts it in the link of Firebase's sign-in email
 (`?invite=`) in case that is opened in another browser. Existing members are
 unaffected. Repository variable `OPEN_SIGNUP` = `1` lets anyone join again.
 
@@ -326,8 +356,8 @@ They cannot open our sign-in email, so the sign-in page has a small
 **App reviewer sign-in** that takes a password (Firebase's email link needs the
 password provider on anyway). To make their account:
 
-1. Invite an address you can read, sign in with its email link, and fill in the
-   profile. Joining by email link is what marks the address as verified, and
+1. Invite an address you can read, sign in with the email it gets, and fill in
+   the profile. Joining by email is what marks the address as verified, and
    the Worker refuses one that is not.
 2. Firebase console → Authentication → Users → that address → Reset password,
    and choose one from the email it sends.

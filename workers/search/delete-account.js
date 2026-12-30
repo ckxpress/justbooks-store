@@ -100,6 +100,7 @@ export async function deleteAccount(ctx, expireUnpaid) {
     run("UPDATE messages SET body = '（訊息已刪除）' WHERE sender_uid = ?", uid),
     ...['shelves', 'private_shelves', 'payout_accounts', 'sf_points', 'avatars', 'photo_reads', 'outside_lookups', 'blocks', 'accepted_terms', 'devices', 'order_news', 'admin_seen', 'daily_mail', 'after_sale', 'sold_books', 'publisher_claims', 'author_claims']
       .map((table) => run('DELETE FROM ' + table + ' WHERE uid = ?', uid)),
+    ...(user.email ? [run('DELETE FROM signin_codes WHERE email = ?', user.email.toLowerCase())] : []),
     // Books of theirs still waiting to be added are not. Those added stay.
     run('DELETE FROM list_books WHERE list IN (SELECT id FROM member_lists WHERE uid = ?)', uid),
     run('DELETE FROM member_lists WHERE uid = ?', uid),

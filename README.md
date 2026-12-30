@@ -46,7 +46,7 @@ browser ─┬─► GitHub Pages            the site, and precomputed browse vi
          │     ├─► D1                catalogue, members, listings, orders
          │     ├─► Workers AI        reads books from photos
          │     └─► Airwallex         FPS payments and payouts
-         ├─► Firebase Auth           sign-in by email link
+         ├─► Firebase Auth           sign-in by email code
          └─► R2                      SQLite copy of the catalogue, as a fallback
 ```
 

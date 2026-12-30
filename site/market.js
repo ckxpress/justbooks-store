@@ -8,8 +8,10 @@
  * lookup and the menu — and if auth-config.js is empty, none of them do
  * anything, so the catalogue is exactly what it was.
  *
- * Sign-in is Firebase email link, spoken to over its REST API rather than
- * through the Firebase SDK. The site has no npm dependencies and no build
+ * Sign-in is by email: a 6-digit code typed in here. The Worker sends it and
+ * swaps a right one for the one-time code of a Firebase email link; if it
+ * cannot, Firebase sends its own email, with a link to open. Firebase is spoken to over its REST API rather than
+ * through its SDK. The site has no npm dependencies and no build
  * step, the SDK would be the largest script on the page, and email link needs
  * three calls: send the link, exchange the code in it for tokens, and refresh
  * the ID token hourly. The Worker verifies the token; nothing here is trusted.
@@ -24,6 +26,7 @@
   var ENABLED = !!(CONFIG.apiKey && CONFIG.projectId);
   var STORE = 'market.auth';
   var PENDING = 'market.pendingEmail';
+  var CODE = 'market.signinCode'; // the emailed code being waited for: { id, email, until }
   var api = ''; // the Worker's origin, from the manifest
 
   var CONDITION = { 'new': '全新', 'like-new': '近全新', good: '良好', fair: '尚可', poor: '有瑕疵' };
@@ -148,14 +151,19 @@
     });
   }
 
-  /* Sending only makes sense to a member or someone with a good invite. Any
-     failure other than a clear no lets the email go, since the API checks
-     again after sign-in. */
-  function mayJoin(email) {
+  /* Emails a 6-digit code to type in here. When the Worker cannot send one,
+     Firebase emails a link instead. Resolves to whether there is a code.
+
+     Sending only makes sense to a member or someone with a good invite. Any
+     failure other than a clear no falls back to Firebase's email, since the
+     API checks again after sign-in. */
+  function sendEmail(email) {
     var invite = localStorage.getItem(INVITE) || refusedInvite;
-    return call('POST', '/api/signin-check', { email: email, invite: invite }, false).catch(function (err) {
+    localStorage.removeItem(CODE);
+    return call('POST', '/api/signin-email', { email: email, invite: invite }, false).catch(function (err) {
       if (err.status === 429) throw new Error('嘗試次數太多，請一小時後再試。');
-      if (err.status !== 403) return;
+      if (err.status === 400) throw new Error('電郵地址格式不正確。');
+      if (err.status !== 403) return {};
       // Used or withdrawn. Asked about again if they press again, so that the
       // answer stays the same instead of turning into "no account".
       refusedInvite = invite;
@@ -164,6 +172,33 @@
         (/used/.test(err.message) ? '這條邀請連結已經有人用過了（每條只限一人使用），而這個電郵未有帳戶。' :
           invite ? '這條邀請連結無效，而這個電郵未有帳戶。' : '這個電郵未有帳戶。') +
         '義守書店目前只限受邀加入，請向已加入的書友索取' + (invite ? '新的' : '') + '邀請連結。');
+    }).then(function (d) {
+      if (!d.sent) return sendLink(email).then(function () { return false; });
+      localStorage.setItem(PENDING, email);
+      localStorage.setItem(CODE, JSON.stringify({ id: d.id, email: email, until: Date.now() + d.minutes * 60000 }));
+      return true;
+    });
+  }
+
+  /* The code this browser is waiting for, if it can still be used. Kept in
+     localStorage because iPhones and iPads often close a Home Screen app
+     while its reader is away in their mail. */
+  function awaitedCode() {
+    var c = null;
+    try { c = JSON.parse(localStorage.getItem(CODE) || 'null'); } catch (e) { c = null; }
+    if (c && c.id && c.until > Date.now()) return c;
+    localStorage.removeItem(CODE);
+    return null;
+  }
+
+  function finishCode(awaited, code) {
+    return call('POST', '/api/signin-code', { id: awaited.id, code: code }, false).then(function (d) {
+      return finishLink(d.email, d.oobCode).catch(function () { throw new Error('未能登入，請按「重新寄出」再試。'); });
+    }, function (err) {
+      var left = err.status === 403 && /(\d+) left/.exec(err.message);
+      if (left) throw new Error('登入碼不正確，還可以試 ' + left[1] + ' 次。');
+      if (err.status === 410) throw new Error('登入碼已失效，請按「重新寄出」。');
+      throw new Error('未能登入，請檢查網絡後再試。');
     });
   }
 
@@ -212,6 +247,7 @@
   function startSession(asked) {
     return asked.then(function (d) {
       localStorage.removeItem(PENDING);
+      localStorage.removeItem(CODE);
       saveSession({
         project: CONFIG.projectId,
         email: d.email,
@@ -669,7 +705,7 @@
 
   var ROUTES = ['/signin', '/signin-confirm', '/me', '/requests', '/admin', '/add', '/list'];
   var INVITE = 'market.invite'; // an invite code waiting to be spent on joining
-  var refusedInvite = ''; // the one the API just turned down, see mayJoin
+  var refusedInvite = ''; // the one the API just turned down, see sendEmail
   var pendingCode = '';
   var pendingApp = ''; // where to finish it instead, see appLink
 
@@ -721,14 +757,15 @@
 
   function renderSignIn(box) {
     if (signedIn()) { location.hash = '#/me'; return; }
+    if (awaitedCode()) return renderCode(box, awaitedCode());
     var invited = !!localStorage.getItem(INVITE);
     box.innerHTML =
       '<h1>' + (invited ? '你獲邀加入義守書店' : '登入') + '</h1>' +
-      '<p>輸入電郵地址，我們會寄一條登入連結給你，不用密碼。登入後可以放售你手上的書、索取別人的書。</p>' +
+      '<p>輸入電郵地址，我們會寄一個 6 位數字登入碼給你，不用密碼。登入後可以放售你手上的書、索取別人的書。</p>' +
       (invited ? '' : '<p class="mk-faint">義守書店目前只限受邀加入：新書友請先打開朋友給你的邀請連結。已加入的書友直接登入即可。</p>') +
       '<form class="mk-form" id="mk-signin">' +
       '<label><span>電郵</span><input type="email" name="email" required autocomplete="email" inputmode="email"></label>' +
-      '<button class="btn primary" type="submit">寄出登入連結</button>' +
+      '<button class="btn primary" type="submit">寄出登入碼</button>' +
       '</form><p class="mk-status" id="mk-status"></p>' +
       '<p class="mk-faint">登入前請先看<a href="/member-terms">使用條款</a>。我們怎樣處理你的個人資料：<a href="/privacy">私隱政策</a></p>' +
       '<p class="mk-faint"><button class="linkish mk-quiet" type="button" id="mk-reviewer" lang="en">App reviewer sign-in</button></p>';
@@ -742,13 +779,77 @@
       btn.disabled = true;
       status.textContent = '寄出中…';
       var email = form.email.value.trim();
-      mayJoin(email).then(function () { return sendLink(email); }).then(function () {
+      sendEmail(email).then(function (hasCode) {
+        if (hasCode) return renderCode(box, awaitedCode());
         status.textContent = SENT;
       }, function (err) {
         status.textContent = err.message;
         if (refusedInvite) box.querySelector('h1').textContent = '登入'; // not invited after all
       }).then(function () { btn.disabled = false; });
     });
+  }
+
+  /* The email is on its way: take the code here. */
+  function renderCode(box, awaited) {
+    box.innerHTML =
+      '<h1>輸入登入碼</h1>' +
+      '<p>我們已把 6 位數字登入碼寄到 <strong>' + esc(awaited.email) + '</strong>，10 分鐘內有效（可能在垃圾郵件匣）。</p>' +
+      '<form class="mk-form" id="mk-code">' +
+      '<label><span>登入碼</span><input class="mk-code" type="text" name="code" required autocomplete="one-time-code" inputmode="numeric" aria-describedby="mk-status"></label>' +
+      '<button class="btn primary" type="submit">登入</button>' +
+      '</form><p class="mk-status" id="mk-status" role="status"></p>' +
+      '<p class="mk-faint"><button class="linkish" id="mk-resend" type="button">重新寄出</button> · ' +
+      '<button class="linkish" id="mk-other" type="button">改用其他電郵</button></p>';
+    var form = box.querySelector('#mk-code');
+    var status = box.querySelector('#mk-status');
+    var btn = form.querySelector('button');
+    var resend = box.querySelector('#mk-resend');
+    var busy = false;
+
+    function submit() {
+      if (busy) return;
+      if (form.code.value.length !== 6) { status.textContent = '請輸入 6 位數字。'; return; }
+      busy = btn.disabled = true;
+      status.textContent = '登入中…';
+      finishCode(awaited, form.code.value).then(afterSignIn, function (err) {
+        busy = btn.disabled = false;
+        status.textContent = err.message;
+        form.code.select();
+      });
+    }
+
+    // Pasted with a space, or typed full-width by a Chinese keyboard. While a
+    // keyboard is still composing, its text is left alone.
+    form.code.addEventListener('input', function (e) {
+      if (e.isComposing) return;
+      var digits = form.code.value.normalize('NFKC').replace(/\D/g, '').slice(0, 6);
+      if (digits !== form.code.value) form.code.value = digits;
+      if (digits.length === 6) submit();
+    });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      form.code.value = form.code.value.normalize('NFKC').replace(/\D/g, '').slice(0, 6);
+      submit();
+    });
+    resend.addEventListener('click', function () {
+      resend.disabled = true;
+      status.textContent = '寄出中…';
+      sendEmail(awaited.email).then(function (hasCode) {
+        if (hasCode) {
+          renderCode(box, awaitedCode());
+          box.querySelector('#mk-status').textContent = '已寄出新的登入碼，請用最新一封電郵。';
+        } else {
+          status.textContent = '這次只能寄出登入連結，不是登入碼。請打開最新一封電郵中的連結完成登入。';
+        }
+      }, function (err) {
+        status.textContent = err.message;
+      }).then(function () { resend.disabled = false; });
+    });
+    box.querySelector('#mk-other').addEventListener('click', function () {
+      localStorage.removeItem(CODE);
+      renderSignIn(box);
+    });
+    form.code.focus();
   }
 
   /* The link was opened on a device that did not ask for it, so the address
@@ -773,7 +874,7 @@
       '<form class="mk-form" id="mk-confirm"><label><span>電郵</span>' +
       '<input type="email" name="email" required autocomplete="email"></label>' +
       '<button class="btn primary" type="submit">登入</button></form><p class="mk-status" role="status"></p>' +
-      '<p><button class="btn" type="button" id="mk-resend" hidden>重新寄出登入連結</button></p></div>';
+      '<p><button class="btn" type="button" id="mk-resend" hidden>重新寄出登入電郵</button></p></div>';
     var form = host.querySelector('#mk-confirm');
     var btn = form.querySelector('button');
     var status = host.querySelector('.mk-status');
@@ -794,7 +895,8 @@
       var email = form.email.value.trim();
       resend.disabled = true;
       status.textContent = '寄出中…';
-      mayJoin(email).then(function () { return sendLink(email); }).then(function () {
+      sendEmail(email).then(function (hasCode) {
+        if (hasCode) { location.hash = '#/signin'; return; } // which asks for it
         status.textContent = SENT;
         // This link is finished with, and so is the request to confirm it.
         form.hidden = form.previousElementSibling.hidden = true;
@@ -3605,6 +3707,12 @@
     var code = linkCode();
     if (!code) {
       if (signedIn()) loadMe().catch(function () {});
+      // The app was closed while its reader fetched the code, and has opened
+      // afresh on the front page: go back to where it is typed.
+      else if (awaitedCode() && !location.hash && location.pathname === '/' &&
+        (window.Capacitor || navigator.standalone || matchMedia('(display-mode: standalone)').matches)) {
+        history.replaceState(null, '', '/#/signin');
+      }
       checkNews();
       return Promise.resolve();
     }
