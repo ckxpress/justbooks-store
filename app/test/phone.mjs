@@ -146,7 +146,7 @@ if (waitButton) {
 }
 // The WebView goes by its id there, or, once it has begun to list the page's
 // own text as for a screen reader, only by its class, android.webkit.WebView.
-check('and the launch screen makes way for it', /webview/i.test(seen) && !seen.includes('匯聚正體') && await page(`document.body.innerText.includes('再試一次')`), seen.slice(-3000));
+check('and the launch screen makes way for it', /webview/i.test(seen) && !seen.includes('彙整正體') && await page(`document.body.innerText.includes('再試一次')`), seen.slice(-3000));
 sh('cmd connectivity airplane-mode disable');
 const back = await until(`location.hash === '#/signin-confirm' && location.hash`, 90);
 check('and opens the same link once connected', back === '#/signin-confirm', back || await page(`[location.href, navigator.onLine, history.length].join()`).catch(String));

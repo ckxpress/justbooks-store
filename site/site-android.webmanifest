@@ -2,7 +2,7 @@
   "id": "/",
   "name": "義守書店 justbooks.store",
   "short_name": "義守書店",
-  "description": "匯聚正體中文書目 讓書與人找到彼此",
+  "description": "彙整正體中文書目 讓書與人找到彼此",
   "lang": "zh-Hant-HK",
   "dir": "ltr",
   "start_url": "./",

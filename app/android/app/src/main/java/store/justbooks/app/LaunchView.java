@@ -7,7 +7,7 @@ import android.view.View;
 import androidx.appcompat.content.res.AppCompatResources;
 
 /**
- * 義守書店 and 匯聚正體中文書目　讓書與人找到彼此, shown from the moment the app opens.
+ * 義守書店 and 彙整正體中文書目　讓書與人找到彼此, shown from the moment the app opens.
  *
  * The page draws the same screen (#splash in site/index.html) once it has
  * loaded and takes over from this one, so the sizes here are that stylesheet's:
