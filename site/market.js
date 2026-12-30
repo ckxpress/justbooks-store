@@ -762,7 +762,7 @@
     box.innerHTML =
       '<h1>' + (invited ? '你獲邀加入義守書店' : '登入') + '</h1>' +
       '<p>輸入電郵地址，我們會寄一個 6 位數字登入碼給你，不用密碼。登入後可以放售你手上的書、索取別人的書。</p>' +
-      (invited ? '' : '<p class="mk-faint">義守書店目前只限受邀加入：新書友請先打開朋友給你的邀請連結。已加入的書友直接登入即可。</p>') +
+      (invited ? '' : '<p class="mk-faint">義守書店目前只限受邀加入：新書友請先打開朋友給你的邀請連結，或<button class="linkish" id="mk-has-invite" type="button">在這裏貼上</button>。已加入的書友直接登入即可。</p>') +
       '<form class="mk-form" id="mk-signin">' +
       '<label><span>電郵</span><input type="email" name="email" required autocomplete="email" inputmode="email"></label>' +
       '<button class="btn primary" type="submit">寄出登入碼</button>' +
@@ -772,6 +772,15 @@
     box.querySelector('#mk-reviewer').addEventListener('click', function () { renderReviewer(box); });
     var form = box.querySelector('#mk-signin');
     form.email.value = localStorage.getItem(PENDING) || '';
+    // An invite link opens in the browser, which the iPhone app cannot see
+    // into: there the link is pasted instead.
+    var has = box.querySelector('#mk-has-invite');
+    if (has) has.addEventListener('click', function () {
+      if (!form.invite) {
+        form.insertAdjacentHTML('afterbegin', '<label><span>邀請連結</span><input type="text" name="invite" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://justbooks.store/#/invite/…"></label>');
+      }
+      form.invite.focus();
+    });
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       var status = box.querySelector('#mk-status');
@@ -779,6 +788,7 @@
       btn.disabled = true;
       status.textContent = '寄出中…';
       var email = form.email.value.trim();
+      if (form.invite) keepInvite(form.invite.value.split('/invite/').pop());
       sendEmail(email).then(function (hasCode) {
         if (hasCode) return renderCode(box, awaitedCode());
         status.textContent = SENT;
