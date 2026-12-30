@@ -2789,11 +2789,50 @@ label ~ .scan-sell {
 .mk-form > .btn {
   justify-self: start;
 }
-.mk-form .mk-code {
-  max-width: 9em;
-  font-size: 1.35em;
-  letter-spacing: 0.2em;
+/* The login code: six boxes, under one field that shows nothing itself. */
+.mk-code {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  max-width: 320px;
+}
+.mk-form .mk-code input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: text;
+}
+.mk-code i {
+  display: grid;
+  place-items: center;
+  height: 54px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg-elev);
+  font-size: 24px;
+  font-style: normal;
   font-variant-numeric: tabular-nums;
+}
+.mk-code input:focus ~ .next {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
+}
+.mk-code input:focus ~ .next:empty::before {
+  content: "";
+  width: 1px;
+  height: 24px;
+  background: currentColor;
+  animation: mk-caret 1.1s steps(1) infinite;
+}
+@keyframes mk-caret {
+  50% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mk-code input:focus ~ .next:empty::before { animation: none; }
 }
 .mk-sf-chosen:not(:empty) {
   margin: 8px 0;

@@ -196,9 +196,10 @@
       return finishLink(d.email, d.oobCode).catch(function () { throw new Error('未能登入，請按「重新寄出」再試。'); });
     }, function (err) {
       var left = err.status === 403 && /(\d+) left/.exec(err.message);
-      if (left) throw new Error('登入碼不正確，還可以試 ' + left[1] + ' 次。');
-      if (err.status === 410) throw new Error('登入碼已失效，請按「重新寄出」。');
-      throw new Error('未能登入，請檢查網絡後再試。');
+      var says = new Error(left ? '登入碼不正確，還可以試 ' + left[1] + ' 次。' :
+        err.status === 410 ? '登入碼已失效，請按「重新寄出」。' : '未能登入，請檢查網絡後再試。');
+      says.wrong = !!left || err.status === 410; // no use pressing 登入 again
+      throw says;
     });
   }
 
@@ -798,13 +799,16 @@
     });
   }
 
-  /* The email is on its way: take the code here. */
+  /* The email is on its way: take the code here. The six boxes are drawn: over
+     them lies one field that shows nothing itself, so that pasting, deleting,
+     a phone's autofill and screen readers work as in any other field. */
   function renderCode(box, awaited) {
     box.innerHTML =
       '<h1>輸入登入碼</h1>' +
       '<p>我們已把 6 位數字登入碼寄到 <strong>' + esc(awaited.email) + '</strong>，10 分鐘內有效（可能在垃圾郵件匣）。</p>' +
       '<form class="mk-form" id="mk-code">' +
-      '<label><span>登入碼</span><input class="mk-code" type="text" name="code" required autocomplete="one-time-code" inputmode="numeric" aria-describedby="mk-status"></label>' +
+      '<label><span>登入碼</span><span class="mk-code"><input type="text" name="code" required autocomplete="one-time-code" inputmode="numeric" aria-describedby="mk-status">' +
+      '<i aria-hidden="true"></i>'.repeat(6) + '</span></label>' +
       '<button class="btn primary" type="submit">登入</button>' +
       '</form><p class="mk-status" id="mk-status" role="status"></p>' +
       '<p class="mk-faint"><button class="linkish" id="mk-resend" type="button">重新寄出</button> · ' +
@@ -813,7 +817,24 @@
     var status = box.querySelector('#mk-status');
     var btn = form.querySelector('button');
     var resend = box.querySelector('#mk-resend');
+    var boxes = form.querySelectorAll('.mk-code i');
     var busy = false;
+
+    function digits() { return form.code.value.normalize('NFKC').replace(/\D/g, '').slice(0, 6); }
+
+    function draw() {
+      var typed = digits();
+      boxes.forEach(function (b, i) {
+        b.textContent = typed.charAt(i);
+        b.className = i === Math.min(typed.length, 5) ? 'next' : '';
+      });
+    }
+
+    // Digits are added and deleted at the end, whichever box is pressed.
+    function toEnd() {
+      var n = form.code.value.length;
+      if (form.code.selectionStart !== n || form.code.selectionEnd !== n) form.code.setSelectionRange(n, n);
+    }
 
     function submit() {
       if (busy) return;
@@ -823,21 +844,25 @@
       finishCode(awaited, form.code.value).then(afterSignIn, function (err) {
         busy = btn.disabled = false;
         status.textContent = err.message;
-        form.code.select();
+        if (err.wrong) form.code.value = '';
+        draw();
+        form.code.focus();
       });
     }
 
     // Pasted with a space, or typed full-width by a Chinese keyboard. While a
     // keyboard is still composing, its text is left alone.
     form.code.addEventListener('input', function (e) {
+      draw();
       if (e.isComposing) return;
-      var digits = form.code.value.normalize('NFKC').replace(/\D/g, '').slice(0, 6);
-      if (digits !== form.code.value) form.code.value = digits;
-      if (digits.length === 6) submit();
+      if (digits() !== form.code.value) form.code.value = digits();
+      if (form.code.value.length === 6) submit();
     });
+    ['focus', 'click', 'keyup'].forEach(function (type) { form.code.addEventListener(type, toEnd); });
     form.addEventListener('submit', function (e) {
       e.preventDefault();
-      form.code.value = form.code.value.normalize('NFKC').replace(/\D/g, '').slice(0, 6);
+      form.code.value = digits();
+      draw();
       submit();
     });
     resend.addEventListener('click', function () {
@@ -858,6 +883,7 @@
       localStorage.removeItem(CODE);
       renderSignIn(box);
     });
+    draw();
     form.code.focus();
   }
 
