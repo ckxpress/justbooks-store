@@ -1107,6 +1107,9 @@ env.OPEN_SIGNUP = '';
   const one = { id: s.json.id, code: codeIn(sent[0]) };
   check('code email: a member is sent one', s.status === 200 && s.json.sent && sent[0].to === 'B@example.com' && jwtOk, s);
   check('from the shop\'s address, with the code and no link', sent[0].from.email === 'staff@justbooks.store' && [sent[0].text, sent[0].html].every((t) => t.includes(one.code) && !/https?:|oob/.test(t)), sent[0]);
+  const mark = sent[0].attachments[0];
+  check('with the shop\'s lettering inside it', sent[0].html.includes('src="cid:' + mark.contentId + '"') && mark.disposition === 'inline' &&
+    Buffer.from(mark.content).subarray(1, 4).toString() === 'PNG', mark);
   check('the answer does not hold the code', !JSON.stringify(s.json).includes(one.code), s.json);
   const kept = JSON.stringify(db.prepare('SELECT * FROM signin_codes').all());
   check('nor does the database hold the code or the id', !kept.includes('"' + one.code + '"') && !kept.includes(one.id), kept);
