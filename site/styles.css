@@ -3199,9 +3199,23 @@ div.mk-sold {
 .mk-qr { margin: 1rem 0; padding: 1rem; border: 1px solid var(--line, #ddd); border-radius: 8px; text-align: center; }
 .mk-qr img { image-rendering: pixelated; background: #fff; max-width: 100%; height: auto; }
 
-/* An invite link, shown whole so it can be read and selected. */
+/* An invite link that can be read and selected, with 複製 and 取消 always
+   beside it: on a narrow screen the link gives way, not the buttons. */
+.mk-invite {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.mk-invite > span {
+  flex: none;
+}
+.mk-invite .mk-quiet {
+  font-size: inherit;
+}
 .mk-invite-link {
-  width: min(100%, 28rem);
+  flex: 0 1 28rem;
+  min-width: 0;
   font: inherit;
   font-size: 0.85em;
   padding: 0.25rem 0.4rem;

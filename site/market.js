@@ -2215,9 +2215,9 @@
       (data.invites.length ? '<ul class="mk-list">' + data.invites.map(function (i) {
         return '<li>' + (i.used_uid
           ? '已加入：' + userLink({ uid: i.used_uid, username: i.used_username, name: i.used_name })
-          : '<input class="mk-invite-link" readonly value="' + esc(base + i.code) + '"> ' +
+          : '<div class="mk-invite"><input class="mk-invite-link" readonly value="' + esc(base + i.code) + '"><span>' +
             '<button class="linkish" type="button" data-copy="' + esc(base + i.code) + '">複製</button> · ' +
-            '<button class="linkish" type="button" data-drop="' + esc(i.code) + '">取消</button>') +
+            '<button class="linkish mk-quiet" type="button" data-drop="' + esc(i.code) + '">取消</button></span></div>') +
           ' <span class="mk-faint">' + esc(when(i.created_at)) + '</span></li>';
       }).join('') + '</ul>' : '') +
       (unlimited || data.left > 0 ? '<button class="btn" type="button" id="mk-invite-new">產生邀請連結</button>' : '');
@@ -2230,7 +2230,7 @@
       b.addEventListener('click', function () {
         var done = function () { b.textContent = '已複製'; };
         if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.copy).then(done, function () {});
-        else { b.previousElementSibling.select(); document.execCommand('copy'); done(); }
+        else { b.closest('.mk-invite').querySelector('input').select(); document.execCommand('copy'); done(); }
       });
     });
     host.querySelectorAll('[data-drop]').forEach(function (b) {
