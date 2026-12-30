@@ -256,7 +256,7 @@
         refreshToken: d.refreshToken,
         exp: Date.now() + Number(d.expiresIn || 3600) * 1000,
       });
-      history.replaceState(null, '', '/#/me');
+      history.replaceState(null, '', '/');
     });
   }
 
@@ -943,10 +943,15 @@
     });
   }
 
+  /* Back to what they were doing when asked to sign in, or else to the home
+     page. The API is asked first, as that is when a newcomer joins: if it says
+     no, the account page is where the reason is shown. */
   function afterSignIn() {
-    var next = sessionStorage.getItem('market.after');
+    var next = sessionStorage.getItem('market.after') || '';
     sessionStorage.removeItem('market.after');
-    Nav.go(next && next.charAt(0) === '/' ? next : '/' + (next || '#/me'));
+    return loadMe(true).then(function () { return next; }, function () { return '#/me'; }).then(function (to) {
+      Nav.go(to.charAt(0) === '/' ? to : '/' + to);
+    });
   }
 
   /* The app stores' reviewers have no way to open the email we send, so their
@@ -1278,6 +1283,7 @@
           status.querySelector('button').addEventListener('click', function () {
             saveSession(null);
             me = null;
+            sessionStorage.setItem('market.after', '#/me');
             location.hash = '#/signin';
           });
         });
@@ -3762,7 +3768,7 @@
     pendingApp = appLink(code);
     var email = localStorage.getItem(PENDING);
     if (email && !pendingApp) {
-      return finishLink(email, code).then(function () { afterSignIn(); }, function (err) {
+      return finishLink(email, code).then(afterSignIn, function (err) {
         history.replaceState(null, '', '/#/signin');
         alert(err.message);
       });
