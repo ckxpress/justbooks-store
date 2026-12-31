@@ -1,8 +1,10 @@
 # Publisher pages
 
 Every named publisher has a page at `justbooks.store/publisher/<name>/`, however
-few books it has. Other spellings of its name move there (301). Each book keeps
-the name it was recorded with.
+few books it has. Other spellings of its name move there (301), and so does the
+address in other capitals: `/publisher/kubrick/` moves to `/publisher/Kubrick/`.
+An address that exists as it is written comes first. Each book keeps the name it
+was recorded with.
 
 ## Which names are one publisher
 
@@ -42,7 +44,8 @@ A publisher's admin sets:
   leaves it as it is. Left empty, it is made from the name. Words and numbers of
   any language, with single `-`, `_` or `.` between them, up to 80 characters.
   Every earlier address, every chosen name and every recorded spelling move to
-  it. An address that leads, or once led, to another publisher is refused. If
+  it. An address that leads, or once led, to another publisher is refused,
+  whatever its capitals. If
   books later arrive under a name that would give the same address, the
   publisher that chose it keeps it.
 - **How to reach it**: email, WhatsApp, Signal, Instagram, Threads and Facebook,

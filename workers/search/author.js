@@ -10,7 +10,7 @@ import AuthorNames from '../../site/author-names.js';
 import ScopePath from '../../site/scope-path.js';
 import Tokenize from '../../site/tokenize.js';
 import { asBooks, COLUMNS, numberedPage } from './book.js';
-import { addressOf, all, chosenNames, chosenSlugs, orNone, ownerOf, pageOf, shown } from './chosen.js';
+import { addressOf, all, anyCase, chosenNames, chosenSlugs, orNone, ownerOf, pageOf, shown } from './chosen.js';
 
 // The most spellings one name has is under ten.
 const NAMES_MAX = 30;
@@ -49,8 +49,9 @@ export async function findAuthor(env, key) {
   if (chosen) return chosen;
   if (hit) return described(env, hit);
   // An address or name the author chose, now or before.
-  const recorded = await addressOf(env, 'author', key);
-  return recorded ? authorNamed(env, recorded) : unlisted(env, key, key);
+  // Before the names not in the table: one written in two ways is in it.
+  const recorded = await addressOf(env, 'author', key) || await anyCase(env, 'author', key);
+  return recorded ? authorNamed(env, recorded) : unlisted(env, key, key, true);
 }
 
 /** The same, by one of the recorded names. */
@@ -67,14 +68,16 @@ async function described(env, { main, total }) {
 }
 
 /** The table leaves out authors of few books whose address has the very words
- * of the name, for the index to find. */
-async function unlisted(env, words, slug) {
+ * of the name, for the index to find. With `loose`, capitals do not count if
+ * nobody has the address as it is written. */
+async function unlisted(env, words, slug, loose = false) {
   if (ScopePath.isPlaceholder(words)) return null;
   const found = new Set();
   for (const row of await linesWith(env, [words], 'b.authors')) {
-    for (const name of AuthorNames.names(row.authors)) if (ScopePath.scopeSlug(name) === slug) found.add(name);
+    for (const name of AuthorNames.names(row.authors)) if (ScopePath.scopeSlug(name).toLowerCase() === slug.toLowerCase()) found.add(name);
   }
-  const names = [...found].sort().slice(0, NAMES_MAX);
+  const exact = [...found].filter((name) => ScopePath.scopeSlug(name) === slug);
+  const names = (exact.length || !loose ? exact : [...found]).sort().slice(0, NAMES_MAX);
   if (!names.length) return null;
   const page = await pageOf(env, 'author', names);
   return { ...shown(page, names[0]), main: names[0], names, total: null, page };

@@ -59,6 +59,22 @@ export async function ownerOf(env, kind, slug) {
   return own ? own.anchor : null;
 }
 
+/**
+ * The recorded name `slug` leads to when capitals do not count: 'Kubrick' for
+ * kubrick. Or null. Only for an address that leads nowhere as it is written.
+ * A to Z only, as NOCASE is; other capitals are rare in the catalogue.
+ */
+export async function anyCase(env, kind, slug) {
+  if (!/[a-z]/i.test(slug)) return null;
+  const [[own], [listed], [address]] = await Promise.all([
+    all(env, `SELECT ${kind} AS recorded FROM ${kind}_profiles WHERE slug = ? COLLATE NOCASE LIMIT 1`, slug).catch(orNone),
+    all(env, `SELECT main AS recorded FROM ${kind}s WHERE slug = ? COLLATE NOCASE ORDER BY total DESC, main LIMIT 1`, slug).catch(orNone),
+    all(env, `SELECT ${kind} AS recorded FROM ${kind}_addresses WHERE slug = ? COLLATE NOCASE LIMIT 1`, slug).catch(orNone),
+  ]);
+  const hit = own || listed || address;
+  return hit ? hit.recorded : null;
+}
+
 /** What a page's admin wrote, by any of its recorded names. `anchor` is the
  * recorded name it is kept under, which stays the same when the main one changes. */
 export async function pageOf(env, kind, names) {

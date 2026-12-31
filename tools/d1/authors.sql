@@ -9,4 +9,6 @@ CREATE TABLE IF NOT EXISTS authors (
   total INTEGER NOT NULL     -- books under all the names that share `main`
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_authors_slug ON authors (slug);
+-- For an address typed in other capitals.
+CREATE INDEX IF NOT EXISTS idx_authors_anycase ON authors (slug COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_authors_main ON authors (main);

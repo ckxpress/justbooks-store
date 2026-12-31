@@ -2,7 +2,7 @@
 
 Every named author has a page at `justbooks.store/author/<name>/`, however few
 books they have. A book by several people is on the page of each. Other
-spellings of a name move to its page (301). Each book still shows its authors
+spellings of a name, and its address in other capitals, move to its page (301). Each book still shows its authors
 as they were recorded.
 
 ## Who a book's authors are

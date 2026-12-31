@@ -102,6 +102,12 @@ check('another spelling moves', r.status === 301 && r.to === at('J.-K.-Rowling')
 r = await get('', { raw: encodeURIComponent('西西') });
 check('so does an address without the last slash', r.status === 301 && r.to === at('西西'), r);
 
+for (const [typed, to] of [['j.-k.-rowling', 'J.-K.-Rowling'], ['jk-rowling', 'J.-K.-Rowling'], ['jack-thorne', 'Jack-Thorne'], ['RANDALL-GARRETT', 'Randall-Garrett']]) {
+  r = await get(typed);
+  check(typed + ' moves to ' + to, r.status === 301 && r.to === at(to), [r.status, r.to]);
+  check('which does not move', (await get(to)).status === 200);
+}
+
 r = await get("O'Reilly-bSons-b");
 check('a hostile name stays text', r.status === 200 && !r.html.includes('<b>Sons') && r.html.includes('&lt;b&gt;'), r.status);
 check('no page for no name', (await get('佚名')).status === 404);

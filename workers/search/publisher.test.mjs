@@ -132,6 +132,21 @@ check('HEAD', r.status === 200 && r.html === '', r.status);
 r = await get('', 'GET', '%E0%A4%A/');
 check('a broken address is a 404', r.status === 404, r.status);
 
+add('Kubrick', 3);
+add('PAGE Press', 1, '9789620400018');
+add('Page Press', 2, '9789888392025');
+makeTable();
+for (const typed of ['kubrick', 'KUBRICK']) {
+  r = await get(typed);
+  check(typed + ' moves to Kubrick', r.status === 301 && r.to === at('Kubrick'), r.to);
+}
+r = await get('', 'GET', 'kubrick/2', '?utm_source=news');
+check('with the rest of the address', r.status === 301 && r.to === at('Kubrick') + '2?utm_source=news', r.to);
+check('which does not move', (await get('Kubrick')).status === 200);
+check('two that differ only in capitals keep their own', (await get('PAGE-Press')).status === 200 && (await get('Page-Press')).status === 200);
+check('and other capitals lead to the larger', (await get('page-press')).to === at('Page-Press'));
+check('by an index', /idx_publishers_anycase/.test(db.prepare("EXPLAIN QUERY PLAN SELECT main FROM publishers WHERE slug = ? COLLATE NOCASE ORDER BY total DESC, main LIMIT 1").all('x').map((p) => p.detail).join()));
+
 add('新 書店', 1);
 r = await get('新-書店');
 check('a publisher added since', r.status === 200, r.status);

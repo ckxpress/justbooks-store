@@ -4,7 +4,7 @@
  */
 import ScopePath from '../../site/scope-path.js';
 import { asBooks, COLUMNS, numberedPage } from './book.js';
-import { addressOf, all, chosenNames, chosenSlugs, holes, orNone, ownerOf, pageOf, shown } from './chosen.js';
+import { addressOf, all, anyCase, chosenNames, chosenSlugs, holes, orNone, ownerOf, pageOf, shown } from './chosen.js';
 
 // Bindings D1 takes in one query, less those the rest of it needs. The most
 // spellings a publisher has is about a dozen.
@@ -31,7 +31,10 @@ export async function findPublisher(env, key) {
   const recorded = await addressOf(env, 'publisher', key);
   if (recorded) return publisherNamed(env, recorded);
   // Not in the table yet. The address has dashes where the name may have spaces.
-  return unlisted(env, [...new Set([key, key.replace(/-/g, ' ')])]);
+  const added = await unlisted(env, [...new Set([key, key.replace(/-/g, ' ')])]);
+  if (added) return added;
+  const other = await anyCase(env, 'publisher', key);
+  return other && publisherNamed(env, other);
 }
 
 /** The same, by one of its recorded names. */

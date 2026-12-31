@@ -183,23 +183,26 @@ export async function dropClaim(ctx, write, kind, input) {
 
 /* ------------------------------------------------------------------ editing */
 
-/** Whether another publisher or author has this name or this address. */
+/** Whether another publisher or author has this name or this address.
+ * Capitals do not count, as kubrick leads to Kubrick, but for an address one
+ * of its own names gives. */
 async function taken(env, kind, found, name, slug) {
   const { names, page } = found;
-  const [address, other] = await Promise.all([
-    env.DB.prepare(`SELECT ${kind} AS recorded FROM ${kind}_addresses WHERE slug = ?`).bind(slug).first('recorded'),
-    OTHERS[kind](env, found, name, slug),
+  const same = names.some((n) => ScopePath.scopeSlug(n) === slug) ? 'slug = ?' : 'slug = ? COLLATE NOCASE';
+  const [addresses, other] = await Promise.all([
+    all(env, `SELECT ${kind} AS recorded FROM ${kind}_addresses WHERE ${same}`, slug),
+    OTHERS[kind](env, found, name, slug, same),
   ]);
-  return other || (!!address && address !== page.anchor && !names.includes(address));
+  return other || addresses.some((a) => a.recorded !== page.anchor && !names.includes(a.recorded));
 }
 
 const OTHERS = {
-  async publisher(env, { names, main }, name, slug) {
+  async publisher(env, { names, main }, name, slug, same) {
     // One added since the table of publishers was last made, whose address
     // has dashes for spaces.
     const recorded = [...new Set([name, slug, slug.replace(/-/g, ' ')])].filter((n) => !names.includes(n));
     const [[listed], book] = await Promise.all([
-      all(env, 'SELECT 1 AS yes FROM publishers WHERE slug = ? AND main <> ? LIMIT 1', slug, main).catch(orNone),
+      all(env, `SELECT 1 AS yes FROM publishers WHERE ${same} AND main <> ? LIMIT 1`, slug, main).catch(orNone),
       recorded.length ? env.DB.prepare(`SELECT 1 AS yes FROM books WHERE publisher IN (${holes(recorded)}) LIMIT 1`).bind(...recorded).first() : null,
     ]);
     return !!listed || !!book;

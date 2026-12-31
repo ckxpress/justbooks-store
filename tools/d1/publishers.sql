@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS publishers (
   total INTEGER NOT NULL     -- books under all the names that share `main`
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_publishers_slug ON publishers (slug);
+-- For an address typed in other capitals.
+CREATE INDEX IF NOT EXISTS idx_publishers_anycase ON publishers (slug COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_publishers_main ON publishers (main);
 -- The publishers of about the same size, which each page links to.
 CREATE INDEX IF NOT EXISTS idx_publishers_total ON publishers (total, name) WHERE name = main;
