@@ -2994,12 +2994,15 @@
 
   /**
    * Who has this book, and asking for a copy of it. A reader's own copy is
-   * listed from 我的書架, which opens the form here. Drawn below the book's links,
-   * after the record itself, so a slow or failed answer never delays it.
+   * listed from 我的書架, which opens the form here, or with 放售 beside
+   * 已在我的書架. Drawn below the book's links, after the record itself, so a
+   * slow or failed answer never delays it.
    * `ids` are all the records the page combines: a reader may have come here
-   * to list the one on their shelf.
+   * to list the one on their shelf. `onShelf` says whether they have it there,
+   * and any price noted with it.
    */
-  function decorateDetail(book, root, ids, ownButton) {
+  function decorateDetail(book, root, ids, ownButton, onShelf) {
+    showSell = function () {};
     if (!ENABLED || !api || !book || !book.id) return;
     var head = root.querySelector('.detail-head');
     if (!head) return;
@@ -3037,10 +3040,38 @@
             (own ? '<span class="mk-faint">（你放售的）</span>' +
               (c.status === 'available' ? ' <button class="linkish" type="button" data-edit="' + esc(c.id) + '">更改</button> · ' +
                 '<button class="linkish" type="button" data-withdraw="' + esc(c.id) + '">停止放售</button>' : '') : ' ' + reportLink('copy', c.id)) + '</li>';
-        }).join('') + '</ul>' : '<p class="mk-faint">暫時沒有人放售這本書。你手上有的話，先加入我的書架，再在書架上按書下面的「放售」，其他書友就可以向你購買或索取。</p>') +
+        }).join('') + '</ul>' : '<p class="mk-faint">暫時沒有人放售這本書。你手上有的話，先加入我的書架，再按「放售」，其他書友就可以向你購買或索取。</p>') +
         '<div id="mk-form-host"></div>' +
         (/^community:/.test(id) ? '<p class="mk-faint">這項書目由書友新增。' + reportLink('book', id) + '</p>' : '');
       safetyLinks(host, function () {});
+      if (!selling && onShelf) sellButton();
+
+      /* 放售 beside 已在我的書架, for as long as the book is there. Only now,
+         as a copy already for sale has no use for it. */
+      function sellButton() {
+        var own = head.querySelector('.linkrow .own-long');
+        if (!own) return;
+        var sell = document.createElement('button');
+        sell.type = 'button';
+        sell.className = 'btn';
+        sell.id = 'detail-sell';
+        sell.textContent = '放售';
+        own.after(sell);
+        var formHost = host.querySelector('#mk-form-host');
+        showSell = function () {
+          // The offer over the page, or the form, already does the same.
+          sell.hidden = !onShelf() || !!(offer && offer.isConnected) || !!formHost.firstChild;
+        };
+        sell.addEventListener('click', function () {
+          var noted = onShelf() || {};
+          listForm(formHost, id, { price: noted.price }, null, { cancel: function () { showSell(); } });
+          loadMe().then(function () {
+            showSell();
+            host.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, function () { /* the form says so */ });
+        });
+        showSell();
+      }
 
       function copyOf(copyId) { return copies.filter(function (c) { return c.id === copyId; })[0]; }
       function openEdit(b, draft) {
@@ -3074,6 +3105,8 @@
           var draftHost = host.querySelector('#mk-form-host');
           draftHost.insertAdjacentHTML('beforebegin', '<p class="mk-status">還差一步：核對資料後按「放售」，其他書友才會看到這本書。</p>');
           listForm(draftHost, id, draft);
+          var sell = head.querySelector('#detail-sell');
+          if (sell) sell.remove(); // the form is open
           host.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
       }
@@ -3081,6 +3114,9 @@
       host.remove(); // the record still stands on its own
     });
   }
+
+  /* Shows or hides 放售 on the open book page as the book goes on or off the shelf. */
+  var showSell = function () {};
 
   /* The record a photo has just led to, until its page is drawn. */
   var photographed = '';
@@ -3962,6 +3998,7 @@
     decorateDetail: decorateDetail,
     pageAdmin: pageAdmin,
     openListing: openListing,
+    shelfChanged: function () { showSell(); },
     /** The book a photo led to: its page will offer to sell it. */
     photographed: function (id) { photographed = id; },
     /** A photo of a front cover, as a canvas, for the book it leads to; null for any other photo. */
