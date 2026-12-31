@@ -55,7 +55,7 @@ const TOOLS = [{
   inputSchema: {
     type: 'object',
     properties: {
-      query: { type: 'string', minLength: 1, maxLength: 200, description: 'For example 西西 我城, 香港文學, or 9789620701238.' },
+      query: { type: 'string', minLength: 1, maxLength: 200, description: 'For example 劉以鬯 酒徒, 香港文學, or 9789887118466.' },
       year: { type: 'integer', description: 'Only books published in this year.' },
       ...page(20, 10),
     },
@@ -173,7 +173,11 @@ async function matching(env, query) {
 async function searchBooks({ env }, { query, year, limit, offset }) {
   const where = published(buildWhere(await matching(env, query), year === undefined ? {} : { year: [String(year)] }));
   const rows = await heldFirstPage(env, where, 'relevance', limit, offset);
-  return { books: (await asBooks(env, rows)).map((row) => bookOf(row)), ...next(offset, limit, rows.length) };
+  return {
+    books: (await asBooks(env, rows)).map((row) => bookOf(row)),
+    ...(rows.length || offset ? {} : { note: 'No book has all these words. Try the title or the author alone. The catalogue does not have every book.' }),
+    ...next(offset, limit, rows.length),
+  };
 }
 
 /** The book a key names, which may be its whole address. */
