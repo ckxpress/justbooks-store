@@ -654,6 +654,8 @@
     else if (/daily limit/.test(msg)) msg = '今天的操作次數已達上限，請明天再試。';
     else if (/could not read about this app/.test(msg)) msg = '暫時未能核對這個 app，請稍後再試。';
     else if (/unknown app|does not connect safely|asked for another site/.test(msg)) msg = '這條連結未能連接。請在你的 AI 助手重新開始，或改用另一個 app。';
+    // The site is published a few minutes ahead of the API it asks.
+    else if (msg === 'not found') msg = '網站正在更新，請過幾分鐘再重新載入網頁。';
     else if (/suspended/.test(msg)) msg = '此帳戶已被暫停。';
     else msg = bookError(msg);
     if (host) {
