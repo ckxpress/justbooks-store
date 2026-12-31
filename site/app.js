@@ -1164,6 +1164,7 @@
           paintOwn(b, b.classList.contains('own-icon') ? 'icon' : b.classList.contains('own-long') ? 'long' : 'inline');
         }
       });
+      if (window.Market && Market.shelfChanged) Market.shelfChanged();
     },
 
     ids: function () {
@@ -3699,6 +3700,11 @@
           currency: book.price ? book.price.currency : 'HKD',
         }, ids);
       };
+      // What to list if the reader sells their copy; null while it is not on their shelf.
+      var onShelf = function () {
+        var held = ids.filter(Shelf.has)[0];
+        return held ? { price: Shelf.price(held) } : null;
+      };
       var ownHost = el.detail.querySelector('#detail-own');
       if (ownHost) {
         ownHost.replaceWith(own());
@@ -3706,7 +3712,7 @@
       document.title = (displayTitle(book) || '書刊') + ' — 義守書店';
       render3ook(book, token);
       renderSiblings(found);
-      if (window.Market) Market.decorateDetail(book, el.detail, ids, own);
+      if (window.Market) Market.decorateDetail(book, el.detail, ids, own, onShelf);
     }).catch(function (err) {
       if (token !== renderToken) return;
       console.error(err);
