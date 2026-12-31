@@ -9,6 +9,7 @@ import { publisherPage } from './page.js';
 import job from '../../tools/d1/publishers.js';
 import claims from '../../tools/d1/claims.js';
 import names from '../../tools/publishers/names.js';
+import Tokenize from '../../site/tokenize.js';
 import Contacts from '../../tools/lib/contacts.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -29,6 +30,7 @@ function add(publisher, count, isbn = '') {
     db.prepare(`INSERT INTO books (rowid, id, dataset, title, title_display, zh_first, subtitle, parallel_title, authors, publisher, year, isbn, classification, language, series, ref, src, price, currency, cover)
       VALUES (?, ?, 'hkpl-2025', ?, ?, 0, '', '', '', ?, 2025, ?, '', 'zh', '', '', 0, NULL, '', '')`)
       .run(rowid, 'hkpl-2025:' + rowid, '書 ' + rowid, '書 ' + rowid, publisher, i ? '' : isbn);
+    db.prepare('INSERT INTO books_fts (rowid, search) VALUES (?, ?)').run(rowid, Tokenize.indexTokens('書 ' + rowid + ' ' + publisher).join(' '));
   }
 }
 /** What tools/d1/publishers.js would do, against this database. */
@@ -136,20 +138,25 @@ add('Kubrick', 3);
 add('PAGE Press', 1, '9789620400018');
 add('Page Press', 2, '9789888392025');
 makeTable();
-for (const typed of ['kubrick', 'KUBRICK']) {
+for (const typed of ['Kubrick', 'KUBRICK']) {
   r = await get(typed);
-  check(typed + ' moves to Kubrick', r.status === 301 && r.to === at('Kubrick'), r.to);
+  check(typed + ' moves to kubrick', r.status === 301 && r.to === at('kubrick'), r.to);
 }
-r = await get('', 'GET', 'kubrick/2', '?utm_source=news');
-check('with the rest of the address', r.status === 301 && r.to === at('Kubrick') + '2?utm_source=news', r.to);
-check('which does not move', (await get('Kubrick')).status === 200);
-check('two that differ only in capitals keep their own', (await get('PAGE-Press')).status === 200 && (await get('Page-Press')).status === 200);
-check('and other capitals lead to the larger', (await get('page-press')).to === at('Page-Press'));
-check('by an index', /idx_publishers_anycase/.test(db.prepare("EXPLAIN QUERY PLAN SELECT main FROM publishers WHERE slug = ? COLLATE NOCASE ORDER BY total DESC, main LIMIT 1").all('x').map((p) => p.detail).join()));
+r = await get('', 'GET', 'Kubrick/2', '?utm_source=news');
+check('with the rest of the address', r.status === 301 && r.to === at('kubrick') + '2?utm_source=news', r.to);
+r = await get('kubrick');
+check('which does not move, and shows the name as it is', r.status === 200 && r.html.includes('<h1>Kubrick ') && r.html.includes('rel="canonical" href="' + at('kubrick') + '"'), r.status);
+check('names that differ only in capitals are one publisher', (await get('page-press')).html.includes('<strong>3</strong> 筆書目') && (await get('PAGE-Press')).to === at('page-press'));
+db.exec("UPDATE publishers SET slug = 'Kubrick' WHERE name = 'Kubrick'");
+check('also until the table has the small letters', (await get('kubrick')).status === 200);
+makeTable();
+check('by an index', /idx_publishers_anycase/.test(db.prepare("EXPLAIN QUERY PLAN SELECT main FROM publishers WHERE slug = ? COLLATE NOCASE ORDER BY total DESC LIMIT 1").all('x').map((p) => p.detail).join()));
 
 add('新 書店', 1);
+add('New Press', 1);
 r = await get('新-書店');
 check('a publisher added since', r.status === 200, r.status);
+check('in small letters too', (await get('new-press')).status === 200 && (await get('New-Press')).to === at('new-press') && (await get('press')).status === 404);
 const list = await (await worker.fetch(new Request('https://api.test/api/publishers?min=5'), env, {})).json();
 check('the list for the build', JSON.stringify(list.publishers) === JSON.stringify([['突破出版社', 75, ['突破出版']]]), list);
 db.exec("DELETE FROM books WHERE publisher = '一本書店'");

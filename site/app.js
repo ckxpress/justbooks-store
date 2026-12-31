@@ -3609,7 +3609,7 @@
    * behaviour: it is instant and it keeps the search you were in the middle
    * of. But that leaves the reader on #/?publisher=Crown, a URL a search
    * engine does not treat as a page and which says nothing to anyone it is
-   * sent to. /publisher/Crown/ is the stable address for the same thing.
+   * sent to. /publisher/crown/ is the stable address for the same thing.
    *
    * Only when the view *is* that scope — one facet, one value, no query —
    * because otherwise the page would show something other than what is on

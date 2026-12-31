@@ -21,7 +21,7 @@ const { readChosen, readAnchors, moves } = require('./claims.js');
 const { mainNames } = require('../authors/names.js');
 const HAND = require('../authors/hand.json');
 const AuthorNames = require('../../site/author-names.js');
-const { scopeSlug } = require('../../site/scope-path.js');
+const { nameSlug } = require('../../site/scope-path.js');
 const { indexTokens } = require('../../site/tokenize.js');
 
 const SCHEMA = path.join(__dirname, 'authors.sql');
@@ -29,7 +29,7 @@ const PAGE = 50000;
 // Fewer than this and one spelling, and the Worker finds the books itself,
 const MIN_BOOKS = 5;
 // unless the address lost a character that parts words: Viction:ary, S&S.
-const sameWords = (name) => indexTokens(scopeSlug(name)).join(' ') === indexTokens(name).join(' ');
+const sameWords = (name) => indexTokens(nameSlug(name)).join(' ') === indexTokens(name).join(' ');
 
 /** Every row of `table`, a page at a time, by its key. */
 function readTable(reader, table, key, columns, onRow) {
@@ -77,7 +77,7 @@ function wanted(books, held, chosen = []) {
   for (const [m, names] of groups) {
     const total = names.length === 1 ? books.get(m).size : new Set(names.flatMap((name) => [...books.get(name)])).size;
     if (names.length === 1 && total < MIN_BOOKS && sameWords(m)) continue;
-    for (const name of names) out.set(name, { name, slug: scopeSlug(name), main: m, total });
+    for (const name of names) out.set(name, { name, slug: nameSlug(name), main: m, total });
   }
   return out;
 }

@@ -10,7 +10,7 @@ import AuthorNames from '../../site/author-names.js';
 import ScopePath from '../../site/scope-path.js';
 import Tokenize from '../../site/tokenize.js';
 import { asBooks, COLUMNS, numberedPage } from './book.js';
-import { addressOf, all, anyCase, chosenNames, chosenSlugs, orNone, ownerOf, pageOf, shown } from './chosen.js';
+import { addressOf, all, chosenNames, chosenSlugs, orNone, ownerOf, pageOf, shown } from './chosen.js';
 
 // The most spellings one name has is under ten.
 const NAMES_MAX = 30;
@@ -39,25 +39,25 @@ function linesWith(env, names, columns) {
  * spellings, the main one first. `total` is null for an author who is not in
  * the table.
  */
-export async function findAuthor(env, key) {
+export async function findAuthor(env, address) {
+  const key = address.toLowerCase();
   const [own, [hit]] = await Promise.all([
     ownerOf(env, 'author', key),
-    all(env, 'SELECT main, total FROM authors WHERE slug = ? LIMIT 1', key).catch(orNone),
+    all(env, 'SELECT main, total FROM authors WHERE slug = ? COLLATE NOCASE ORDER BY total DESC LIMIT 1', key).catch(orNone),
   ]);
   // First, so that a name that comes in later does not take the address over.
   const chosen = own && await authorNamed(env, own);
   if (chosen) return chosen;
   if (hit) return described(env, hit);
   // An address or name the author chose, now or before.
-  // Before the names not in the table: one written in two ways is in it.
-  const recorded = await addressOf(env, 'author', key) || await anyCase(env, 'author', key);
-  return recorded ? authorNamed(env, recorded) : unlisted(env, key, key, true);
+  const recorded = await addressOf(env, 'author', key);
+  return recorded ? authorNamed(env, recorded) : unlisted(env, key, key);
 }
 
 /** The same, by one of the recorded names. */
 export async function authorNamed(env, name) {
   const [hit] = await all(env, 'SELECT main, total FROM authors WHERE name = ?', name).catch(orNone);
-  return hit ? described(env, hit) : unlisted(env, name, ScopePath.scopeSlug(name));
+  return hit ? described(env, hit) : unlisted(env, name, ScopePath.nameSlug(name));
 }
 
 async function described(env, { main, total }) {
@@ -68,16 +68,14 @@ async function described(env, { main, total }) {
 }
 
 /** The table leaves out authors of few books whose address has the very words
- * of the name, for the index to find. With `loose`, capitals do not count if
- * nobody has the address as it is written. */
-async function unlisted(env, words, slug, loose = false) {
+ * of the name, for the index to find. */
+async function unlisted(env, words, slug) {
   if (ScopePath.isPlaceholder(words)) return null;
   const found = new Set();
   for (const row of await linesWith(env, [words], 'b.authors')) {
-    for (const name of AuthorNames.names(row.authors)) if (ScopePath.scopeSlug(name).toLowerCase() === slug.toLowerCase()) found.add(name);
+    for (const name of AuthorNames.names(row.authors)) if (ScopePath.nameSlug(name) === slug) found.add(name);
   }
-  const exact = [...found].filter((name) => ScopePath.scopeSlug(name) === slug);
-  const names = (exact.length || !loose ? exact : [...found]).sort().slice(0, NAMES_MAX);
+  const names = [...found].sort().slice(0, NAMES_MAX);
   if (!names.length) return null;
   const page = await pageOf(env, 'author', names);
   return { ...shown(page, names[0]), main: names[0], names, total: null, page };
@@ -120,7 +118,7 @@ export async function authorBooks(env, { names }, n) {
     // By address: two of the names can be one author's.
     near: [...new Map(near.map((recorded) => {
       const name = chosen.get(recorded) || recorded;
-      const slug = slugs.get(recorded) || ScopePath.scopeSlug(name);
+      const slug = slugs.get(recorded) || ScopePath.nameSlug(name);
       return [slug, { name, slug }];
     })).values()],
   };

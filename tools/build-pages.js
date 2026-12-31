@@ -32,7 +32,7 @@ const BookUrl = require('../site/book-url.js');
 const { editions, readCatalogue } = require('./lib/editions.js');
 const { FACET_LIMIT } = require('../site/schema.js');
 const { lastYear } = require('../site/derive.js');
-const { scopeSlug, scopePath, isPlaceholder } = require('../site/scope-path.js');
+const { scopeSlug, slugOf, scopePath, isPlaceholder } = require('../site/scope-path.js');
 const { ORIGIN, FACETS, esc, href, appLink, appPage, page } = require('./lib/scope-page.js');
 
 const ROOT = path.join(__dirname, '..');
@@ -278,7 +278,7 @@ function scopeList(manifest, counts) {
     if (counts) recount(counts, key, data);
     if (data.total < MIN_BOOKS) continue;
 
-    let dir = spec.dir + '/' + scopeSlug(value);
+    let dir = spec.dir + '/' + slugOf(facet, value);
     if (seen.has(dir)) {
       // Two values that differ only in a character the slug drops — real in
       // this catalogue, where publishers appear with and without a colon.

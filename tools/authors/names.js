@@ -23,7 +23,7 @@
  * Read by tools/d1/authors.js. Test: npm run test:authors
  */
 
-const { scopeSlug, isPlaceholder } = require('../../site/scope-path.js');
+const { nameSlug, isPlaceholder } = require('../../site/scope-path.js');
 const { CJK } = require('../../site/author-names.js');
 const { simplify } = require('../publishers/names.js');
 const HAND = require('./hand.json');
@@ -101,7 +101,7 @@ function mainNames(counts, held = new Map(), hand = HAND) {
     return first;
   };
   // One address cannot open two pages.
-  by(scopeSlug);
+  by(nameSlug);
   const folded = by(fold);
 
   const books = (name) => members.get(root(name)).reduce((n, m) => n + counts.get(m), 0);

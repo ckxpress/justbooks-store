@@ -3,8 +3,9 @@
  * made by tools/d1/publishers.js; the rules are tools/publishers/names.js.
  */
 import ScopePath from '../../site/scope-path.js';
+import Tokenize from '../../site/tokenize.js';
 import { asBooks, COLUMNS, numberedPage } from './book.js';
-import { addressOf, all, anyCase, chosenNames, chosenSlugs, holes, orNone, ownerOf, pageOf, shown } from './chosen.js';
+import { addressOf, all, chosenNames, chosenSlugs, holes, orNone, ownerOf, pageOf, shown } from './chosen.js';
 
 // Bindings D1 takes in one query, less those the rest of it needs. The most
 // spellings a publisher has is about a dozen.
@@ -18,10 +19,11 @@ const NAMES_MAX = 90;
  * the table was last made, and `near` are six of about its size, as
  * { name, slug }.
  */
-export async function findPublisher(env, key) {
+export async function findPublisher(env, address) {
+  const key = address.toLowerCase();
   const [own, [hit]] = await Promise.all([
     ownerOf(env, 'publisher', key),
-    all(env, 'SELECT main, total FROM publishers WHERE slug = ? LIMIT 1', key).catch(orNone),
+    all(env, 'SELECT main, total FROM publishers WHERE slug = ? COLLATE NOCASE ORDER BY total DESC LIMIT 1', key).catch(orNone),
   ]);
   // First, so that a name that comes in later does not take the address over.
   const chosen = own && await publisherNamed(env, own);
@@ -30,11 +32,28 @@ export async function findPublisher(env, key) {
   // An address or name its admin chose, now or before.
   const recorded = await addressOf(env, 'publisher', key);
   if (recorded) return publisherNamed(env, recorded);
-  // Not in the table yet. The address has dashes where the name may have spaces.
-  const added = await unlisted(env, [...new Set([key, key.replace(/-/g, ' ')])]);
-  if (added) return added;
-  const other = await anyCase(env, 'publisher', key);
-  return other && publisherNamed(env, other);
+  const name = await addedSince(env, address);
+  return name && unlisted(env, [name]);
+}
+
+/** The name in `books` that gives an address, of a publisher not in the table
+ * yet, or null. */
+export async function addedSince(env, address) {
+  // As it is written, but for the dashes the address has for spaces.
+  const names = [...new Set([address, address.replace(/-/g, ' ')])];
+  const [book] = await all(env, 'SELECT publisher FROM books WHERE publisher IN (' + holes(names) + ') LIMIT 1', ...names);
+  if (book) return book.publisher;
+  // The address does not say where the capitals were; the search index does
+  // not mind.
+  const key = address.toLowerCase();
+  const words = /[a-z]/.test(key) ? [...new Set(Tokenize.indexTokens(key))] : [];
+  if (!words.length) return null;
+  const longest = words.reduce((a, b) => (b.length > a.length ? b : a));
+  const rows = await all(env,
+    'SELECT DISTINCT b.publisher FROM books_fts f JOIN books b ON b.rowid = f.rowid WHERE f.books_fts MATCH ? AND instr(lower(b.publisher), ?) > 0',
+    words.map((w) => '"' + w + '"').join(' AND '), longest);
+  const hit = rows.find((r) => ScopePath.nameSlug(r.publisher) === key);
+  return hit ? hit.publisher : null;
 }
 
 /** The same, by one of its recorded names. */
@@ -69,7 +88,7 @@ async function described(env, { main, total }) {
     total,
     near: near.map((n) => {
       const name = chosen.get(n) || n;
-      return { name, slug: slugs.get(n) || ScopePath.scopeSlug(name) };
+      return { name, slug: slugs.get(n) || ScopePath.nameSlug(name) };
     }),
     page,
   };

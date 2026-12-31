@@ -22,7 +22,7 @@ const { lit, batch, apply } = require('./statements.js');
 const { readChosen, readAnchors, moves } = require('./claims.js');
 const { mainNames, registrant } = require('../publishers/names.js');
 const HAND = require('../publishers/hand.json');
-const { scopeSlug } = require('../../site/scope-path.js');
+const { nameSlug } = require('../../site/scope-path.js');
 
 const SCHEMA = path.join(__dirname, 'publishers.sql');
 
@@ -65,7 +65,7 @@ function wanted(publishers, held, chosen = []) {
   const main = mainNames(publishers, new Map([...held].map(([name, r]) => [name, r.main])), hand);
   const totals = new Map();
   for (const [name, m] of main) totals.set(m, (totals.get(m) || 0) + publishers.get(name).n);
-  return new Map([...main].map(([name, m]) => [name, { name, slug: scopeSlug(name), main: m, total: totals.get(m) }]));
+  return new Map([...main].map(([name, m]) => [name, { name, slug: nameSlug(name), main: m, total: totals.get(m) }]));
 }
 
 /** SQL that turns `held` into `want`. */

@@ -43,36 +43,23 @@ export async function chosenSlugs(env, kind, names) {
     // As in chosenNames.
     ` UNION ALL SELECT x.${kind}, x.slug, g.created_at FROM ${kind}_profiles x JOIN ${kind}_pages g ON g.${kind} = x.${kind}` +
     ` WHERE x.slug <> ''` + only('x.' + kind) + ' ORDER BY 3 DESC', ...(names || []), ...(names || [])).catch(orNone);
-  return new Map(rows.map((r) => [r.recorded, r.slug]));
+  return new Map(rows.map((r) => [r.recorded, r.slug.toLowerCase()]));
 }
 
 /** The name a page shows and its address. The admin can choose either; an
  * address they did not choose is made from the name. */
 export function shown(page, main) {
   const name = page.chosen || main;
-  return { name, slug: page.slug || ScopePath.scopeSlug(name) };
+  return { name, slug: page.slug || ScopePath.nameSlug(name) };
 }
+
+/* Addresses are in small letters (nameSlug). Those chosen before 2027 may be
+ * stored with capitals, hence COLLATE NOCASE wherever one is looked up. */
 
 /** Whose page has the address `slug`, as its recorded name, or null. */
 export async function ownerOf(env, kind, slug) {
-  const [own] = await all(env, `SELECT ${kind} AS anchor FROM ${kind}_profiles WHERE slug = ?`, slug).catch(orNone);
+  const [own] = await all(env, `SELECT ${kind} AS anchor FROM ${kind}_profiles WHERE slug = ? COLLATE NOCASE`, slug).catch(orNone);
   return own ? own.anchor : null;
-}
-
-/**
- * The recorded name `slug` leads to when capitals do not count: 'Kubrick' for
- * kubrick. Or null. Only for an address that leads nowhere as it is written.
- * A to Z only, as NOCASE is; other capitals are rare in the catalogue.
- */
-export async function anyCase(env, kind, slug) {
-  if (!/[a-z]/i.test(slug)) return null;
-  const [[own], [listed], [address]] = await Promise.all([
-    all(env, `SELECT ${kind} AS recorded FROM ${kind}_profiles WHERE slug = ? COLLATE NOCASE LIMIT 1`, slug).catch(orNone),
-    all(env, `SELECT main AS recorded FROM ${kind}s WHERE slug = ? COLLATE NOCASE ORDER BY total DESC, main LIMIT 1`, slug).catch(orNone),
-    all(env, `SELECT ${kind} AS recorded FROM ${kind}_addresses WHERE slug = ? COLLATE NOCASE LIMIT 1`, slug).catch(orNone),
-  ]);
-  const hit = own || listed || address;
-  return hit ? hit.recorded : null;
 }
 
 /** What a page's admin wrote, by any of its recorded names. `anchor` is the
@@ -89,7 +76,7 @@ export async function pageOf(env, kind, names) {
     chosen: page ? page.name : '',
     description: page ? page.description : '',
     logo: page && page.logo_id ? PICTURES[kind] + page.logo_id : '',
-    slug: (page && page.slug) || '',
+    slug: ((page && page.slug) || '').toLowerCase(),
     contacts: JSON.parse((page && page.contacts) || '{}'),
     claimed: !!claimed,
   };
@@ -97,6 +84,6 @@ export async function pageOf(env, kind, names) {
 
 /** The recorded name an address leads to, if the page's admin gave it that one. */
 export async function addressOf(env, kind, slug) {
-  const [address] = await all(env, `SELECT ${kind} AS anchor FROM ${kind}_addresses WHERE slug = ?`, slug).catch(orNone);
+  const [address] = await all(env, `SELECT ${kind} AS anchor FROM ${kind}_addresses WHERE slug = ? COLLATE NOCASE`, slug).catch(orNone);
   return address ? address.anchor : null;
 }

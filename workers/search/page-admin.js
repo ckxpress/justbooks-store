@@ -17,7 +17,7 @@ import ScopePath from '../../site/scope-path.js';
 import Contacts from '../../tools/lib/contacts.js';
 import { allAuthorBooks, authorNamed, findAuthor } from './author.js';
 import { all, holes, orNone } from './chosen.js';
-import { allPublisherBooks, publisherNamed } from './publisher.js';
+import { addedSince, allPublisherBooks, publisherNamed } from './publisher.js';
 import { offensive } from './words.js';
 
 const NAMED = { publisher: publisherNamed, author: authorNamed };
@@ -183,29 +183,25 @@ export async function dropClaim(ctx, write, kind, input) {
 
 /* ------------------------------------------------------------------ editing */
 
-/** Whether another publisher or author has this name or this address.
- * Capitals do not count, as kubrick leads to Kubrick, but for an address one
- * of its own names gives. */
+/** Whether another publisher or author has this name or this address. */
 async function taken(env, kind, found, name, slug) {
   const { names, page } = found;
-  const same = names.some((n) => ScopePath.scopeSlug(n) === slug) ? 'slug = ?' : 'slug = ? COLLATE NOCASE';
   const [addresses, other] = await Promise.all([
-    all(env, `SELECT ${kind} AS recorded FROM ${kind}_addresses WHERE ${same}`, slug),
-    OTHERS[kind](env, found, name, slug, same),
+    all(env, `SELECT ${kind} AS recorded FROM ${kind}_addresses WHERE slug = ? COLLATE NOCASE`, slug),
+    OTHERS[kind](env, found, name, slug),
   ]);
   return other || addresses.some((a) => a.recorded !== page.anchor && !names.includes(a.recorded));
 }
 
 const OTHERS = {
-  async publisher(env, { names, main }, name, slug, same) {
-    // One added since the table of publishers was last made, whose address
-    // has dashes for spaces.
-    const recorded = [...new Set([name, slug, slug.replace(/-/g, ' ')])].filter((n) => !names.includes(n));
-    const [[listed], book] = await Promise.all([
-      all(env, `SELECT 1 AS yes FROM publishers WHERE ${same} AND main <> ? LIMIT 1`, slug, main).catch(orNone),
-      recorded.length ? env.DB.prepare(`SELECT 1 AS yes FROM books WHERE publisher IN (${holes(recorded)}) LIMIT 1`).bind(...recorded).first() : null,
+  async publisher(env, { names, main }, name, slug) {
+    const [[listed], ...added] = await Promise.all([
+      all(env, 'SELECT 1 AS yes FROM publishers WHERE slug = ? COLLATE NOCASE AND main <> ? LIMIT 1', slug, main).catch(orNone),
+      // Those added since the table was last made.
+      addedSince(env, name),
+      addedSince(env, slug),
     ]);
-    return !!listed || !!book;
+    return !!listed || added.some((n) => n && !names.includes(n));
   },
   async author(env, { main }, name, slug) {
     const other = await findAuthor(env, slug);
@@ -227,8 +223,8 @@ async function newSlug(env, kind, found, name, input) {
   const { page, main } = found;
   const renamed = name !== page.chosen;
   if (!('slug' in input)) return renamed ? found.slug : page.slug;
-  const typed = String(input.slug || '').normalize('NFC').trim().replace(/\s+/g, '-');
-  const slug = typed || ScopePath.scopeSlug(name || main);
+  const typed = String(input.slug || '').normalize('NFC').trim().replace(/\s+/g, '-').toLowerCase();
+  const slug = typed || ScopePath.nameSlug(name || main);
   if (slug === found.slug) return slug;
   if (typed && (typed.length > SLUG_MAX || !SLUG.test(typed))) throw new ClaimError(400, 'the address has other than words, numbers and dashes');
   if (offensive(slug.replace(/[-_.]/g, ' '))) throw new ClaimError(400, 'offensive words');
@@ -263,7 +259,7 @@ export async function editPage(ctx, write, kind, id, input) {
     let name = String(input.name || '').normalize('NFC').replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').trim();
     if (name === main) name = '';
     if (name && name !== page.chosen) {
-      const slug = ScopePath.scopeSlug(name);
+      const slug = ScopePath.nameSlug(name);
       if ([...name].length > NAME_MAX) throw new ClaimError(400, 'name is too long');
       if (ScopePath.isPlaceholder(name) || (kind === 'author' && AuthorNames.nobody(name)) || (slug === 'x' && name.toLowerCase() !== 'x')) throw new ClaimError(400, 'that is not a name');
       if (offensive(name)) throw new ClaimError(400, 'offensive words');

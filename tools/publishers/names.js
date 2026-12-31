@@ -22,7 +22,7 @@
  * Read by tools/d1/publishers.js. Test: npm run test:publishers
  */
 
-const { scopeSlug, isPlaceholder } = require('../../site/scope-path.js');
+const { nameSlug, isPlaceholder } = require('../../site/scope-path.js');
 // Publisher ranges by country, from the npm package isbn3 (MIT), as "from-to".
 const RANGES = require('./isbn-ranges.json');
 // Characters from OpenCC's TSCharacters (Apache-2.0), plus a few variants.
@@ -132,7 +132,7 @@ function mainNames(publishers, held = new Map(), hand = HAND) {
     }
   };
   // One address cannot open two pages.
-  pass(scopeSlug, () => true);
+  pass(nameSlug, () => true);
   const folded = new Map(names.map((name) => [name, fold(name)]));
   const known = (name) => publishers.get(name).ranges.size > 0;
   // First those the ISBNs confirm, so that a name without any joins those.

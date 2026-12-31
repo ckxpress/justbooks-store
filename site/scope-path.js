@@ -43,17 +43,28 @@ function scopeSlug(value) {
     .replace(/-+$/, '') || 'x';
 }
 
+/* The address of a publisher or an author: in small letters, so that Kubrick
+   and KUBRICK are one page. The Worker sends other capitals there. The other
+   facets are files, whose addresses stay as they are. */
+function nameSlug(value) {
+  return scopeSlug(value).toLowerCase();
+}
+
+function slugOf(facet, value) {
+  return facet === 'publisher' || facet === 'author' ? nameSlug(value) : scopeSlug(value);
+}
+
 /** The path for a facet and value, or '' where that facet has no pages. */
 function scopePath(facet, value) {
   var dir = SCOPE_DIR[facet];
   if (!dir) return '';
   if (isPlaceholder(value)) return '';
-  return '/' + dir + '/' + scopeSlug(value) + '/';
+  return '/' + dir + '/' + slugOf(facet, value) + '/';
 }
 
 /** The same path, encoded for an href. */
 function scopeHref(facet, value) {
-  return scopePath(facet, value) ? slugHref(facet, scopeSlug(value)) : '';
+  return scopePath(facet, value) ? slugHref(facet, slugOf(facet, value)) : '';
 }
 
 /** The page at an address that need not be the one its name gives: its
@@ -63,7 +74,7 @@ function slugHref(facet, slug) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { isPlaceholder, scopeSlug, scopePath, scopeHref, slugHref, SCOPE_DIR, SCOPE_PLACEHOLDERS };
+  module.exports = { isPlaceholder, scopeSlug, nameSlug, slugOf, scopePath, scopeHref, slugHref, SCOPE_DIR, SCOPE_PLACEHOLDERS };
 }
 if (typeof window !== 'undefined') {
   window.scopePath = scopePath;

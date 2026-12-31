@@ -80,35 +80,35 @@ for (const made of [false, true]) {
   check('and links to the other author' + when, /scope-near[^]*也斯<\/a>/.test(r.html));
   r = await get('也斯');
   check('whose page has the book too, and one with 等' + when, r.titles.slice().sort().join() === ['也斯的書', '合著的書'].sort().join(), r.titles);
-  r = await get('Randall-Garrett');
+  r = await get('randall-garrett');
   check('a name the source has the other way round' + when, r.titles.join() === 'Inverted', r);
   r = await get('蔡明亮');
   check('the formats of a book are one' + when, r.status === 200 && r.titles.length === 1 && r.html.includes('<strong>1</strong> 筆書目'), r.titles);
 }
 check('a second run has nothing to write', makeTable().sql.length === 0);
 
-let r = await get('J.-K.-Rowling');
+let r = await get('j.-k.-rowling');
 check('counts every spelling', r.status === 200 && r.html.includes('<strong>66</strong> 筆書目，第 1 頁，共 2 頁') && r.titles.length === 50, [r.status, r.titles.length]);
-check('and leads to the next page', r.html.includes('href="/author/J.-K.-Rowling/2">下一頁') && !r.html.includes('上一頁'));
+check('and leads to the next page', r.html.includes('href="/author/j.-k.-rowling/2">下一頁') && !r.html.includes('上一頁'));
 const first = r.titles;
-r = await get('', { raw: 'J.-K.-Rowling/2' });
+r = await get('', { raw: 'j.-k.-rowling/2' });
 check('which has the rest', r.status === 200 && r.titles.length === 16 && !r.titles.some((t) => first.includes(t)) && r.html.includes('上一頁') && !r.html.includes('下一頁') &&
-  r.html.includes('rel="canonical" href="' + at('J.-K.-Rowling') + '2"'), r.titles);
-for (const n of ['3', '-1', '1.5']) check('no page ' + n, (await get('', { raw: 'J.-K.-Rowling/' + n })).status === 404);
-r = await get('J.-K.-Rowling', { query: '?page=2' });
-check('the older address of a page moves', r.status === 301 && r.to === at('J.-K.-Rowling') + '2', r.to);
+  r.html.includes('rel="canonical" href="' + at('j.-k.-rowling') + '2"'), r.titles);
+for (const n of ['3', '-1', '1.5']) check('no page ' + n, (await get('', { raw: 'j.-k.-rowling/' + n })).status === 404);
+r = await get('j.-k.-rowling', { query: '?page=2' });
+check('the older address of a page moves', r.status === 301 && r.to === at('j.-k.-rowling') + '2', r.to);
 r = await get('JK-Rowling');
-check('another spelling moves', r.status === 301 && r.to === at('J.-K.-Rowling'), r);
+check('another spelling moves', r.status === 301 && r.to === at('j.-k.-rowling'), r);
 r = await get('', { raw: encodeURIComponent('西西') });
 check('so does an address without the last slash', r.status === 301 && r.to === at('西西'), r);
 
-for (const [typed, to] of [['j.-k.-rowling', 'J.-K.-Rowling'], ['jk-rowling', 'J.-K.-Rowling'], ['jack-thorne', 'Jack-Thorne'], ['RANDALL-GARRETT', 'Randall-Garrett']]) {
+for (const [typed, to] of [['J.-K.-Rowling', 'j.-k.-rowling'], ['jk-rowling', 'j.-k.-rowling'], ['Jack-Thorne', 'jack-thorne'], ['RANDALL-GARRETT', 'randall-garrett']]) {
   r = await get(typed);
   check(typed + ' moves to ' + to, r.status === 301 && r.to === at(to), [r.status, r.to]);
   check('which does not move', (await get(to)).status === 200);
 }
 
-r = await get("O'Reilly-bSons-b");
+r = await get("o'reilly-bsons-b");
 check('a hostile name stays text', r.status === 200 && !r.html.includes('<b>Sons') && r.html.includes('&lt;b&gt;'), r.status);
 check('no page for no name', (await get('佚名')).status === 404);
 check('nor for someone only in a title', (await get('Cursed-Child')).status === 404);
