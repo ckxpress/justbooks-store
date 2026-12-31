@@ -43,6 +43,7 @@ import {
 import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError, STATEMENT_NAME } from './pay.js';
 import { autoRefund, catchUpRefunds, refundOrders, refundsEnabled, syncRefund } from './refunds.js';
 import { sendCode, checkCode } from './signin.js';
+import { connect, connectingApp, connections, disconnect } from './oauth.js';
 
 /* Writes one account may make in a rolling day. Generous for a person
  * listing a shelf, low enough that a stolen token or a script is a nuisance
@@ -107,7 +108,7 @@ export async function handleMarket(request, env, respond, later) {
     if (method === 'POST' && path === '/api/signin-email') return respond(await signinEmail(ctx, await body(request)), 200, noStore);
     if (method === 'POST' && path === '/api/signin-code') return respond(await signinCode(ctx, await body(request)), 200, noStore);
 
-    const owned = ['me', 'books', 'copies', 'requests', 'recognize', 'lookup', 'reports', 'publisher', 'author', 'covers', 'lists', 'admin'];
+    const owned = ['me', 'books', 'copies', 'requests', 'recognize', 'lookup', 'reports', 'publisher', 'author', 'covers', 'lists', 'connect', 'admin'];
     if (!owned.includes(seg[0])) return null;
 
     ctx.user = await authenticate(ctx);
@@ -152,6 +153,10 @@ export async function handleMarket(request, env, respond, later) {
     else if (path === '/api/me/invites' && method === 'GET') out = await myInvites(ctx);
     else if (path === '/api/me/invites' && method === 'POST') out = await addInvite(ctx);
     else if (seg[0] === 'me' && seg[1] === 'invites' && seg[2] && method === 'DELETE') out = await dropInvite(ctx, decodeURIComponent(seg[2]));
+    else if (path === '/api/connect/app' && method === 'POST') out = await connectingApp(ctx, await body(request));
+    else if (path === '/api/connect' && method === 'POST') out = await connect(ctx, newId, await body(request));
+    else if (path === '/api/me/connections' && method === 'GET') out = await connections(ctx);
+    else if (seg[0] === 'me' && seg[1] === 'connections' && seg[2] && method === 'DELETE') out = await disconnect(ctx, seg[2]);
     else if (path === '/api/me/shelf' && method === 'GET') out = await getShelf(ctx);
     else if (path === '/api/me/shelf/merge' && method === 'POST') out = await mergeShelf(ctx, await body(request, SHELF_BODY_MAX));
     else if (seg[0] === 'me' && seg[1] === 'shelf' && seg[2] && method === 'PUT') out = await putShelf(ctx, decodeURIComponent(seg[2]), await body(request));
@@ -808,7 +813,7 @@ async function recordsOf(env, id) {
   return (await sameBookIds(env, [id])).get(id).slice(0, 90);
 }
 
-async function copiesFor(env, ids) {
+export async function copiesFor(env, ids) {
   const res = await env.DB.prepare(
     'SELECT c.*, u.name AS owner_name, u.username AS owner_username, u.avatar AS owner_avatar FROM copies c JOIN people u ON u.uid = c.uid' +
     ' WHERE c.book_id IN (' + holes(ids) + ") AND c.status IN ('available', 'reserved') AND u.status = 'active'" +

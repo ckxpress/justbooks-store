@@ -27,6 +27,8 @@ import { picture } from './page-admin.js';
 import { PICTURES } from './chosen.js';
 import { listCorrections } from './books.js';
 import { coverImage } from './covers.js';
+import { oauth } from './oauth.js';
+import { mcp } from './mcp.js';
 import Outside from '../../tools/d1/outside.js';
 import Derive from '../../site/derive.js';
 
@@ -37,7 +39,7 @@ export { asBooks, COLUMNS, findBook, isbnSearch, withPaths };
  * repository. Deploys now go through .github/workflows/worker.yml (wrangler
  * bundles market.js, auth.js and record.js with the shared site and tools
  * modules), so pasting this one file into the dashboard no longer works. */
-const VERSION = '2026-12-30a';
+const VERSION = '2026-12-31a';
 
 const PAGE_MAX = 60;
 
@@ -154,6 +156,9 @@ export default {
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (/^\/(mcp|\.well-known)(\/|$)/.test(url.pathname)) {
+      return mcp(request, env, () => oauth(request, env));
+    }
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: corsFor(request) });
     }
@@ -390,7 +395,7 @@ export function buildWhere(match, filters, skipKey) {
 /** The same without the books of years to come: see lastYear() in site/derive.js.
  * COALESCE keeps SQLite from choosing the year index for it. Totals still count
  * those books; there were three when this was written. */
-function published(where) {
+export function published(where) {
   return {
     ...where,
     sql: (where.sql ? where.sql + ' AND ' : ' WHERE ') + 'COALESCE(b.year, 0) <= ' + Derive.lastYear(),

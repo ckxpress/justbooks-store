@@ -748,7 +748,7 @@
     if (path === '/list' || path === '/add') return 'shelf';
     if (path === '/scan') return 'scan';
     if (/^\/(me|requests|request|admin|signin|signin-confirm|invite)(\/|$)/.test(path)) return 'account';
-    if (path === '/about' || path.indexOf('/u/') === 0) return '';
+    if (path === '/about' || path === '/connect' || path.indexOf('/u/') === 0) return '';
     return searching ? 'search' : 'store';
   }
 

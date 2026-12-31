@@ -47,9 +47,9 @@ async function waitingBooks(env, uid, titles) {
 
 /** The statements that put books on a member's shelf, leaving out those it has
  * under any record and those it has no room for. */
-async function shelve(env, uid, ids) {
+export async function shelve(env, uid, ids) {
   const wanted = [...new Set(ids)];
-  if (!wanted.length) return { statements: [], n: 0, full: false };
+  if (!wanted.length) return { statements: [], ids: [], n: 0, full: false };
   const [held, records] = await Promise.all([all(env, 'SELECT book_id FROM shelves WHERE uid = ?', uid), sameBookIds(env, wanted)]);
   const has = new Set(held.map((r) => r.book_id));
   const add = [];
@@ -60,7 +60,7 @@ async function shelve(env, uid, ids) {
     add.push(id);
   }
   const fits = add.slice(0, Math.max(0, SHELF_MAX - held.length));
-  return { statements: fits.map((id) => onShelf(env, uid, id)), n: fits.length, full: fits.length < add.length };
+  return { statements: fits.map((id) => onShelf(env, uid, id)), ids: fits, n: fits.length, full: fits.length < add.length };
 }
 
 const onShelf = (env, uid, id) => env.DB.prepare('INSERT OR IGNORE INTO shelves (uid, book_id, price, added_at) VALUES (?, ?, NULL, ?)').bind(uid, id, now());

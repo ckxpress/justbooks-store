@@ -124,6 +124,9 @@ self.addEventListener('fetch', function (event) {
   // 206 through the Cache API corrupts it; let those go straight to the network.
   if (req.headers.has('range')) return;
 
+  // An AI app on its way to be let in (workers/search/oauth.js).
+  if (/^\/mcp(\/|$)/.test(url.pathname)) return;
+
   if (req.mode === 'navigate') {
     var page = networkFirst(req).catch(cachedHome);
     event.respondWith(isHome(url) ? splashFirst(page) : page);

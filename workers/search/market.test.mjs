@@ -1636,6 +1636,7 @@ env.OPEN_SIGNUP = '';
   check('nor with a book on its way, for either side', (await gone(V)).status === 409 && (await gone(W)).status === 409);
   await call('POST', '/api/requests/' + order + '/received', W);
 
+  db.exec("INSERT INTO mcp_grants (id, uid, client_id, name, host, scope, redirect_uri, challenge, code_hash, created_at, renewed_at) VALUES ('g-v', 'leaver-v', 'c', 'Claude', '', 'shelf', '', '', 'h', '2026', '2026')");
   const paid = db.prepare("INSERT INTO payments (id, request_id, buyer_uid, seller_uid, amount, status, created_at, updated_at) VALUES ('pay-v', ?, 'stayer-w', 'leaver-v', 50, 'payout_due', '2026', '2026')");
   paid.run(order);
   check('nor while money is owed', (await gone(V)).status === 409);
@@ -1677,7 +1678,7 @@ env.OPEN_SIGNUP = '';
     for (const word of ['vera@example.com', '維拉書友', '維拉的簡介', '維拉的備註', '維拉的訊息', 'VERA WONG', '93456780']) if (text.includes(word)) left.push(name + ': ' + word);
   }
   check('nothing personal is left in any table', left.length === 0, left);
-  for (const t of ['shelves', 'payout_accounts', 'sf_points', 'avatars', 'usernames', 'blocks', 'accepted_terms', 'order_news', 'admin_seen', 'daily_mail', 'after_sale', 'sold_books', 'claim_news']) {
+  for (const t of ['shelves', 'payout_accounts', 'sf_points', 'avatars', 'usernames', 'blocks', 'accepted_terms', 'order_news', 'admin_seen', 'daily_mail', 'after_sale', 'sold_books', 'claim_news', 'mcp_grants']) {
     check('no row of theirs in ' + t, !db.prepare('SELECT 1 FROM ' + t + ' WHERE uid = ?').get('leaver-v'));
   }
   check('an unused invite goes too', !db.prepare('SELECT 1 FROM invites WHERE code = ?').get(spare));

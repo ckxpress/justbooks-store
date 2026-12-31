@@ -652,6 +652,8 @@
     else if (/list was refused/.test(msg)) msg = '這份書單未獲批准，不能再加入書。';
     else if (/list was already dealt with/.test(msg)) msg = '這份書單已經處理過，請重新載入網頁。';
     else if (/daily limit/.test(msg)) msg = '今天的操作次數已達上限，請明天再試。';
+    else if (/could not read about this app/.test(msg)) msg = '暫時未能核對這個 app，請稍後再試。';
+    else if (/unknown app|does not connect safely|asked for another site/.test(msg)) msg = '這條連結未能連接。請在你的 AI 助手重新開始，或改用另一個 app。';
     else if (/suspended/.test(msg)) msg = '此帳戶已被暫停。';
     else msg = bookError(msg);
     if (host) {
@@ -703,7 +705,7 @@
 
   /* ---------------------------------------------------------------- views */
 
-  var ROUTES = ['/signin', '/signin-confirm', '/me', '/requests', '/admin', '/add', '/list'];
+  var ROUTES = ['/signin', '/signin-confirm', '/me', '/requests', '/admin', '/add', '/list', '/connect'];
   var INVITE = 'market.invite'; // an invite code waiting to be spent on joining
   var refusedInvite = ''; // the one the API just turned down, see sendEmail
   var pendingCode = '';
@@ -728,6 +730,7 @@
     if (path === '/admin') return renderAdminPage(box);
     if (path === '/add') return renderAdd(box);
     if (path === '/list') return renderList(box);
+    if (path === '/connect') return renderConnect(box);
     var m = /^\/request\/(.+)$/.exec(path);
     if (m) return renderRequest(box, decodeURIComponent(m[1]));
     m = /^\/u\/(.+)$/.exec(path);
@@ -1135,6 +1138,7 @@
           '<p class="mk-faint">只適用於這部裝置。</p>' +
           (window.AppNotices ? '<h2 class="section-title">通知</h2><div id="mk-notices"></div>' : '') +
           '<h2 class="section-title">邀請朋友</h2><div id="mk-invites"><p class="mk-faint">載入中…</p></div>' +
+          '<h2 class="section-title">連接 AI 助手</h2><div id="mk-connections"><p class="mk-faint">載入中…</p></div>' +
           '<h2 class="section-title">我放售的書（' + copies.length + '）</h2>' +
           (copies.length ? '<ul class="mk-list" id="mk-mine">' + copies.map(function (c) { return copyRowMine(c); }).join('') + '</ul>'
             : '<p class="mk-faint">還沒有。在我的書架，按書下面的「放售」。</p>') +
@@ -1242,6 +1246,7 @@
         renderMyPages(box.querySelector('#mk-publishers'), 'publisher');
         renderMyPages(box.querySelector('#mk-authors'), 'author');
         renderInvites(box.querySelector('#mk-invites'));
+        renderConnections(box.querySelector('#mk-connections'));
         renderDelete(box.querySelector('#mk-delete'));
         safetyLinks(box, function () { renderMe(box); });
         if (u.terms_due) askTerms().catch(function () { /* asked again when they write something */ });
@@ -2229,6 +2234,16 @@
       add.disabled = true;
       call('POST', '/api/me/invites').then(function (d) { renderInvites(host, d); }, function (err) { add.disabled = false; alert(err.message); });
     });
+    copyButtons(host);
+    host.querySelectorAll('[data-drop]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        busy(b, call('DELETE', '/api/me/invites/' + encodeURIComponent(b.dataset.drop))).then(function (d) { renderInvites(host, d); },
+          function (err) { alert(err.message); });
+      });
+    });
+  }
+
+  function copyButtons(host) {
     host.querySelectorAll('[data-copy]').forEach(function (b) {
       b.addEventListener('click', function () {
         var done = function () { b.textContent = '已複製'; };
@@ -2236,12 +2251,69 @@
         else { b.closest('.mk-invite').querySelector('input').select(); document.execCommand('copy'); done(); }
       });
     });
-    host.querySelectorAll('[data-drop]').forEach(function (b) {
+  }
+
+  /* --------------------------------------------------------- AI assistants */
+
+  /* The address a member gives to Claude, ChatGPT and so on, and the ones that
+     have it already. docs/ai-connector.md */
+  function renderConnections(host, data) {
+    if (!data) {
+      call('GET', '/api/me/connections').then(function (d) { renderConnections(host, d); }, function (err) { handle(err, host); });
+      return;
+    }
+    host.innerHTML =
+      '<p>在 Claude、ChatGPT 等 AI 助手新增自訂連接器（custom connector），貼上這個網址，就可以叫它找書和整理你的書架。</p>' +
+      '<div class="mk-invite"><input class="mk-invite-link" readonly aria-label="連接器網址" value="' + esc(data.address) + '"><span>' +
+      '<button class="linkish" type="button" data-copy="' + esc(data.address) + '">複製</button></span></div>' +
+      (data.connections.length ? '<ul class="mk-list">' + data.connections.map(function (c) {
+        return '<li><strong>' + esc(c.name) + '</strong>' + (c.host && c.host !== c.name ? ' <span class="mk-faint">' + esc(c.host) + '</span>' : '') +
+          ' <span class="mk-faint">' + esc(when(c.created_at)) + ' 連接</span> ' +
+          '<button class="linkish mk-quiet" type="button" data-disconnect="' + esc(c.id) + '">移除</button></li>';
+      }).join('') + '</ul>' : '');
+    copyButtons(host);
+    host.querySelectorAll('[data-disconnect]').forEach(function (b) {
       b.addEventListener('click', function () {
-        busy(b, call('DELETE', '/api/me/invites/' + encodeURIComponent(b.dataset.drop))).then(function (d) { renderInvites(host, d); },
-          function (err) { alert(err.message); });
+        busy(b, call('DELETE', '/api/me/connections/' + encodeURIComponent(b.dataset.disconnect))).then(function (d) { renderConnections(host, d); },
+          function (err) { handle(err, host); });
       });
     });
+  }
+
+  /* #/connect?<what the app asked for>: whether to let an app into this
+     account. The Worker checks all of it, again when the answer is sent. */
+  function renderConnect(box) {
+    // Never inside another site's page, which could lay its own over 允許.
+    if (window.top !== window) { box.innerHTML = ''; return; }
+    if (!signedIn()) { sessionStorage.setItem('market.after', location.hash); location.hash = '#/signin'; return; }
+    var query = {};
+    new URLSearchParams(location.hash.split('?').slice(1).join('?')).forEach(function (v, k) { query[k] = v; });
+    Promise.all([loadMe(true), call('POST', '/api/connect/app', { query: query })]).then(function (r) {
+      var app = r[1].app;
+      box.innerHTML =
+        '<h1>讓「' + esc(app.name) + '」使用你的帳戶？</h1>' +
+        '<p>你現在以 <strong>' + esc(r[0].name) + '</strong> 登入。</p>' +
+        '<p>它可以：</p><ul><li>搜尋書目和放售中的書</li><li>查看你的書架，包括不公開的</li><li>在你的書架加入或移除書</li></ul>' +
+        '<p>它不可以買賣或付款，也看不到你的電郵、手機號碼、收款資料和訂單。</p>' +
+        '<p>' + (app.goes
+          ? '允許後會前往 <strong>' + esc(app.goes) + '</strong>。'
+          : '允許後會返回你這部裝置上的程式。') + '名稱由對方自行填寫，我們沒有核實。如果不是你自己開始連接的，請拒絕。</p>' +
+        '<div class="mk-actions"><button class="btn primary" type="button" data-allow="1">允許</button>' +
+        '<button class="btn" type="button" data-allow="">拒絕</button></div>' +
+        '<p class="mk-faint">你可以隨時在「我的帳戶」移除。</p>';
+      var buttons = box.querySelectorAll('[data-allow]');
+      buttons.forEach(function (b) {
+        b.addEventListener('click', function () {
+          var allow = !!b.dataset.allow;
+          busy(buttons, call('POST', '/api/connect', { query: query, allow: allow })).then(function (d) {
+            // An app outside the browser takes the answer and leaves this page as it is.
+            box.innerHTML = '<h1>' + (allow ? '已允許' : '已拒絕') + '</h1><p>正在返回「' + esc(app.name) + '」。如果沒有反應，請自行返回。</p>' +
+              '<p><a href="#/me">前往我的帳戶</a></p>';
+            location.href = d.redirect;
+          }, function (err) { handle(err, box); });
+        });
+      });
+    }).catch(function (err) { handle(err, box); });
   }
 
   function renderPayouts(host) {

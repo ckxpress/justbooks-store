@@ -34,7 +34,7 @@
   ];
   // Views on '/' whose name says nothing about the reader. Any more of the
   // address after it, such as an order number, is left off.
-  var VIEWS = ['about', 'search', 'shelf', 'scan', 'signin', 'signin-confirm', 'me', 'requests', 'request', 'add', 'invite'];
+  var VIEWS = ['about', 'search', 'shelf', 'scan', 'signin', 'signin-confirm', 'me', 'requests', 'request', 'add', 'invite', 'connect'];
 
   /** The page an address is counted as. */
   function page(pathname, hash) {

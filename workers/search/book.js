@@ -73,7 +73,7 @@ async function sharing(env, isbns) {
 }
 
 /** The details as sync.js stores them, deflated and read as hex. */
-async function inflate(hex) {
+export async function inflate(hex) {
   const bytes = Uint8Array.from(hex.match(/../g), (h) => parseInt(h, 16));
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
   return docCodec.decodeDoc(JSON.parse(await new Response(stream).text()));

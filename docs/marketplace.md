@@ -26,6 +26,7 @@ Design and decisions: [Live catalogue design doc](https://claude.ai/artifact/3b2
 | Buy or take a copy at once, then talk and settle | book page → 購買 / 免費索取 → `#/request/<id>` |
 | Take a book off sale and keep it: it stays on 我的書架, and joins it if it was not there | `#/me` → 我放售的書 → 停止放售, or the book page |
 | Say a sold book is gone: cancels the order, unlists the copy | order page → 這本書已沒有了 |
+| Connect Claude or another AI app ([ai-connector.md](ai-connector.md)) | `#/me` → 連接 AI 助手 |
 | Delete the account, for good | `#/me` → 刪除帳戶; explained at `/delete-account` |
 | Report a member, listing, order or added book; block a member | their page, the book page, the order |
 | Ask to run a publisher's page, and then set its name, logo and description ([publisher-pages.md](publisher-pages.md)) | the publisher's page |

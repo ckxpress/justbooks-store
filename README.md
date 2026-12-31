@@ -87,6 +87,7 @@ smaller one, and how to work in a browser with Codespaces.
 
 ```bash
 npm run test:market     # accounts, listings, orders and payments
+npm run test:mcp        # connecting AI apps, and what they can do
 npm run test:books      # book pages and addresses
 npm run test:worker     # what a search costs in database reads
 npm run test:sf         # SF pickup points
@@ -161,6 +162,7 @@ sign-in and payments. `npm run status` checks the live site from outside.
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): working on the code and adding sources
 - [docs/marketplace.md](docs/marketplace.md): listings, orders, payments, invites
+- [docs/ai-connector.md](docs/ai-connector.md): the connector for Claude and other AI apps
 - [docs/book-urls.md](docs/book-urls.md): book addresses, and records that share a page
 - [docs/usernames.md](docs/usernames.md): usernames and public pages
 - [docs/d1-migration.md](docs/d1-migration.md): why search runs on D1, and how it is loaded
