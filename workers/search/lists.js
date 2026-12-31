@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Lists of books from members who run no publisher's page: a collector's
  * spreadsheet, sent in pieces by 批量新增 (site/market.js).
@@ -14,6 +15,7 @@ import { BookError, checkLines, LIST_ROWS, recordOf, save } from './books.js';
 import { coverFromList } from './covers.js';
 import { bookRow } from './record.js';
 import { findSimilar, likely } from './similar.js';
+import { added, decide, decision, LIST_DECISIONS, sent, start, unguarded } from './states.js';
 
 /** Books one member may send in a rolling day. */
 export const MEMBER_BOOKS_DAILY = 2000;
@@ -126,10 +128,10 @@ export async function addMemberList(ctx, write, newId, input) {
     return { rec, row, sure, similar: found.similar };
   });
   let list = await listOf(env, user, input.list);
-  if (!input.save) return { list: list ? list.id : '', status: list ? list.status : (await trusted(env, user)) ? 'approved' : 'open', results, shelved: 0 };
+  if (!input.save) return { list: list ? list.id : '', status: list ? list.status : start('list', (await trusted(env, user)) ? 'approved' : 'open'), results, shelved: 0 };
 
   const own = !!input.own;
-  const had = own ? await shelve(env, user.uid, results.filter((r, i) => r.state === 'have' && theirs(given[i])).map((r) => r.book.id)) : { statements: [], n: 0, full: false };
+  const had = own ? await shelve(env, user.uid, results.flatMap((r, i) => (r.state === 'have' && theirs(given[i]) ? [r.book.id] : []))) : { statements: [], n: 0, full: false };
   let shelved = had.n;
   let full = had.full;
   if (!fresh.length) {
@@ -145,7 +147,7 @@ export async function addMemberList(ctx, write, newId, input) {
   const statements = [...had.statements];
   if (!list) {
     const at = now();
-    const status = (await trusted(env, user)) ? 'approved' : 'open';
+    const status = start('list', (await trusted(env, user)) ? 'approved' : 'open');
     list = { id: newId(), status };
     statements.push(env.DB.prepare('INSERT INTO member_lists (id, uid, status, own, created_at, decided_at) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(list.id, user.uid, status, own ? 1 : 0, at, status === 'approved' ? at : null));
@@ -157,7 +159,7 @@ export async function addMemberList(ctx, write, newId, input) {
     const wanted = (rows) => rows.filter((row, k) => theirs(given[fresh[k][1]]));
     const rows = await save(ctx, write, newId, recs, 'book.list', () => 'list:' + list.id, (saved) => ({ ...listAfter(saved), ...sentBy(ctx) }),
       { also: (saved) => [...statements, ...wanted(saved).slice(0, room).map((row) => onShelf(env, user.uid, row.id))] });
-    fresh.forEach(([, i], k) => { results[i] = { state: 'added', id: rows[k].id }; });
+    fresh.forEach(([, i, line], k) => { results[i] = added(line, rows[k].id); });
     if (own) {
       const n = wanted(rows).length;
       shelved += Math.min(room, n);
@@ -172,7 +174,7 @@ export async function addMemberList(ctx, write, newId, input) {
         .bind(list.id, c.row.title, c.sure ? 1 : 0, JSON.stringify({ ...c.rec, ...(theirs(given[i]) ? {} : { own: false }), ...(pictures[k] ? { picture: pictures[k] } : {}) })))
     );
     await write(ctx, 'list.send', 'list:' + list.id, null, { n: recs.length, ...sentBy(ctx) }, statements);
-    fresh.forEach(([, i], k) => { results[i] = { state: 'waiting', sent: true, ...(pictures[k] ? { cover: pictures[k] } : {}) }; });
+    fresh.forEach(([, i, line], k) => { results[i] = { ...sent(line), ...(pictures[k] ? { cover: pictures[k] } : {}) }; });
   }
   return { list: list.id, status: list.status, results, shelved, full };
 }
@@ -262,24 +264,25 @@ export async function listBooks({ env }, id) {
  */
 export async function decideList(ctx, write, newId, id, input) {
   const { env, user } = ctx;
-  const status = String(input.status || '');
-  if (status !== 'approved' && status !== 'refused') throw new BookError(400, 'status is approved or refused');
+  const status = decision(LIST_DECISIONS, String(input.status || ''));
+  if (!status) throw new BookError(400, 'status is approved or refused');
   const list = await env.DB.prepare('SELECT * FROM member_lists WHERE id = ?').bind(id).first();
   if (!list) throw new BookError(404, 'no such list');
-  if (list.status !== 'open' && !(list.status === 'approved' && status === 'approved')) throw new BookError(409, 'this list was already dealt with');
+  const decided = decide(LIST_DECISIONS, status, list.status);
+  if (!decided) throw new BookError(409, 'this list was already dealt with');
   const at = now();
-  if (status === 'refused') {
+  if (decided.to === 'refused') {
     const note = String(input.note || '').trim().slice(0, NOTE_CHARS);
     await write(ctx, 'list.refuse', 'list:' + id, null, { note }, [
-      env.DB.prepare("UPDATE member_lists SET status = 'refused', note = ?, news = 1, decided_at = ?, decided_by = ? WHERE id = ?").bind(note, at, user.uid, id),
+      env.DB.prepare(unguarded('list', decided.from, decided.to, ['note = ?', 'news = 1', 'decided_at = ?', 'decided_by = ?'], 'id = ?')).bind(note, at, user.uid, id),
       env.DB.prepare('DELETE FROM list_covers WHERE list = ?').bind(id),
       env.DB.prepare('DELETE FROM list_books WHERE list = ?').bind(id),
     ]);
     return { left: 0 };
   }
-  if (list.status === 'open') {
+  if (decided.from === 'open') {
     await write(ctx, 'list.approve', 'list:' + id, null, null, [
-      env.DB.prepare("UPDATE member_lists SET status = 'approved', decided_at = ?, decided_by = ? WHERE id = ?").bind(at, user.uid, id),
+      env.DB.prepare(unguarded('list', decided.from, decided.to, ['decided_at = ?', 'decided_by = ?'], 'id = ?')).bind(at, user.uid, id),
     ]);
   }
   return publish(ctx, newId, list);
@@ -325,7 +328,7 @@ async function publish(ctx, newId, list) {
  * next one waits again. */
 export function hideList(env, id) {
   return [
-    env.DB.prepare("UPDATE member_lists SET status = 'hidden', decided_at = ? WHERE id = ?").bind(now(), id),
+    env.DB.prepare(unguarded('list', 'approved', 'hidden', ['decided_at = ?'], 'id = ?')).bind(now(), id),
     env.DB.prepare('DELETE FROM list_covers WHERE list = ?').bind(id),
     env.DB.prepare('DELETE FROM list_books WHERE list = ?').bind(id),
   ];

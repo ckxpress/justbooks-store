@@ -1,0 +1,22 @@
+{
+  // The code that takes those steps. Its plumbing (requests, rows, the DOM)
+  // has no types yet, so an untyped parameter is let through here.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noImplicitAny": false, "useUnknownInCatchVariables": false },
+  "files": [
+    "../workers/search/market.js",
+    "../workers/search/refunds.js",
+    "../workers/search/books.js",
+    "../workers/search/lists.js",
+    "../workers/search/page-admin.js",
+    "../workers/search/sold.js",
+    "../workers/search/news.js",
+    "../workers/search/safety.js",
+    "../workers/search/delete-account.js",
+    "../workers/search/signin.js",
+    "../site/shelf-scan.js",
+    "../site/book-list.js",
+    "window.d.ts",
+    "site.fixture.ts"
+  ]
+}

@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * What a place where strangers write to each other needs, and both app stores
  * ask for: terms to accept before posting, reporting, and blocking.
@@ -5,6 +6,9 @@
  * Reports go to the admins' list on 我的帳戶, and hide nothing by themselves,
  * so nobody can take a listing down by complaining about it.
  */
+import { change, start } from './states.js';
+
+const CLOSED = change('report', 'open', 'closed');
 
 /** The version of site/member-terms.html. Change both when the terms change in a way
  * members should agree to again. */
@@ -105,7 +109,7 @@ export async function addReport(ctx, write, id, input) {
   await write(ctx, 'report.add', 'report:' + id, null, { kind, target, reason }, [
     env.DB.prepare(
       'INSERT INTO reports (id, uid, kind, target, about_uid, reason, note, status, created_at)' +
-      " VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)"
+      " VALUES (?, ?, ?, ?, ?, ?, ?, '" + start('report', 'open') + "', ?)"
     ).bind(id, user.uid, kind, target, about, reason, note, new Date().toISOString()),
   ]);
   return { ok: true, existing: false };
@@ -131,7 +135,7 @@ export async function listReports(ctx) {
 export async function closeReport(ctx, write, id) {
   const { env, user } = ctx;
   await write(ctx, 'report.close', 'report:' + id, null, null, [
-    env.DB.prepare("UPDATE reports SET status = 'closed', closed_at = ?, closed_by = ? WHERE id = ? AND status = 'open'")
+    env.DB.prepare(CLOSED.sql(['closed_at = ?', 'closed_by = ?'], 'id = ? AND '))
       .bind(new Date().toISOString(), user.uid, id),
   ]);
   return { ok: true };

@@ -90,6 +90,10 @@ node tools/build-pages.js "$DEST"
   exit 1
 }
 
+# The biggest scripts go out without the comments that have lines to
+# themselves. Before the cache is named below, which is after what is published.
+node tools/strip-comments.js "$DEST"
+
 node tools/publish-manifest.js "$DEST/data/firstpage.json" > "$DEST/data/manifest.json"
 
 # Jekyll would otherwise ignore files beginning with an underscore.

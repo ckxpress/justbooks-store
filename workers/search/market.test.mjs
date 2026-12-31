@@ -1,6 +1,7 @@
 // End-to-end test of the marketplace API against a real SQLite with the real
 // D1 schema, and real RS256 tokens checked by the real verifier — only the
 // key server is stubbed. Run: npm run test:market (Node 22+, for node:sqlite).
+import { orderMove, start, step } from './states.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +20,10 @@ globalThis.caches = { default: { match: async () => null, put: async () => {} } 
 
 /* ------------------------------------------------ a D1 over node:sqlite */
 
+// Whether it is the Worker that writes, and not a test setting something up.
+let worked = false;
 function d1(db) {
+  const working = (run) => { worked = true; try { return run(); } finally { worked = false; } };
   const norm = (v) => (v === undefined ? null : v);
   const stmt = (sql, params) => ({
     sql,
@@ -27,7 +31,7 @@ function d1(db) {
     bind: (...p) => stmt(sql, p.map(norm)),
     async all() {
       const s = db.prepare(sql);
-      const results = /^\s*(SELECT|WITH)/i.test(sql) ? s.all(...(params || [])) : (s.run(...(params || [])), []);
+      const results = /^\s*(SELECT|WITH)/i.test(sql) ? s.all(...(params || [])) : (working(() => s.run(...(params || []))), []);
       return { results, meta: { rows_read: 0 } };
     },
     async first(col) {
@@ -36,13 +40,13 @@ function d1(db) {
       return col === undefined ? row : row[col];
     },
     async run() {
-      const r = db.prepare(sql).run(...(params || []));
+      const r = working(() => db.prepare(sql).run(...(params || [])));
       return { meta: { changes: r.changes } };
     },
     _exec() {
       const s = db.prepare(sql);
       if (/^\s*(SELECT|WITH)/i.test(sql)) return { results: s.all(...(params || [])) };
-      s.run(...(params || []));
+      working(() => s.run(...(params || [])));
       return { results: [] };
     },
   });
@@ -67,6 +71,19 @@ const SF = JSON.parse(fs.readFileSync(path.join(root, 'site', 'data', 'sf-points
 const db = new DatabaseSync(':memory:');
 for (const f of ['schema.sql', 'migrate.sql', 'indexes.sql', 'marketplace.sql']) {
   db.exec(fs.readFileSync(path.join(root, 'tools', 'd1', f), 'utf8'));
+}
+// Every state the Worker gives a row in these tests, by the step it was.
+const stepped = new Map();
+db.function('stepped', (machine, from, to) => {
+  if (worked && from !== to) stepped.set([machine, from, to].join(' '), [machine, from, to]);
+  return null;
+});
+for (const [machine, table, column = 'status'] of [
+  ['order', 'requests'], ['copy', 'copies'], ['payment', 'payments'], ['claim', 'publisher_claims'], ['claim', 'author_claims'], ['list', 'member_lists'],
+  ['account', 'users'], ['report', 'reports'], ['record', 'community_docs'], ['sold', 'sold_books', 'state'],
+]) {
+  db.exec(`CREATE TRIGGER made_${table} AFTER INSERT ON ${table} BEGIN SELECT stepped('${machine}', NULL, NEW.${column}); END;
+    CREATE TRIGGER stepped_${table} AFTER UPDATE ON ${table} BEGIN SELECT stepped('${machine}', OLD.${column}, NEW.${column}); END`);
 }
 // One registry record, the way an import leaves it.
 db.exec(`INSERT INTO books (rowid, id, dataset, title, title_display, zh_first, authors, publisher, year, isbn, language)
@@ -743,6 +760,44 @@ check('refund shows for the admin', r.json.payouts.length === 1 && r.json.payout
   check('withdrawing an ordered copy cancels the order', r.status === 200 &&
     db.prepare('SELECT status FROM requests WHERE id = ?').get(gr2).status === 'cancelled' &&
     db.prepare('SELECT status FROM copies WHERE id = ?').get(gc2).status === 'gone', r);
+
+  // One the shop has hidden is refused before the body is looked at. call()
+  // sends nothing for null, so this one turns into null as it is sent.
+  x = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', price: 25, delivery: 'post' });
+  db.prepare("UPDATE copies SET status = 'hidden' WHERE id = ?").run(x.json.copy.id);
+  for (const body of [{ toJSON: () => null }, { status: 'gone' }, { price: 30 }]) {
+    r = await call('PATCH', '/api/copies/' + x.json.copy.id, A, body);
+    check('a hidden copy stays as it is, sent ' + JSON.stringify(body), r.status === 409 && r.json.error === 'this copy was hidden by a moderator' &&
+      db.prepare('SELECT status FROM copies WHERE id = ?').get(x.json.copy.id).status === 'hidden', r);
+  }
+
+  // A request from before buying went direct was never accepted, so the same
+  // button declines it. Anything else that is not in ORDER_ACTIONS is refused,
+  // whoever asks, and leaves the order as it was.
+  x = await call('POST', '/api/copies', A, { book_id: 'hkpl-2025:1', price: 25, delivery: 'post' });
+  db.prepare("INSERT INTO requests (id, copy_id, book_id, buyer_uid, seller_uid, status, created_at, updated_at) VALUES ('old-ask', ?, 'hkpl-2025:1', 'buyer-b', 'seller-a', 'asked', '2025', '2025')").run(x.json.copy.id);
+  const isNow = () => db.prepare("SELECT status FROM requests WHERE id = 'old-ask'").get().status;
+  const wrong = [];
+  let refused = 0;
+  for (const status of ['asked', 'accepted', 'posted', 'received', 'declined', 'cancelled']) {
+    db.prepare("UPDATE requests SET status = ? WHERE id = 'old-ask'").run(status);
+    for (const action of ['accept', 'decline', 'cancel', 'gone', 'posted', 'received']) {
+      for (const role of ['buyer', 'seller']) {
+        const move = orderMove(action, role, status);
+        if (move.ok) continue;
+        r = await call('POST', '/api/requests/old-ask/' + action, role === 'buyer' ? B : A);
+        const want = move.why === 'role' ? [403, 'only the ' + move.by + ' can do that'] : [409, 'this request is ' + status];
+        if (r.status !== want[0] || r.json.error !== want[1] || isNow() !== status) wrong.push([status, action, role, r.status, r.json]);
+        refused++;
+      }
+    }
+  }
+  check('every other step of an order is refused, and says why', refused === 61 && !wrong.length, [refused, wrong]);
+  r = await call('POST', '/api/requests/old-ask/refund', A);
+  check('and there is no other action', r.status === 404, r);
+  db.exec("UPDATE requests SET status = 'asked' WHERE id = 'old-ask'");
+  r = await call('POST', '/api/requests/old-ask/gone', A);
+  check('gone, for a request never accepted: declined', r.status === 200 && isNow() === 'declined', r);
 }
 
 // An unpaid order lapses after 30 minutes and someone else may buy the copy.
@@ -1998,7 +2053,37 @@ env.OPEN_SIGNUP = '';
   await call('DELETE', '/api/me/shelf/' + encodeURIComponent('hkpl-2025:1'), S);
   check('one they took off themselves is not asked about', await says(s5) === 'null/undefined', await says(s5));
 
+  // The column takes any text: one that is neither is as good as none.
+  const odd = (choice) => db.prepare("INSERT OR REPLACE INTO after_sale VALUES ('news-seller', ?, '2026')").run(choice);
+  const stored = () => (db.prepare("SELECT choice FROM after_sale WHERE uid = 'news-seller'").get() || {}).choice;
+  const statusOf = (order) => db.prepare('SELECT status FROM requests WHERE id = ?').get(order).status;
+  odd('later');
+  const s6 = await sell();
+  check('an unknown choice, not on the shelf: received, and nothing asked', statusOf(s6) === 'received' && await says(s6) === 'null/undefined' &&
+    await chosen() === '' && stored() === 'later', [statusOf(s6), await says(s6), stored()]);
+  await put(S);
+  const s7 = await sell();
+  check('on the shelf: received, asked, and nothing lost', statusOf(s7) === 'received' && await says(s7) === 'ask/ask' && await has1(S) &&
+    await chosen() === '' && stored() === 'later', [statusOf(s7), await says(s7), stored()]);
+  r = await answer(s7, 'keep');
+  check('and the answer takes its place', r.json.sold === 'keep' && stored() === 'keep' && await has1(S), r);
+  await call('PATCH', '/api/me', S, { after_sale: '' });
+  await call('DELETE', '/api/me/shelf/' + encodeURIComponent('hkpl-2025:1'), S);
+  await open(S, s6);
+  await open(S, s7);
+
+  // A copy that is said to stay on sale, with and without something to edit.
   const second = await list(0);
+  const kept = () => db.prepare('SELECT status, price, note FROM copies WHERE id = ?').get(second);
+  const logged = () => { const x = db.prepare("SELECT before, after FROM revisions WHERE action = 'copy.update' AND target = ? ORDER BY seq DESC").get('copy:' + second); return x && x.before + x.after; };
+  r = await call('PATCH', '/api/copies/' + second, S, { status: 'available', note: '有書衣' });
+  check('edited and kept on sale', r.status === 200 && r.json.copy.status === 'available' && r.json.copy.note === '有書衣' && kept().note === '有書衣' &&
+    kept().status === 'available' && logged() === '{"note":"","status":"available"}{"note":"有書衣","status":"available"}', [r, kept(), logged()]);
+  r = await call('PATCH', '/api/copies/' + second, S, { status: 'available' });
+  check('nothing but kept on sale', r.status === 200 && r.json.copy.status === 'available' && kept().status === 'available' &&
+    logged() === '{"status":"available"}{"status":"available"}', [r, logged()]);
+  r = await call('PATCH', '/api/copies/' + second, S, { status: 'availble', note: 'x' });
+  check('a status that is neither changes nothing', r.status === 400 && kept().note === '有書衣' && kept().status === 'available', r);
   const cancelled = await buy(second);
   await open(S, cancelled);
   await act(Y, cancelled, 'cancel');
@@ -2056,6 +2141,23 @@ env.OPEN_SIGNUP = '';
   await call('POST', '/api/admin/payouts/' + row().id, S, { done: 'paid_out', ref: 'x' });
   check('an admin who pays themselves is not told', row().status === 'paid_out' && await both() === '0/0', await both());
   env.ADMIN_UIDS = env.ADMIN_UIDS.replace(',news-seller', '');
+
+  // The money moves on too, whatever the choice says.
+  for (const [choice, shelved, says1] of [['later', false, 'null/undefined'], ['later', true, 'ask/ask'], ['keep', true, 'keep/keep'], ['remove', true, 'remove/remove']]) {
+    odd(choice);
+    if (shelved) await put(S);
+    const order = await buy(await list(50));
+    await call('POST', '/api/requests/' + order + '/pay', Y);
+    const payment = () => db.prepare('SELECT * FROM payments WHERE request_id = ?').get(order);
+    aw.intents[payment().intent_id].status = 'SUCCEEDED';
+    await call('GET', '/api/requests/' + order + '/pay', Y);
+    const before = payment().status;
+    await act(S, order, 'posted');
+    r = await act(Y, order, 'received');
+    check('received with the choice ' + choice + (shelved ? '' : ', not on the shelf') + ': the seller is owed', r.status === 200 && before === 'paid' &&
+      statusOf(order) === 'received' && payment().status === 'payout_due' && await says(order) === says1 && stored() === choice &&
+      await has1(S) === (shelved && choice !== 'remove'), [r, before, payment().status, await says(order)]);
+  }
   env.OPEN_SIGNUP = '';
 }
 
@@ -2873,6 +2975,11 @@ env.OPEN_SIGNUP = '';
 
 const revs = db.prepare('SELECT COUNT(*) AS n FROM revisions').get().n;
 check('every write left a revision', revs >= 12, revs);
+
+const strays = [...stepped.values()].filter(([machine, from, to]) => {
+  try { return (from === null ? start(machine, to) : step(machine, from, to)) !== to; } catch { return true; }
+});
+check('every state the Worker wrote is a step in states.js', stepped.size > 0 && !strays.length, strays);
 
 console.log(failures ? '\n' + failures + ' failed' : '\nall passed');
 process.exit(failures ? 1 : 0);

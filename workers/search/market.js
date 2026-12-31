@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * The marketplace API: people list the copies they have
  * and ask each other for books. Jimbocho holds no stock. When Airwallex is
@@ -46,11 +47,25 @@ import { autoRefund, catchUpRefunds, refundOrders, refundsEnabled, syncRefund } 
 import { sendCode, checkCode } from './signin.js';
 import { askEmailChange, changeEmail } from './change-email.js';
 import { connect, connectingApp, connections, disconnect } from './oauth.js';
+import {
+  always, change, changeRow, COPY_EDITS, copyEdit, copyPatch, decide, decision, inviteOf, listedStatus, orderAction, orderMove, paymentLanded, SETTLEMENTS, start, step, unguarded,
+} from './states.js';
 
 /* Writes one account may make in a rolling day. Generous for a person
  * listing a shelf, low enough that a stolen token or a script is a nuisance
  * rather than a flood. Admins are exempt. */
 export const DAILY_WRITES = 400;
+
+/* The steps taken below. */
+const DECLINED = change('order', 'asked', 'declined');
+const CANCELLED = change('order', 'accepted', 'cancelled');
+const RESERVED = change('copy', 'available', 'reserved');
+const RELEASED = change('copy', 'reserved', 'available');
+const WITHDRAWN = change('copy', ['available', 'reserved'], 'gone');
+const SUSPENDED = change('copy', ['available', 'reserved'], 'hidden');
+const REFUND_DUE = change('payment', 'paid', 'refund_due');
+const PAYOUT_DUE = change('payment', 'paid', 'payout_due');
+const PAID_OUT = change('payment', 'payout_due', 'paid_out');
 
 const CONDITIONS = new Set(['new', 'like-new', 'good', 'fair', 'poor']);
 const SF_BY_CODE = new Map(SF_POINTS.points.map((p) => [p.code, p]));
@@ -93,6 +108,7 @@ export async function handleMarket(request, env, respond, later) {
   const method = request.method;
   const seg = path.split('/').slice(2); // after '/api'
 
+  /** @type {any} the member's row of `users` is set once they are known */
   const ctx = { env, url, request, later, user: null };
   try {
     // Public reads: no sign-in needed to see who has a book.
@@ -254,17 +270,18 @@ async function authenticate(ctx) {
     const at = nowIso();
     const create = env.DB.prepare(
       'INSERT OR IGNORE INTO users (uid, email, name, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).bind(claims.uid, claims.email, randomDisplayName(), role, 'active', at, at);
+    ).bind(claims.uid, claims.email, randomDisplayName(), role, start('account', 'active'), at, at);
     if (role === 'admin' || String(env.OPEN_SIGNUP || '') === '1') {
       await create.run();
     } else {
       // Invite only. Anyone can get a Firebase sign-in for their own email;
       // what makes them a member here is an unused invite, spent on joining.
       const code = String(ctx.request.headers.get('x-invite') || '').trim().slice(0, 40);
-      const invite = code && await env.DB.prepare('SELECT * FROM invites WHERE code = ?').bind(code).first();
+      const invite = inviteOf(code, code && await env.DB.prepare('SELECT * FROM invites WHERE code = ?').bind(code).first());
       // Used by this very person is fine: another of the requests the page
       // opens with has just spent it.
-      if (!invite || (invite.used_by && invite.used_by !== claims.uid)) throw new AuthError(INVITE_ONLY + (invite ? ': this invite has been used' : ''), 403);
+      if (invite.state === 'none' || invite.state === 'unknown') throw new AuthError(INVITE_ONLY, 403);
+      if (invite.state === 'used' && invite.by !== claims.uid) throw new AuthError(INVITE_ONLY + ': this invite has been used', 403);
       await env.DB.batch([
         env.DB.prepare('UPDATE invites SET used_by = ?, used_at = ? WHERE code = ? AND used_by IS NULL').bind(claims.uid, at, code),
         create,
@@ -341,7 +358,7 @@ async function signinCode(ctx, input) {
     throw new HttpError(502, 'could not sign in just now');
   });
   if (!out) throw new HttpError(410, 'this code has expired');
-  if (!out.oobCode) throw new HttpError(out.left ? 403 : 410, out.left ? 'wrong code: ' + out.left + ' left' : 'this code has expired');
+  if ('left' in out) throw new HttpError(out.left ? 403 : 410, out.left ? 'wrong code: ' + out.left + ' left' : 'this code has expired');
   return out;
 }
 
@@ -388,9 +405,9 @@ async function countSignin({ env, request }) {
 async function maySignIn({ env }, email, input) {
   if (await env.DB.prepare('SELECT 1 AS yes FROM users WHERE email = ? COLLATE NOCASE').bind(email).first()) return;
   const code = String(input.invite || '').trim().slice(0, 40);
-  const invite = code && await env.DB.prepare('SELECT used_by FROM invites WHERE code = ?').bind(code).first();
-  if (invite && !invite.used_by) return;
-  throw new HttpError(403, INVITE_ONLY + (invite ? ': this invite has been used' : code ? ': no such invite' : ''));
+  const invite = inviteOf(code, code && await env.DB.prepare('SELECT used_by FROM invites WHERE code = ?').bind(code).first());
+  if (invite.state === 'open') return;
+  throw new HttpError(403, INVITE_ONLY + { none: '', unknown: ': no such invite', used: ': this invite has been used' }[invite.state]);
 }
 
 /** An IPv4 address as it is; an IPv6 one as its /64, since one home or phone
@@ -877,7 +894,17 @@ async function listCopies(ctx) {
   return { copies: await copiesFor(ctx.env, await recordsOf(ctx.env, book)) };
 }
 
+/** @typedef {{ condition?: string, price?: number | null, note?: string }} CopyFields what a seller writes of a copy */
+/** @typedef {CopyFields & { status?: ListedStatus }} CopyEdit the same, and whether it stays on sale */
+/** @typedef {import('./states.js').ListedStatus} ListedStatus */
+
+/**
+ * Those of the fields `input` has, or all of them for a new copy.
+ * @param {any} input @param {any} current the row, or null for a new one
+ * @returns {CopyFields}
+ */
 function copyFields(input, current) {
+  /** @type {CopyFields} */
   const out = {};
   if (!current || 'condition' in input) {
     const v = String(input.condition || '').trim();
@@ -913,11 +940,18 @@ async function addCopy(ctx, input) {
   await write(ctx, 'copy.add', 'copy:' + id, null, { book_id: bookId, ...f }, [
     env.DB.prepare(
       'INSERT INTO copies (id, book_id, uid, condition, price, currency, delivery, note, status, created_at, updated_at)' +
-      " VALUES (?, ?, ?, ?, ?, 'HKD', 'post', ?, 'available', ?, ?)"
+      " VALUES (?, ?, ?, ?, ?, 'HKD', 'post', ?, '" + start('copy', 'available') + "', ?, ?)"
     ).bind(id, bookId, user.uid, f.condition, f.price, f.note, at, at),
   ]);
-  return { copy: { id, book_id: bookId, uid: user.uid, ...f, status: 'available', created_at: at } };
+  return { copy: { id, book_id: bookId, uid: user.uid, ...f, status: start('copy', 'available'), created_at: at } };
 }
+
+/** Why a copy cannot be changed, by what copyPatch() says. */
+const UNPATCHED = {
+  hidden: 'this copy was hidden by a moderator',
+  ordered: 'this copy has been ordered; you can only mark it gone',
+  unlisted: 'this copy is no longer listed',
+};
 
 /**
  * Owners edit their copy, or withdraw it (status 'gone'). 'reserved' is set
@@ -928,44 +962,51 @@ async function patchCopy(ctx, id, input) {
   const { env, user } = ctx;
   const c = await env.DB.prepare('SELECT * FROM copies WHERE id = ?').bind(id).first();
   if (!c || c.uid !== user.uid) throw new HttpError(404, 'no such copy of yours');
-  if (c.status === 'hidden') throw new HttpError(409, 'this copy was hidden by a moderator');
+  // Before anything of `input` is read: the answer is the same whatever it says.
+  if (c.status === 'hidden') throw new HttpError(409, UNPATCHED.hidden);
   // Taken off sale by a seller who still has the book, so it stays on their
   // shelf. Never cancels an order: that takes 'gone' without this.
   const keep = input.status === 'gone' && input.keep === true;
-  if (c.status === 'reserved') {
+  const patch = copyPatch(c.status, input.status, keep);
+  if (!patch.ok) throw new HttpError(409, UNPATCHED[patch.why]);
+  if (patch.how === 'cancel') {
     // Sold but not yet sent: the only change left is "the book is gone",
     // which cancels the order and takes the copy off the shelf.
-    if (input.status !== 'gone' || keep) throw new HttpError(409, 'this copy has been ordered; you can only mark it gone');
     await copyGone(ctx, c);
-    return { copy: publicCopy({ ...c, status: 'gone' }) };
+    return { copy: publicCopy({ ...c, status: step('copy', 'reserved', 'gone') }) };
   }
-  if (c.status === 'gone') {
-    // Sold or withdrawn. The order's page reads the price from here, so it
-    // stays as it was sold.
-    if (input.status === 'gone') return { copy: publicCopy(c) };
-    throw new HttpError(409, 'this copy is no longer listed');
-  }
+  // Sold or withdrawn already. The order's page reads the price from here, so
+  // it stays as it was sold.
+  if (patch.how === 'nothing') return { copy: publicCopy(c) };
+  /** @type {CopyEdit} */
   const f = copyFields(input, c);
-  if ('price' in f && f.price > 0) await mustTakeOrders(env, user, f.price);
+  if ('price' in f && f.price && f.price > 0) await mustTakeOrders(env, user, f.price);
   if ('status' in input) {
-    if (!['available', 'gone'].includes(input.status)) throw new HttpError(400, 'status is available or gone');
-    f.status = input.status;
+    const wanted = listedStatus(input.status);
+    if (!wanted) throw new HttpError(400, 'status is available or gone');
+    f.status = wanted;
   }
-  const keys = Object.keys(f);
+  // Only these names are ever put in the SQL. The status is not one of them:
+  // it is set by changeRow(), and one that stays 'available' is not set at all.
+  const edits = COPY_EDITS.filter((k) => k in f);
+  const keys = [...edits, ...('status' in f ? ['status'] : [])];
   if (!keys.length) return { copy: publicCopy(c) };
   // Only while still listed: an order placed since the read above keeps the
   // price and condition it was placed at.
   const at = nowIso();
+  const sets = edits.map((k) => copyEdit(k));
   const statements = [
-    env.DB.prepare('UPDATE copies SET ' + keys.map((k) => k + ' = ?').join(', ') + ", updated_at = ? WHERE id = ? AND status = 'available'")
-      .bind(...keys.map((k) => f[k]), at, id),
+    f.status === 'gone'
+      ? changeRow(env.DB, 'copy', { from: 'available', to: 'gone' },
+        [...sets, 'updated_at = ?'], [...edits.map((k) => f[k]), at], 'id = ? AND ', [id])
+      : env.DB.prepare('UPDATE copies SET ' + [...sets, 'updated_at = ?'].join(', ') + " WHERE id = ? AND status = 'available'")
+        .bind(...edits.map((k) => f[k]), at, id),
   ];
   if (f.status === 'gone') {
     // Withdrawing a copy closes the open asks on it.
-    statements.push(env.DB.prepare(
-      "UPDATE requests SET status = 'declined', updated_at = ? WHERE copy_id = ? AND status = 'asked'" +
+    statements.push(env.DB.prepare(DECLINED.sql(['updated_at = ?'], 'copy_id = ? AND ',
       " AND EXISTS (SELECT 1 FROM copies WHERE id = requests.copy_id AND status = 'gone')"
-    ).bind(at, id), declinedNews(env, id, at));
+    )).bind(at, id), declinedNews(env, id, at));
   }
   let shelf;
   if (keep) {
@@ -980,7 +1021,7 @@ async function patchCopy(ctx, id, input) {
   }
   await write(ctx, 'copy.update', 'copy:' + id, pick(c, keys), f, statements);
   const now = await env.DB.prepare('SELECT status FROM copies WHERE id = ?').bind(id).first('status');
-  if (now === 'reserved') throw new HttpError(409, 'this copy has been ordered; you can only mark it gone');
+  if (now === 'reserved') throw new HttpError(409, UNPATCHED.ordered);
   return { copy: publicCopy({ ...c, ...f }), shelf };
 }
 
@@ -1019,13 +1060,12 @@ async function copyGone(ctx, c) {
   const at = nowIso();
   // Order matters: the payments look for the order while it is still open.
   await write(ctx, 'copy.gone', 'copy:' + c.id, { status: c.status }, { status: 'gone' }, [
-    env.DB.prepare(
-      "UPDATE payments SET status = 'refund_due', updated_at = ? WHERE status = 'paid' AND request_id IN" +
-      " (SELECT id FROM requests WHERE copy_id = ? AND status = 'accepted')"
-    ).bind(at, c.id),
-    env.DB.prepare("UPDATE requests SET status = 'cancelled', updated_at = ? WHERE copy_id = ? AND status = 'accepted'").bind(at, c.id),
-    env.DB.prepare("UPDATE requests SET status = 'declined', updated_at = ? WHERE copy_id = ? AND status = 'asked'").bind(at, c.id),
-    env.DB.prepare("UPDATE copies SET status = 'gone', updated_at = ? WHERE id = ? AND status IN ('available', 'reserved')").bind(at, c.id),
+    env.DB.prepare(REFUND_DUE.sql(['updated_at = ?'], '',
+      " AND request_id IN (SELECT id FROM requests WHERE copy_id = ? AND status = 'accepted')"
+    )).bind(at, c.id),
+    env.DB.prepare(CANCELLED.sql(['updated_at = ?'], 'copy_id = ? AND ')).bind(at, c.id),
+    env.DB.prepare(DECLINED.sql(['updated_at = ?'], 'copy_id = ? AND ')).bind(at, c.id),
+    env.DB.prepare(WITHDRAWN.sql(['updated_at = ?'], 'id = ? AND ')).bind(at, c.id),
     news(env, 'buyer', at, "copy_id = ? AND status IN ('cancelled', 'declined') AND updated_at = ?", c.id, at),
   ]);
   for (const r of orders.results || []) tell(ctx, r.buyer_uid, 'cancelled', r.id);
@@ -1057,8 +1097,8 @@ async function expireUnpaid(env, bookId) {
   const statements = [];
   for (const r of res.results || []) {
     statements.push(
-      env.DB.prepare("UPDATE requests SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'accepted'").bind(at, r.id),
-      env.DB.prepare("UPDATE copies SET status = 'available', updated_at = ? WHERE id = ? AND status = 'reserved'").bind(at, r.copy_id),
+      env.DB.prepare(CANCELLED.sql(['updated_at = ?'], 'id = ? AND ')).bind(at, r.id),
+      env.DB.prepare(RELEASED.sql(['updated_at = ?'], 'id = ? AND ')).bind(at, r.copy_id),
       env.DB.prepare('INSERT INTO messages (id, request_id, sender_uid, body, created_at) VALUES (?, ?, ?, ?, ?)')
         .bind(newId(), r.id, 'system', '未在 ' + UNPAID_MINUTES + ' 分鐘內付款，訂單已自動取消。', at),
       env.DB.prepare('INSERT INTO revisions (uid, action, target, before, after, at) VALUES (?, ?, ?, ?, ?, ?)')
@@ -1177,17 +1217,6 @@ async function dropShelf(ctx, id) {
 
 /* ------------------------------------------------------------------ requests */
 
-const TRANSITIONS = {
-  // action: [who may do it, from states, to state]
-  // accept and decline only answer requests made before buying went direct.
-  accept: ['seller', ['asked'], 'accepted'],
-  decline: ['seller', ['asked'], 'declined'],
-  cancel: ['either', ['asked', 'accepted'], 'cancelled'],
-  gone: ['seller', ['asked', 'accepted'], 'cancelled'],
-  posted: ['seller', ['accepted'], 'posted'],
-  received: ['buyer', ['accepted', 'posted'], 'received'],
-};
-
 const LISTING_CHANGED = 'the seller has just changed this listing';
 
 /**
@@ -1236,14 +1265,12 @@ async function addRequest(ctx, input) {
   const statements = [
     env.DB.prepare(
       'INSERT INTO requests (id, copy_id, book_id, buyer_uid, seller_uid, status, created_at, updated_at)' +
-      " SELECT ?, ?, ?, ?, ?, 'accepted', ?, ? WHERE EXISTS (SELECT 1 FROM copies WHERE id = ? AND status = 'available'" +
+      " SELECT ?, ?, ?, ?, ?, '" + start('order', 'accepted') + "', ?, ? WHERE EXISTS (SELECT 1 FROM copies WHERE id = ? AND status = 'available'" +
       ' AND price IS ? AND condition IS ? AND note IS ?)'
     ).bind(id, copy.id, copy.book_id, user.uid, copy.uid, at, at, copy.id, copy.price, copy.condition, copy.note),
-    env.DB.prepare("UPDATE copies SET status = 'reserved', updated_at = ? WHERE id = ? AND status = 'available'" +
-      ' AND EXISTS (SELECT 1 FROM requests WHERE id = ?)').bind(at, copy.id, id),
+    env.DB.prepare(RESERVED.sql(['updated_at = ?'], 'id = ? AND ', ' AND EXISTS (SELECT 1 FROM requests WHERE id = ?)')).bind(at, copy.id, id),
     // Requests left over from before buying went direct are closed.
-    env.DB.prepare("UPDATE requests SET status = 'declined', updated_at = ? WHERE copy_id = ? AND id <> ? AND status = 'asked'" +
-      ' AND EXISTS (SELECT 1 FROM requests WHERE id = ?)').bind(at, copy.id, id, id),
+    env.DB.prepare(DECLINED.sql(['updated_at = ?'], 'copy_id = ? AND id <> ? AND ', ' AND EXISTS (SELECT 1 FROM requests WHERE id = ?)')).bind(at, copy.id, id, id),
     declinedNews(env, copy.id, at),
   ];
   // An order to be paid for here is news to the seller once it is paid.
@@ -1261,7 +1288,7 @@ async function addRequest(ctx, input) {
     throw new HttpError(409, now === 'available' ? LISTING_CHANGED : 'someone has just bought this copy');
   }
   if (!payFirst) tell(ctx, copy.uid, 'order', id);
-  return { request: { id, copy_id: copy.id, book_id: copy.book_id, status: 'accepted', created_at: at }, existing: false };
+  return { request: { id, copy_id: copy.id, book_id: copy.book_id, status: start('order', 'accepted'), created_at: at }, existing: false };
 }
 
 async function loadRequest(ctx, id) {
@@ -1273,15 +1300,19 @@ async function loadRequest(ctx, id) {
   return r;
 }
 
-async function moveRequest(ctx, id, action) {
-  const t = TRANSITIONS[action];
-  if (!t) throw new HttpError(404, 'not found');
+/** Who may do what to an order, and when, is ORDER_ACTIONS in states.js. */
+async function moveRequest(ctx, id, name) {
+  const action = orderAction(name);
+  if (!action) throw new HttpError(404, 'not found');
   const { env, user } = ctx;
   const r = await loadRequest(ctx, id);
   const role = r.buyer_uid === user.uid ? 'buyer' : r.seller_uid === user.uid ? 'seller' : null;
-  if (!role || (t[0] !== 'either' && t[0] !== role)) throw new HttpError(403, 'only the ' + t[0] + ' can do that');
-  if (!t[1].includes(r.status)) throw new HttpError(409, 'this request is ' + r.status);
-  if (action === 'gone') {
+  const move = orderMove(action, role, r.status);
+  if (!move.ok) {
+    if (move.why === 'role') throw new HttpError(403, 'only the ' + move.by + ' can do that');
+    throw new HttpError(409, 'this request is ' + r.status);
+  }
+  if (move.action === 'gone') {
     const c = await env.DB.prepare('SELECT * FROM copies WHERE id = ?').bind(r.copy_id).first();
     await copyGone(ctx, c);
     return getRequest(ctx, id);
@@ -1291,15 +1322,14 @@ async function moveRequest(ctx, id, action) {
   // The status guard in the WHERE makes each move happen once even if two
   // tabs press the button together; the copy update is guarded the same way.
   const statements = [
-    env.DB.prepare('UPDATE requests SET status = ?, updated_at = ? WHERE id = ? AND status = ?')
-      .bind(t[2], at, id, r.status),
+    changeRow(env.DB, 'order', move, ['updated_at = ?'], [at], 'id = ? AND ', [id]),
   ];
   const [payment, payHere] = await Promise.all([
     env.DB.prepare('SELECT * FROM payments WHERE request_id = ?').bind(id).first(),
     needsPayment(env, r),
   ]);
   let shelf;
-  if (action === 'accept') {
+  if (move.action === 'accept') {
     const copy = await env.DB.prepare('SELECT status, price FROM copies WHERE id = ?').bind(r.copy_id).first();
     if (!copy || copy.status !== 'available') throw new HttpError(409, 'that copy is no longer available');
     if (!user.phone) throw new HttpError(409, 'add a phone number to your profile first, so the courier can reach you');
@@ -1308,36 +1338,33 @@ async function moveRequest(ctx, id, action) {
       if (!payout) throw new HttpError(409, 'add an FPS ID to your profile first, so you can be paid');
     }
     statements.push(
-      env.DB.prepare("UPDATE copies SET status = 'reserved', updated_at = ? WHERE id = ? AND status = 'available'").bind(at, r.copy_id),
+      env.DB.prepare(RESERVED.sql(['updated_at = ?'], 'id = ? AND ')).bind(at, r.copy_id),
       // One copy, one buyer: the others asking for it are told no.
-      env.DB.prepare("UPDATE requests SET status = 'declined', updated_at = ? WHERE copy_id = ? AND id <> ? AND status = 'asked'")
+      env.DB.prepare(DECLINED.sql(['updated_at = ?'], 'copy_id = ? AND id <> ? AND '))
         .bind(at, r.copy_id, id),
       declinedNews(env, r.copy_id, at)
     );
-  } else if (action === 'cancel' && r.status === 'accepted') {
-    statements.push(env.DB.prepare("UPDATE copies SET status = 'available', updated_at = ? WHERE id = ? AND status = 'reserved'")
+  } else if (move.action === 'cancel' && move.from === 'accepted') {
+    statements.push(env.DB.prepare(RELEASED.sql(['updated_at = ?'], 'id = ? AND '))
       .bind(at, r.copy_id));
     // Paid already: the buyer is owed the money back. Not if the seller posted
     // the book at this very moment, and so the order was not cancelled after all.
     if (payment && payment.status === 'paid') {
-      statements.push(env.DB.prepare(
-        "UPDATE payments SET status = 'refund_due', updated_at = ? WHERE id = ? AND status = 'paid'" +
+      statements.push(env.DB.prepare(REFUND_DUE.sql(['updated_at = ?'], 'id = ? AND ',
         " AND EXISTS (SELECT 1 FROM requests WHERE id = ? AND status = 'cancelled')"
-      ).bind(at, payment.id, id));
+      )).bind(at, payment.id, id));
     }
-  } else if (action === 'posted') {
+  } else if (move.action === 'posted') {
     if (payHere && !(payment && payment.status === 'paid')) {
       throw new HttpError(409, 'waiting for the buyer to pay');
     }
-  } else if (action === 'received') {
+  } else if (move.action === 'received') {
     if (payHere && !(payment && payment.status === 'paid')) {
       throw new HttpError(409, 'pay for the book first');
     }
-    statements.push(env.DB.prepare("UPDATE copies SET status = 'gone', updated_at = ? WHERE id = ?").bind(at, r.copy_id));
+    statements.push(env.DB.prepare(always('copy', 'gone', ['updated_at = ?'], 'id = ?')).bind(at, r.copy_id));
     if (payment && payment.status === 'paid') {
-      statements.push(env.DB.prepare(
-        "UPDATE payments SET status = 'payout_due', released_at = ?, updated_at = ? WHERE id = ? AND status = 'paid'"
-      ).bind(at, at, payment.id));
+      statements.push(env.DB.prepare(PAYOUT_DUE.sql(['released_at = ?', 'updated_at = ?'], 'id = ? AND ')).bind(at, at, payment.id));
     }
     // The book is the buyer's now. No price: what they paid is not an asking price.
     const ids = await recordsOf(env, r.book_id);
@@ -1351,21 +1378,21 @@ async function moveRequest(ctx, id, action) {
     statements.push(...sold);
   }
   // The seller never heard of an order that was not paid.
-  const heard = role === 'seller' || action !== 'cancel' || r.status !== 'accepted' ||
+  const heard = role === 'seller' || move.action !== 'cancel' || move.from !== 'accepted' ||
     (payment && payment.status === 'paid') || !payHere;
   if (heard) {
-    statements.push(news(env, role === 'seller' ? 'buyer' : 'seller', at, 'id = ? AND status = ? AND updated_at = ?', id, t[2], at));
+    statements.push(news(env, role === 'seller' ? 'buyer' : 'seller', at, 'id = ? AND status = ? AND updated_at = ?', id, move.to, at));
   }
-  await write(ctx, 'request.' + action, 'request:' + id, { status: r.status }, { status: t[2] }, statements);
+  await write(ctx, 'request.' + move.action, 'request:' + id, { status: move.from }, { status: move.to }, statements);
   // The book has arrived: pay the seller straight away when that is on.
   // A failure leaves it owed, with the reason, on the admin's list.
-  if (action === 'received' && payment && payment.status === 'paid' && payoutsEnabled(env)) {
+  if (move.action === 'received' && payment && payment.status === 'paid' && payoutsEnabled(env)) {
     await autoPayout(env, payment.id);
   }
-  if (action === 'cancel') await refundOrders(env, [id]);
-  if (action === 'posted') tell(ctx, r.buyer_uid, 'posted', id);
-  else if (action === 'received') tell(ctx, r.seller_uid, 'received', id);
-  else if (action === 'cancel' && r.status === 'accepted' && heard) {
+  if (move.action === 'cancel') await refundOrders(env, [id]);
+  if (move.action === 'posted') tell(ctx, r.buyer_uid, 'posted', id);
+  else if (move.action === 'received') tell(ctx, r.seller_uid, 'received', id);
+  else if (move.action === 'cancel' && move.from === 'accepted' && heard) {
     tell(ctx, role === 'seller' ? r.buyer_uid : r.seller_uid, 'cancelled', id);
   }
   return { ...(await getRequest(ctx, id)), shelf };
@@ -1514,13 +1541,13 @@ async function startPayment(ctx, id) {
   if (!p) {
     p = {
       id: newId(), request_id: id, buyer_uid: r.buyer_uid, seller_uid: r.seller_uid,
-      amount: Math.round(copy.price * 100) / 100, currency: 'HKD', status: 'pending',
+      amount: Math.round(copy.price * 100) / 100, currency: 'HKD', status: start('payment', 'pending'),
     };
     p.fee = feeFor(env, p.amount);
     await write(ctx, 'payment.start', 'request:' + id, null, { payment: p.id, amount: p.amount }, [
       env.DB.prepare(
         'INSERT INTO payments (id, request_id, buyer_uid, seller_uid, amount, currency, fee, status, created_at, updated_at)' +
-        " VALUES (?, ?, ?, ?, ?, 'HKD', ?, 'pending', ?, ?) ON CONFLICT(request_id) DO NOTHING"
+        " VALUES (?, ?, ?, ?, ?, 'HKD', ?, '" + start('payment', 'pending') + "', ?, ?) ON CONFLICT(request_id) DO NOTHING"
       ).bind(p.id, id, p.buyer_uid, p.seller_uid, p.amount, p.fee, at, at),
     ]);
     // Two taps at once: whichever row won is the one to use.
@@ -1573,16 +1600,16 @@ async function markPaid(ctx, p, at) {
   // A QR scanned after the request was cancelled still takes the money:
   // then it is owed straight back.
   const r = await env.DB.prepare('SELECT status, seller_uid FROM requests WHERE id = ?').bind(p.request_id).first();
-  const to = r && ['cancelled', 'declined'].includes(r.status) ? 'refund_due' : 'paid';
+  const landed = paymentLanded(r ? r.status : undefined);
+  const { to, tells } = landed;
   p.status = to;
   await env.DB.batch([
-    env.DB.prepare("UPDATE payments SET status = ?, paid_at = ?, updated_at = ? WHERE id = ? AND status = 'pending'")
-      .bind(to, at, at, p.id),
+    changeRow(env.DB, 'payment', landed, ['paid_at = ?', 'updated_at = ?'], [at, at], 'id = ? AND ', [p.id]),
     env.DB.prepare('UPDATE requests SET updated_at = ? WHERE id = ?').bind(at, p.request_id),
     env.DB.prepare('INSERT INTO revisions (uid, action, target, before, after, at) VALUES (?, ?, ?, ?, ?, ?)')
       .bind('airwallex', 'payment.paid', 'request:' + p.request_id, '{"status":"pending"}', JSON.stringify({ status: to }), at),
     // Paid is news to the seller; paid too late, so owed back, to the buyer.
-    paymentNews(env, to === 'paid' ? 'seller' : 'buyer', at, p.id, to, 'paid_at'),
+    paymentNews(env, tells, at, p.id, to, 'paid_at'),
   ]);
   if (to === 'paid' && r) tell(ctx, r.seller_uid, 'order', p.request_id);
   if (to === 'refund_due') await refundOrders(env, [p.request_id]);
@@ -1671,7 +1698,7 @@ export async function autoPayout(env, paymentId, by) {
       reference: STATEMENT_NAME + ' ' + p.request_id,
     });
     await env.DB.batch([
-      env.DB.prepare("UPDATE payments SET status = 'paid_out', settled_at = ?, settled_ref = ?, updated_at = ? WHERE id = ? AND status = 'payout_due'")
+      env.DB.prepare(PAID_OUT.sql(['settled_at = ?', 'settled_ref = ?', 'updated_at = ?'], 'id = ? AND '))
         .bind(at, 'airwallex:' + (t.id || ''), at, p.id),
       paymentNews(env, 'seller', at, p.id, 'paid_out', 'settled_at', by),
       note(t.id || null, t.status || null, null),
@@ -1701,15 +1728,15 @@ async function settlePayment(ctx, id, input) {
   const { env } = ctx;
   const p = await env.DB.prepare('SELECT * FROM payments WHERE id = ?').bind(id).first();
   if (!p) throw new HttpError(404, 'no such payment');
-  const done = String(input.done || '');
-  const from = { paid_out: ['payout_due', 'paid'], refunded: ['refund_due', 'paid'] }[done];
-  if (!from) throw new HttpError(400, 'done is paid_out or refunded');
-  if (!from.includes(p.status)) throw new HttpError(409, 'this payment is ' + p.status);
+  const done = decision(SETTLEMENTS, String(input.done || ''));
+  if (!done) throw new HttpError(400, 'done is paid_out or refunded');
+  const settled = decide(SETTLEMENTS, done, p.status);
+  if (!settled) throw new HttpError(409, 'this payment is ' + p.status);
   // Airwallex may be refunding it already: then there is nothing to do by hand.
   if (p.status === 'refund_due' && p.intent_id && paymentsEnabled(env)) {
     const { outcome } = await syncRefund(env, p, ctx.user.uid).catch((err) => {
       // A key that may not even look at refunds has not made one either.
-      if (err.refused) return {};
+      if (err.refused) return { outcome: null };
       throw err;
     });
     if (outcome && outcome.ok) {
@@ -1719,10 +1746,9 @@ async function settlePayment(ctx, id, input) {
   }
   const ref = String(input.ref || '').trim().slice(0, 200);
   const at = nowIso();
-  await write(ctx, 'payment.' + done, 'payment:' + id, { status: p.status }, { status: done, ref }, [
-    env.DB.prepare('UPDATE payments SET status = ?, settled_at = ?, settled_ref = ?, updated_at = ? WHERE id = ? AND status = ?')
-      .bind(done, at, ref, at, id, p.status),
-    paymentNews(env, done === 'paid_out' ? 'seller' : 'buyer', at, id, done, 'settled_at', ctx.user.uid),
+  await write(ctx, 'payment.' + settled.to, 'payment:' + id, { status: settled.from }, { status: settled.to, ref }, [
+    changeRow(env.DB, 'payment', settled, ['settled_at = ?', 'settled_ref = ?', 'updated_at = ?'], [at, ref, at], 'id = ? AND ', [id]),
+    paymentNews(env, settled.to === 'paid_out' ? 'seller' : 'buyer', at, id, settled.to, 'settled_at', ctx.user.uid),
   ]);
   return { ok: true };
 }
@@ -1742,7 +1768,7 @@ async function adminHide(ctx, input) {
   const at = nowIso();
   if (kind === 'copy') {
     await write(ctx, 'admin.hide', 'copy:' + id, null, null, [
-      env.DB.prepare("UPDATE copies SET status = 'hidden', updated_at = ? WHERE id = ?").bind(at, id),
+      env.DB.prepare(always('copy', 'hidden', ['updated_at = ?'], 'id = ?')).bind(at, id),
     ]);
   } else if (kind === 'book') {
     if (!id.startsWith(COMMUNITY + ':')) throw new HttpError(400, 'only community records can be hidden here');
@@ -1753,8 +1779,8 @@ async function adminHide(ctx, input) {
     await write(ctx, 'admin.hide', 'list:' + id, null, null, [...await hideBooks(env, ids), ...hideList(env, id)]);
   } else if (kind === 'user') {
     await write(ctx, 'admin.suspend', 'user:' + id, null, null, [
-      env.DB.prepare("UPDATE users SET status = 'suspended', updated_at = ? WHERE uid = ?").bind(at, id),
-      env.DB.prepare("UPDATE copies SET status = 'hidden', updated_at = ? WHERE uid = ? AND status IN ('available', 'reserved')").bind(at, id),
+      env.DB.prepare(unguarded('account', 'active', 'suspended', ['updated_at = ?'], 'uid = ?')).bind(at, id),
+      env.DB.prepare(SUSPENDED.sql(['updated_at = ?'], 'uid = ? AND ')).bind(at, id),
       ...coversOf(env, id),
     ]);
   } else {

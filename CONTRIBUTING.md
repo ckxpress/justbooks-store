@@ -59,12 +59,14 @@ Run `git sparse-checkout disable` to fetch them later. `npm run build:db` and
 |---|---|
 | Accounts, listings, orders, payments | `npm run test:market` |
 | Book pages and addresses | `npm run test:books` |
+| Steps of an order, payment, copy, claim, list or scan | `npm run test:states`, `npm run typecheck` |
 | Search in the Worker | `npm run test:worker` |
 | SF pickup points | `npm run test:sf` |
 | Publishers' book lists | `npm run test:list` |
 | Photo and barcode matching | `npm run test:scan` |
 | Cover lookup | `npm run test:covers` |
 | The published manifest | `npm run test:manifest` |
+| `app.js`, `market.js`, `shelf-scan.js`, `book-list.js`, or how the site is published | `npm run test:strip` |
 | The phone app | see [app/README.md](app/README.md) |
 | Dataset years and Taiwan's monthly files | `npm run test:years`, `npm run test:ncl` |
 
@@ -79,6 +81,38 @@ the same files under `site/`, including `tokenize.js`, `derive.js`,
 words exactly as the index was, or 香港 matches nothing. Change the shared file
 rather than making a copy, and check everything that uses it.
 
+**Every step between states is in a table.** Orders, copies, payments, claims,
+lists, accounts, reports and sold books take theirs from `STEPS` in
+`workers/search/states.js`, a photo scan from `STEPS` in `site/shelf-scan.js`.
+To add one, put it in the table, then in `types/` a line that must compile and
+one that must not.
+
+- In the Worker, `change(...).sql()` writes the whole `UPDATE` with the state it
+  sets and the one it asks for, `changeRow()` does so for a step known only once
+  the row is read, and `start()` names the state of a new row. `always()` and
+  `unguarded()` do not ask for the old state. `unguarded()` is only for the
+  few places that never did: do not add more. What else an `UPDATE` sets is a
+  list of `ASSIGNMENTS`, each as it is in the SQL. Add a new one there, never
+  the state itself: the last value for a column wins.
+- On the site, `ShelfScan.on(kind, event, now)` gives the state after one of
+  `EVENTS`. A step that is not listed is logged and still taken, so that a
+  reader is never stuck. In a file that is type-checked, `now` has to be known
+  to be a state the event may come from.
+- `app.js` and `market.js` call it through `scanStep()` and `coverStep()`. The
+  browser may still hold an older `shelf-scan.js`, so these know by themselves
+  where each event leads. Add a new event there too: `test:states` compares.
+- `npm run typecheck` refuses a step that is not in the table in the files
+  listed in `types/callers.json`. It downloads TypeScript the first time;
+  nothing else needs it, and no build does.
+- `app.js` and `market.js` in `site/` are not type-checked. `test:states` looks
+  through their text for events that do not exist and states set without these.
+- SQL written by hand gets past the types. `test:states` finds the usual ways of
+  writing it, and `test:market` checks each state the Worker writes in its tests.
+- What a request or a row holds is only text. Keep the check of it at run time,
+  and the state in the `WHERE`: that settles two requests at once.
+- Not in a table: invites and sign-in codes, where only the answers have types,
+  and Airwallex's own statuses, which are text.
+
 **Changing tokenisation means rebuilding the index.** The live index was built
 with the current rules.
 
@@ -89,6 +123,12 @@ rows read. Every search response reports its cost in the `x-rows-read` header.
 deploy after 10 minutes; one of 462 MB failed that way. The site is now about
 161 MiB before its generated pages, because `tools/publish-dir.sh` leaves out
 the `*.full.*.json` files.
+
+**Four scripts are published without their comments.** `tools/strip-comments.js`
+takes the comments with lines to themselves out of the copies of `app.js`,
+`market.js`, `shelf-scan.js` and `book-list.js`. The files in `site/` are what
+you edit and run. A backtick outside such a comment makes it leave the whole
+file as it is, and `test:strip` says so.
 
 **The database file in R2 is only a fallback.** Cloudflare does not cache files
 over 512 MB, and it is past that. This matters only when the API cannot be

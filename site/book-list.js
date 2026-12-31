@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * A list of books, a publisher's or a collector's, as it comes out of a spreadsheet: cells pasted
  * from Excel or Google Sheets, or a CSV file, the one the BookBuddy app exports among them. Turned into what
@@ -174,7 +175,21 @@
   /** Whether a spreadsheet has shown an ISBN as 9.78988E+12, its end lost. */
   function isbnLost(isbn) { return /^\d(\.\d+)?E\+?\d+$/i.test(isbn || ''); }
 
-  var BookList = { decode: decode, parse: parse, isbnLost: isbnLost };
+  /**
+   * Whether nothing is left to send of a line, by what the API answered once
+   * it was asked to save: the book is in the catalogue, or it was put with
+   * those that wait for the shop. One waiting from before was not.
+   * @param {import('../workers/search/states.js').Line} line
+   */
+  function settled(line) {
+    switch (line.state) {
+      case 'added': case 'have': case 'filled': return true;
+      case 'waiting': return !!line.sent;
+      default: return false;
+    }
+  }
+
+  var BookList = { decode: decode, parse: parse, isbnLost: isbnLost, settled: settled };
   if (typeof module !== 'undefined' && module.exports) module.exports = BookList;
   else root.BookList = BookList;
 })(this);

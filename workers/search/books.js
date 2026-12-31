@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * What members write to the catalogue itself: a book added, a publisher's list
  * of them, and corrections by the admins of publishers' and authors' pages
@@ -15,6 +16,7 @@ import {
   BOOK_COLUMNS, bookRow, buildCommunityRecord, COMMUNITY, COMMUNITY_ROWID_BASE, contributorsMissing, correctedFields, correctedRecord, InputError, searchText,
 } from './record.js';
 import { findSimilar, likely } from './similar.js';
+import { added, always, filled, start } from './states.js';
 import { offensive } from './words.js';
 
 /** Books of a list in one request: each takes a few queries to check. */
@@ -84,7 +86,10 @@ export function recordOf(input) {
 }
 
 /** Puts new records in the catalogue, live, and returns their rows of `books`.
- * They are `owner`'s, and what `also` makes of those rows is written with them. */
+ * They are `owner`'s, and what `also` makes of those rows is written with them.
+ * @param {any} ctx @param {any} write @param {() => string} newId @param {any[]} recs @param {string} action
+ * @param {(recs: any[]) => string} target @param {(recs: any[]) => any} after
+ * @param {{ owner?: any, also?: (rows: any[]) => any[] }} [options] */
 export async function save(ctx, write, newId, recs, action, target, after, { owner = ctx.user, also = () => [] } = {}) {
   const { env } = ctx;
   const at = now();
@@ -104,7 +109,7 @@ export async function save(ctx, write, newId, recs, action, target, after, { own
         .bind(first + i, ...BOOK_COLUMNS.map((c) => row[c])),
       env.DB.prepare('INSERT INTO books_fts (rowid, search) VALUES (?, ?)').bind(first + i, searchText(row)),
       env.DB.prepare('INSERT INTO community_docs (id, uid, doc, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .bind(row.id, owner.uid, JSON.stringify(recs[i]), 'live', at, at),
+        .bind(row.id, owner.uid, JSON.stringify(recs[i]), start('record', 'live'), at, at),
       env.DB.prepare('INSERT OR IGNORE INTO book_numbers (id) VALUES (?)').bind(row.id),
     ]);
     try {
@@ -136,11 +141,16 @@ export async function addBook(ctx, write, newId, input) {
   return { duplicate: false, book: row };
 }
 
+/** @typedef {import('./states.js').Line} Line */
+/** @typedef {import('./states.js').NewLine} NewLine */
+/** @typedef {import('./states.js').HaveLine} HaveLine */
+
 /**
  * What each line of a list is, from `look`, which says one of { have },
  * { waiting }, or { rec, row, sure, similar }, or throws a BookError. Answers
  * { results, fresh }: a result for each line, and [what look said, index] for
- * those to add.
+ * those to add, with its line.
+ * @returns {Promise<{ results: Line[], fresh: [any, number, NewLine][] }>}
  */
 export async function checkLines(given, look) {
   const checked = await Promise.all(given.map(async (one) => {
@@ -151,7 +161,9 @@ export async function checkLines(given, look) {
       return { error: err.message };
     }
   }));
+  /** @type {Line[]} */
   const results = [];
+  /** @type {[any, number, NewLine][]} */
   const fresh = [];
   checked.forEach((c, i) => {
     if (c.error) { results.push({ state: 'error', error: c.error }); return; }
@@ -162,8 +174,10 @@ export async function checkLines(given, look) {
       results.push({ state: 'similar', similar: c.similar, ...(repeats === -1 ? {} : { repeats }) });
       return;
     }
-    results.push({ state: 'new' });
-    fresh.push([c, i]);
+    /** @type {NewLine} */
+    const line = { state: 'new' };
+    results.push(line);
+    fresh.push([c, i, line]);
   });
   return { results, fresh };
 }
@@ -200,10 +214,10 @@ export async function addList(ctx, write, newId, input) {
     return numbered && !sure ? { have: numbered, guess: true } : { rec, row, sure, similar };
   });
   const fills = await fillsOf(env, page, given, results);
-  for (const f of fills) results[f.i].fills = { description: !!f.fields.description, contributors: f.contributors };
+  for (const f of fills) f.line.fills = { description: !!f.fields.description, contributors: f.contributors };
   if (input.save && fills.length) {
     await fill(ctx, write, page, fills);
-    for (const f of fills) results[f.i].state = 'filled';
+    for (const f of fills) results[f.i] = filled(f.line);
   }
   if (!input.save || !fresh.length) return { list: input.list || '', results };
 
@@ -219,7 +233,7 @@ export async function addList(ctx, write, newId, input) {
   list = list || newId();
   const rows = await save(ctx, write, newId, fresh.map(([c]) => c.rec), 'book.list', () => 'list:' + list,
     (recs) => ({ publisher: page.publisher, n: recs.length, ids: recs.map((r) => r.id) }));
-  fresh.forEach(([, i], k) => { results[i] = { state: 'added', id: rows[k].id }; });
+  fresh.forEach(([, i, line], k) => { results[i] = added(line, rows[k].id); });
   return { list, results };
 }
 
@@ -229,12 +243,17 @@ export async function addList(ctx, write, newId, input) {
  * What the lines of a publisher's list say that the books they are lack: a
  * description, and the translators and others not among the authors. Nothing
  * that is there is replaced. Only for books recorded under the page's names.
- * [{ i, book, fields, contributors, records }], `records` being the rows of
+ * [{ i, line, book, fields, contributors, records }], `records` being the rows of
  * `books` the page combines for that ISBN, each with its `doc` if a member's.
+ * Exported for types/site.fixture.ts.
+ * @param {any} env @param {any} page @param {any[]} given @param {Line[]} results
+ * @returns {Promise<{ i: number, line: HaveLine, book: any, fields: Record<string, any>, contributors: string[], records: any[] }[]>}
  */
-async function fillsOf(env, page, given, results) {
-  const wanted = results.map((r, i) => ({ r, i, one: given[i] || {} }))
-    .filter(({ r, one }) => r.state === 'have' && page.names.includes(r.book.publisher) && (one.description || one.contributors));
+export async function fillsOf(env, page, given, results) {
+  const wanted = results.flatMap((r, i) => {
+    const one = given[i] || {};
+    return r.state === 'have' && page.names.includes(r.book.publisher) && (one.description || one.contributors) ? [{ r, i, one }] : [];
+  });
   if (!wanted.length) return [];
   const isbns = [...new Set(wanted.map(({ r }) => r.book.isbn).filter(Boolean))];
   const ids = wanted.map(({ r }) => r.book.id);
@@ -263,7 +282,7 @@ async function fillsOf(env, page, given, results) {
 
   const out = [];
   const taken = new Set();
-  for (const { i, one } of wanted) {
+  for (const { r: line, i, one } of wanted) {
     const records = units.get(i);
     if (!records.length || taken.has(records[0].id)) continue;
     const lead = BookUrl.combine(records);
@@ -279,7 +298,7 @@ async function fillsOf(env, page, given, results) {
     if (contributors.length) fields.authors = [lead.authors, ...contributors].filter(Boolean).join(', ');
     if (!Object.keys(fields).length) continue;
     taken.add(records[0].id);
-    out.push({ i, book: lead, fields, contributors, records: records.map((r) => ({ ...r, notes: (docs.get(r.id) || {}).notes || '' })) });
+    out.push({ i, line, book: lead, fields, contributors, records: records.map((r) => ({ ...r, notes: (docs.get(r.id) || {}).notes || '' })) });
   }
   return out;
 }
@@ -330,8 +349,8 @@ export async function hideBooks(env, ids) {
     const some = ids.slice(i, i + 90);
     const rows = await all(env, 'SELECT rowid, id, publisher, year, language FROM books WHERE id IN (' + holes(some) + ')', ...some);
     statements.push(
-      env.DB.prepare("UPDATE community_docs SET status = 'hidden', updated_at = ? WHERE id IN (" + holes(some) + ')').bind(at, ...some),
-      env.DB.prepare("UPDATE copies SET status = 'hidden', updated_at = ? WHERE book_id IN (" + holes(some) + ')').bind(at, ...some),
+      env.DB.prepare(always('record', 'hidden', ['updated_at = ?'], 'id IN (' + holes(some) + ')')).bind(at, ...some),
+      env.DB.prepare(always('copy', 'hidden', ['updated_at = ?'], 'book_id IN (' + holes(some) + ')')).bind(at, ...some),
       ...coversOfBooks(env, some)
     );
     if (!rows.length) continue;
@@ -396,7 +415,7 @@ async function rewrite(env, held, fields) {
 const rowsOf = (env, ids) => all(env, 'SELECT rowid, ' + BOOK_COLUMNS.join(', ') + ' FROM books WHERE id IN (' + holes(ids) + ')', ...ids);
 
 /** The ids of the records in one book with `id`, of those sharing an ISBN. */
-const together = (rows, id) => BookUrl.sameBook(rows, id).records.map((r) => r.id).sort().join(' ');
+const together = (rows, id) => (/** @type {{ records: any[] }} */ (BookUrl.sameBook(rows, id))).records.map((r) => r.id).sort().join(' ');
 
 /**
  * PATCH /api/books/<id>: any of Corrections.COLUMNS.
@@ -442,7 +461,7 @@ export async function correctBook(ctx, write, id, input) {
   }
   const before = Object.fromEntries(Object.keys(fields).map((c) => [c, row[c]]));
   await write(ctx, 'book.correct', 'book:' + lead.id, before, { ...fields, of: BookUrl.titleOf(row) }, statements);
-  return answer(await findBook(env, lead.id));
+  return answer(/** @type {{ row: any, path: string }} */ (await findBook(env, lead.id)));
 }
 
 /** For the shop's admins: puts back what the sources had, whoever changed it. */
