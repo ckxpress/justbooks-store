@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Paying a buyer back through Airwallex when a paid order is cancelled.
  *
@@ -16,6 +17,12 @@
  */
 import { paymentNews } from './news.js';
 import { createRefund, listRefunds, paymentsEnabled } from './pay.js';
+import { change, refundTrouble } from './states.js';
+
+/** @typedef {{ ok: true, refund: string, status: string } | { ok: false, error: string, partial?: true }} Outcome */
+
+const REFUNDED = change('payment', 'refund_due', 'refunded');
+const OWED_AGAIN = change('payment', 'refunded', 'refund_due');
 
 /** On wherever payments are; AUTO_REFUND "0" turns it off. */
 export function refundsEnabled(env) {
@@ -24,16 +31,21 @@ export function refundsEnabled(env) {
 
 const ACCEPTED = ['ACCEPTED', 'SETTLED'];
 
-/** An outcome without a refund never replaces a refund that is under way. */
-function note(env, paymentId, refundId, status, error, at) {
+/** An outcome without a refund never replaces a refund that is under way.
+ * Exported for types/site.fixture.ts.
+ * @param {any} env @param {string} paymentId @param {import('./states.js').RefundAttempt} attempt
+ * @param {string | null} error @param {string} at */
+export function note(env, paymentId, attempt, error, at) {
   return env.DB.prepare(
     'INSERT INTO refund_attempts (payment_id, refund_id, status, error, at) VALUES (?, ?, ?, ?, ?)' +
     ' ON CONFLICT(payment_id) DO UPDATE SET refund_id = excluded.refund_id, status = excluded.status,' +
     ' error = excluded.error, at = excluded.at' +
     " WHERE excluded.refund_id IS NOT NULL OR refund_attempts.refund_id IS NULL OR refund_attempts.status = 'FAILED'"
-  ).bind(paymentId, refundId, status, error, at);
+  ).bind(paymentId, attempt.refund, attempt.status, error, at);
 }
 
+/** @param {any} env @param {string} action @param {any} p @param {{ status: import('./states.js').PaymentStatus, ref: string }} after
+ * @param {string} at @param {import('./states.js').PaymentStatus} where */
 function log(env, action, p, after, at, where) {
   return env.DB.prepare(
     'INSERT INTO revisions (uid, action, target, before, after, at) SELECT ?, ?, ?, NULL, ?, ?' +
@@ -41,17 +53,18 @@ function log(env, action, p, after, at, where) {
   ).bind('airwallex', action, 'payment:' + p.id, JSON.stringify(after), at, p.id, where, at);
 }
 
-/** Writes down where one refund stands, and moves the payment with it. */
+/** Writes down where one refund stands, and moves the payment with it.
+ * @returns {Promise<Outcome>} */
 async function record(env, p, refund, by) {
   const at = new Date().toISOString();
   const ref = 'airwallex:' + refund.id;
   if (ACCEPTED.includes(refund.status)) {
     await env.DB.batch([
-      env.DB.prepare("UPDATE payments SET status = 'refunded', settled_at = ?, settled_ref = ?, updated_at = ? WHERE id = ? AND status = 'refund_due'")
+      env.DB.prepare(REFUNDED.sql(['settled_at = ?', 'settled_ref = ?', 'updated_at = ?'], 'id = ? AND '))
         .bind(at, ref, at, p.id),
       paymentNews(env, 'buyer', at, p.id, 'refunded', 'settled_at', by),
       log(env, 'payment.refunded', p, { status: 'refunded', ref }, at, 'refunded'),
-      note(env, p.id, refund.id, refund.status, null, at),
+      note(env, p.id, { refund: refund.id, status: refund.status }, null, at),
     ]);
     return { ok: true, refund: refund.id, status: refund.status };
   }
@@ -61,27 +74,29 @@ async function record(env, p, refund, by) {
     console.error('refund failed', p.id, error);
     await env.DB.batch([
       // Accepted before, and failed after all: owed again.
-      env.DB.prepare("UPDATE payments SET status = 'refund_due', settled_at = NULL, settled_ref = NULL, updated_at = ? WHERE id = ? AND status = 'refunded' AND settled_ref = ?")
+      env.DB.prepare(OWED_AGAIN.sql(['settled_at = NULL', 'settled_ref = NULL', 'updated_at = ?'], 'id = ? AND ', ' AND settled_ref = ?'))
         .bind(at, p.id, ref),
       paymentNews(env, 'buyer', at, p.id, 'refund_due', 'updated_at', by),
       log(env, 'payment.refund_failed', p, { status: 'refund_due', ref }, at, 'refund_due'),
-      note(env, p.id, refund.id, 'FAILED', error, at),
+      note(env, p.id, { refund: refund.id, status: 'FAILED' }, error, at),
     ]);
     return { ok: false, error };
   }
-  await note(env, p.id, refund.id, refund.status || 'RECEIVED', null, at).run();
+  await note(env, p.id, { refund: refund.id, status: refund.status || 'RECEIVED' }, null, at).run();
   return { ok: true, refund: refund.id, status: refund.status || 'RECEIVED' };
 }
 
 /**
  * Asks Airwallex what it has refunded of this payment and records it.
  * `outcome` is null when that is nothing.
+ * @param {any} env @param {any} p @param {string} [by]
  */
 export async function syncRefund(env, p, by) {
   const all = await listRefunds(env, p.intent_id);
   const failed = all.filter((r) => r.status === 'FAILED');
   const live = all.filter((r) => r.status !== 'FAILED');
   const whole = live.find((r) => Number(r.amount) > p.amount - 0.005);
+  /** @type {Outcome | null} */
   let outcome = null;
   if (whole) outcome = await record(env, p, whole, by);
   else if (live.length) outcome = { ok: false, partial: true, error: 'part of this payment is already refunded in Airwallex: settle the rest by hand' };
@@ -92,7 +107,9 @@ export async function syncRefund(env, p, by) {
   return { outcome, live: live.length, failed: failed.length };
 }
 
-/** Pays back what a cancelled order owes its buyer. Never throws. */
+/** Pays back what a cancelled order owes its buyer. Never throws.
+ * @param {any} env @param {string} paymentId @param {string} [by]
+ * @returns {Promise<Outcome>} */
 export async function autoRefund(env, paymentId, by) {
   let asked = false;
   try {
@@ -103,8 +120,8 @@ export async function autoRefund(env, paymentId, by) {
     if (!['cancelled', 'declined'].includes(p.order_status)) return { ok: false, error: 'the order is not cancelled' };
     if (!p.intent_id) throw new Error('there is no Airwallex payment to refund');
     const before = await syncRefund(env, p, by);
-    if (before.live) {
-      if (before.outcome.partial) throw new Error(before.outcome.error);
+    if (before.live && before.outcome) {
+      if (!before.outcome.ok && before.outcome.partial) throw new Error(before.outcome.error);
       return before.outcome;
     }
     try {
@@ -116,7 +133,7 @@ export async function autoRefund(env, paymentId, by) {
       // It may have been made all the same: an answer lost on the way, or
       // someone else asking at the same moment.
       const after = await syncRefund(env, p, by);
-      if (after.live || after.failed > before.failed) return after.outcome;
+      if (after.outcome && (after.live || after.failed > before.failed)) return after.outcome;
       // A plain no from Airwallex. Anything else leaves us not knowing.
       if (err.refused && err.code !== 'duplicate_request') asked = false;
       throw err;
@@ -124,7 +141,7 @@ export async function autoRefund(env, paymentId, by) {
   } catch (err) {
     const msg = String((err && err.message) || err).slice(0, 300);
     console.error('auto refund', paymentId, msg);
-    await note(env, paymentId, null, asked ? 'unknown' : 'error', msg, new Date().toISOString()).run().catch(() => {});
+    await note(env, paymentId, { refund: null, status: refundTrouble(asked) }, msg, new Date().toISOString()).run().catch(() => {});
     return { ok: false, error: msg };
   }
 }

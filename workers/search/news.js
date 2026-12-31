@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * The dot on the site: an order's status changed, and not by the member's own
  * doing. One row in `order_news` for each such order until they open it or see
@@ -27,7 +28,10 @@ export function news(env, side, at, where, ...params) {
 }
 
 /** The same for a payment, whose changes leave the order as it was. `by` is the
- * admin who made the change, if one did: it is no news to them. */
+ * admin who made the change, if one did: it is no news to them.
+ * @param {any} env @param {'buyer' | 'seller'} side @param {string} at @param {string} paymentId
+ * @param {import('./states.js').PaymentStatus} status
+ * @param {'paid_at' | 'settled_at' | 'updated_at'} column @param {string} [by] */
 export function paymentNews(env, side, at, paymentId, status, column, by) {
   return news(env, side, at,
     'id = (SELECT request_id FROM payments WHERE id = ? AND status = ? AND ' + column + ' = ?) AND ' + SIDES[side] + ' <> ?',

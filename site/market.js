@@ -38,6 +38,31 @@
     pending: '未付款', paid: '已付款', payout_due: '待轉賬給賣家', paid_out: '已轉賬給賣家', refund_due: '待退款', refunded: '已退款',
   };
 
+  /* ---------------------------------------------------------------- older files */
+
+  /* The browser may still hold a shelf-scan.js or book-list.js from before
+     they had these. test:states holds what is here to what is there. */
+  var COVER_START = 'ready';
+  var COVER_STEPS = {
+    unnumbered: 'look', repeated: 'wrong', read: 'check', unreadable: 'wrong', sent: 'saved', refused: 'wrong'
+  };
+
+  function coverStart() {
+    var from = window.ShelfScan && window.ShelfScan.START;
+    return from ? from.cover : COVER_START;
+  }
+
+  function coverStep(event, now) {
+    var steps = window.ShelfScan;
+    return steps && typeof steps.on === 'function' ? steps.on('cover', event, now) : COVER_STEPS[event];
+  }
+
+  /** Whether nothing is left to send of a line that was asked to be saved. */
+  function lineSettled(result) {
+    return typeof BookList.settled === 'function' ? BookList.settled(result)
+      : !!result.sent || /^(added|have|filled)$/.test(result.state);
+  }
+
   /* ---------------------------------------------------------------- utils */
 
   function esc(s) {
@@ -2022,7 +2047,7 @@
             row.repeats = result.repeats === undefined ? 0 : chunk[result.repeats].book.line;
             row.id = result.id;
             row.waitingCover = result.cover;
-            row.sent = save && (!!result.sent || /^(added|have|filled)$/.test(row.state));
+            row.sent = save && lineSettled(result);
             if (row.state === 'added') added++;
             if (row.state === 'filled') filled++;
             if (result.sent) submitted++;
@@ -3706,9 +3731,9 @@
          `book`; and in the end 'saved' or 'wrong'. */
       var rows = files.map(function (file) {
         var isbn = CoverCrop.isbnInName(file.name, Ean13.isbnFrom);
-        var row = { file: file, isbn: isbn, state: 'ready', hits: [], book: null, note: '', error: '' };
-        if (!isbn) row.state = 'look';
-        else if (seen[isbn]) { row.state = 'wrong'; row.error = '與 ' + seen[isbn] + ' 是同一本書，只會用該圖片。'; }
+        var row = { file: file, isbn: isbn, state: coverStart(), hits: [], book: null, note: '', error: '' };
+        if (!isbn) row.state = coverStep('unnumbered', row.state);
+        else if (seen[isbn]) { row.state = coverStep('repeated', row.state); row.error = '與 ' + seen[isbn] + ' 是同一本書，只會用該圖片。'; }
         else seen[isbn] = file.name;
         return row;
       });
@@ -3779,9 +3804,9 @@
       function read(row) {
         return window.ShelfScan.prepare(row.file).then(function (photo) {
           row.thumb = window.ShelfScan.thumb(photo, 240);
-          if (trouble) { row.state = 'check'; return; }
+          if (trouble) { row.state = coverStep('read', row.state); return; }
           return call('POST', '/api/recognize', { image: window.ShelfScan.jpeg(photo), covers: true }).then(function (seen) {
-            row.state = 'check';
+            row.state = coverStep('read', row.state);
             var got = seen.books[0];
             if (!got || seen.kind === 'spine') { row.note = '認不出是哪本書。'; return; }
             var isbn = Ean13.isbnFrom(got.isbn);
@@ -3792,7 +3817,7 @@
             row.note = !match.rows.length ? '這一頁找不到「' + (got.title || isbn) + '」。'
               : seen.kind !== 'cover' ? '這張看來不是封面。' : '';
           }, function (err) {
-            row.state = 'check';
+            row.state = coverStep('read', row.state);
             if (err.status === 502 || err.status === 400) { row.note = 'AI 讀不到這張圖片。'; return; }
             if (err.status === 401 || err.message === 'terms declined') throw err;
             // The day's limit or the network: the rest would fare the same.
@@ -3800,7 +3825,7 @@
               : 'AI 辨認中斷了。其餘的圖片，你可以自己選擇是哪本書，或稍後再試。';
           });
         }, function () {
-          row.state = 'wrong';
+          row.state = coverStep('unreadable', row.state);
           row.error = '打不開這張圖片，請用 JPEG 或 PNG 檔案。';
         });
       }
@@ -3939,9 +3964,9 @@
             throw Object.assign(new Error(/too small/.test(err.message) ? '圖片太小。' : '打不開這張圖片，請用 JPEG 或 PNG 檔案。'), { status: 400 });
           }).then(function (jpegs) {
             return putCover('/api/books/' + encodeURIComponent(row.book ? row.book.id : row.isbn) + '/cover', Object.assign({ page: true }, jpegs), true);
-          }).then(function () { row.state = 'saved'; }, function (err) {
+          }).then(function () { row.state = coverStep('sent', row.state); }, function (err) {
             if ([400, 403, 404, 409, 413].indexOf(err.status) !== -1 && !/suspended|terms/.test(err.message)) {
-              row.state = 'wrong';
+              row.state = coverStep('refused', row.state);
               row.error = bookError(err.message);
             } else {
               trouble = err.status === 429 ? bookError(err.message)

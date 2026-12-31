@@ -1,4 +1,5 @@
 
+// @ts-check
 /**
  * A photograph of books, turned into something the catalogue can answer.
  *
@@ -44,7 +45,170 @@
      up, not down, and interpolating up genuinely helps the engine. */
   var OCR_STRIP_WIDTH = 220;
 
+  /* From each state of a scan, those it may become. Two answers may cross:
+     a book can be looked for again while it is being saved, a cover read twice,
+     the photo cut into strips while something else is looked up. The last answer
+     is the one shown, so the steps that takes are here too. */
+  var STEPS = /** @type {const} */ ({
+    // The page. A new photo starts over from anywhere, and so does opening the
+    // book that was found, which leaves the page at 'intro'.
+    view: {
+      intro: ['busy', 'books', 'which', 'lost', 'strips'],
+      busy: ['books', 'which', 'lost', 'strips', 'intro'],
+      books: ['busy', 'lost', 'strips', 'intro'],
+      which: ['busy', 'lost', 'strips', 'intro'],
+      lost: ['busy', 'strips', 'intro'],
+      strips: ['busy', 'books', 'which', 'lost', 'intro']
+    },
+    // The OCR engine. It can be asked for again after it failed.
+    ocr: { absent: ['offered'], offered: ['loading'], loading: ['ready', 'failed'], ready: [], failed: ['loading'] },
+    // A spine cut out of the photo. One answered can be answered differently.
+    strip: { pending: ['done', 'skipped'], skipped: ['done'], done: ['skipped', 'pending'] },
+    // A book read off the photo: looked for, and '' once that is answered.
+    // 'saving' adds it to the catalogue, which nobody can ask for while it is
+    // looked for.
+    book: {
+      looking: ['', 'failed', 'unsaved'],
+      '': ['looking', 'saving', 'failed', 'unsaved'],
+      failed: ['looking', 'saving', '', 'unsaved'],
+      saving: ['', 'unsaved', 'looking', 'failed'],
+      unsaved: ['looking', 'saving', '', 'failed']
+    },
+    // A picture of a cover to add: read if its name has no ISBN, and checked.
+    // One read a second time may be answered after it was sent.
+    cover: { ready: ['look', 'saved', 'wrong'], look: ['check', 'wrong'], check: ['saved', 'wrong'], saved: ['check', 'wrong'], wrong: ['check', 'saved'] }
+  });
+
+  /** @typedef {typeof STEPS} Steps */
+  /** @typedef {keyof Steps} Kind */
+  /**
+   * @template {Kind} K
+   * @typedef {keyof Steps[K] & string} State
+   */
+  /**
+   * What may become T, or every one of them if T is one of several.
+   * @template {Kind} K
+   * @template {string} T
+   * @typedef {{ [F in State<K>]: Steps[K][F] extends readonly (infer N)[] ? [T] extends [N] ? F : never : never }[State<K>]} Before
+   */
+  /**
+   * Something that happens to a K: what it becomes, and what it may be before.
+   * That may be the same: a skipped spine can be skipped again.
+   * @template {Kind} K
+   * @typedef {{ [T in State<K>]: { to: T, from: readonly [Before<K, T> | T, ...(Before<K, T> | T)[]] } }[State<K>]} Event
+   */
+
+  /**
+   * What is left of those lists F that may not have S in them. One that has
+   * "S or something else" may not, so each entry is looked at by itself.
+   * @template F
+   * @template {string} S
+   * @typedef {F extends readonly [infer H, ...infer R] ? [H] extends [S] ? never : Without<R, S> : F} Without
+   */
+  /**
+   * Those of the events V that cannot happen in S, or may not.
+   * @template V
+   * @template {string} S
+   * @typedef {V extends { from: infer F } ? [Without<F, S>] extends [never] ? never : V : V} Closed
+   */
+  /**
+   * Where a K may be when V happens to it. If V is one of several events, only
+   * where every one of them can happen: it is not known which it will be.
+   * @template {Kind} K
+   * @template V
+   * @typedef {{ [S in State<K>]: [Closed<V, S>] extends [never] ? S : never }[State<K>]} Source
+   */
+
+  /** What each starts as. */
+  var START = /** @satisfies {{ [K in Kind]: State<K> }} */ (/** @type {const} */ ({
+    view: 'intro', ocr: 'absent', strip: 'pending', book: 'looking', cover: 'ready'
+  }));
+
+  /* What happens to them. An event that is an answer lists every state another
+     answer may have left. app.js and market.js say what happened, with on(). */
+  var EVENTS = /** @satisfies {{ [K in Kind]: Record<string, Event<K>> }} */ (/** @type {const} */ ({
+    view: {
+      photo: { from: ['intro', 'busy', 'books', 'which', 'lost', 'strips'], to: 'busy' },
+      // None of the books offered is the one: its details are looked up.
+      none: { from: ['which'], to: 'busy' },
+      // Read: a shelf, or one book that may be several. An older photo may
+      // have been cut, or its book opened, while this one was read.
+      shelf: { from: ['busy', 'strips', 'intro'], to: 'books' },
+      several: { from: ['busy', 'strips', 'intro'], to: 'which' },
+      // Nothing was found, or something went wrong at any point.
+      lost: { from: ['intro', 'busy', 'books', 'which', 'lost', 'strips'], to: 'lost' },
+      cut: { from: ['intro', 'busy', 'books', 'which', 'lost', 'strips'], to: 'strips' },
+      open: { from: ['intro', 'busy', 'books', 'which', 'lost', 'strips'], to: 'intro' }
+    },
+    ocr: {
+      offer: { from: ['absent'], to: 'offered' },
+      load: { from: ['offered', 'failed'], to: 'loading' },
+      loaded: { from: ['loading'], to: 'ready' },
+      broke: { from: ['loading'], to: 'failed' }
+    },
+    strip: {
+      take: { from: ['pending', 'skipped', 'done'], to: 'done' },
+      skip: { from: ['pending', 'done', 'skipped'], to: 'skipped' },
+      undo: { from: ['done'], to: 'pending' }
+    },
+    book: {
+      find: { from: ['', 'failed', 'unsaved', 'saving', 'looking'], to: 'looking' },
+      found: { from: ['looking', 'saving', 'failed', 'unsaved', ''], to: '' },
+      unfound: { from: ['looking', 'saving', '', 'unsaved', 'failed'], to: 'failed' },
+      save: { from: ['', 'failed', 'unsaved'], to: 'saving' },
+      saved: { from: ['saving', 'looking', 'failed', 'unsaved', ''], to: '' },
+      unsaved: { from: ['saving', 'looking', '', 'failed', 'unsaved'], to: 'unsaved' }
+    },
+    cover: {
+      unnumbered: { from: ['ready'], to: 'look' },
+      repeated: { from: ['ready'], to: 'wrong' },
+      read: { from: ['look', 'check', 'saved', 'wrong'], to: 'check' },
+      unreadable: { from: ['look', 'check', 'saved', 'wrong'], to: 'wrong' },
+      sent: { from: ['ready', 'check', 'wrong'], to: 'saved' },
+      refused: { from: ['ready', 'check', 'wrong'], to: 'wrong' }
+    }
+  }));
+  /** @typedef {typeof EVENTS} Events */
+
+  /**
+   * The state after `event` happened to a `kind` that is `now`. Nothing is
+   * refused while the page runs: from a state that is not listed the reader
+   * still sees the last answer, and the console says what was missed. Code
+   * with types has to know that `now` is one of those the event may come from.
+   * @template {Kind} K
+   * @template {Event<K>} const V
+   * @param {K} kind
+   * @param {V} event
+   * @param {Source<K, V>} now
+   * @returns {V['to']}
+   */
+  function after(kind, event, now) {
+    if (/** @type {readonly string[]} */ (event.from).indexOf(now) === -1) console.error('scan: no ' + kind + " from '" + now + "' to '" + event.to + "'");
+    return event.to;
+  }
+
+  /**
+   * The same for one of EVENTS, by its name.
+   * @template {Kind} K
+   * @template {keyof Events[K] & string} E
+   * @param {K} kind
+   * @param {E} event
+   * @param {Source<K, Events[K][E]>} now
+   * @returns {Events[K][E] extends { to: infer T } ? T : never}
+   */
+  function on(kind, event, now) {
+    // TypeScript cannot look into a table by names it does not know yet. What
+    // is asked of the caller is in the types above.
+    return /** @type {any} */ (after(kind, /** @type {any} */ (EVENTS[kind][event]), /** @type {any} */ (now)));
+  }
+
   var ShelfScan = {
+    STEPS: STEPS,
+    START: START,
+    EVENTS: EVENTS,
+    after: after,
+    on: on,
+
     /**
      * Decodes the file, corrects its orientation, scales it down, and
      * extracts the single channel the splitter wants.
@@ -68,7 +232,7 @@
         var canvas = document.createElement('canvas');
         canvas.width = w;
         canvas.height = h;
-        var ctx = canvas.getContext('2d');
+        var ctx = pen(canvas);
         ctx.drawImage(bitmap, 0, 0, w, h);
         if (bitmap.close) bitmap.close();
 
@@ -101,7 +265,7 @@
       var canvas = document.createElement('canvas');
       canvas.width = Math.round(prepared.width * scale);
       canvas.height = Math.round(prepared.height * scale);
-      canvas.getContext('2d').drawImage(prepared.canvas, 0, 0, canvas.width, canvas.height);
+      pen(canvas).drawImage(prepared.canvas, 0, 0, canvas.width, canvas.height);
       return canvas.toDataURL('image/jpeg', 0.8);
     },
 
@@ -130,6 +294,8 @@
       return out.strips.map(function (strip, index) {
         return {
           index: index,
+          /** @type {State<'strip'>} */
+          state: START.strip,
           x0: strip.x0,
           x1: strip.x1,
           width: strip.width,
@@ -156,7 +322,7 @@
       // pages can read.
       canvas.width = sh;
       canvas.height = sw;
-      var ctx = canvas.getContext('2d');
+      var ctx = pen(canvas);
       ctx.translate(0, sw);
       ctx.rotate(-Math.PI / 2);
       ctx.scale(scale, scale);
@@ -203,10 +369,16 @@
      * database, is a change to `configure` and nothing else.
      */
     Ocr: {
-      state: 'absent', // absent | loading | ready | failed
+      /** @type {State<'ocr'>} */
+      state: START.ocr,
+      /** @type {any} */
       error: null,
+      /** @type {any} */
       _worker: null,
+      /** @type {any} */
       _config: null,
+      /** @type {Promise<any> | null} */
+      _loading: null,
 
       /**
        * @param config {{ script, languages, workerPath, corePath, langPath }}
@@ -216,7 +388,7 @@
       configure: function (config) {
         ShelfScan.Ocr._config = config && config.script ? config : null;
         if (ShelfScan.Ocr._config && ShelfScan.Ocr.state === 'absent') {
-          ShelfScan.Ocr.state = 'offered';
+          ShelfScan.Ocr.state = on('ocr', 'offer', ShelfScan.Ocr.state);
         }
       },
 
@@ -224,15 +396,17 @@
         return !!ShelfScan.Ocr._config;
       },
 
+      /** @returns {Promise<any>} */
       load: function () {
         var Ocr = ShelfScan.Ocr;
         if (Ocr._loading) return Ocr._loading;
         if (!Ocr._config) return Promise.reject(new Error('no OCR engine configured'));
 
-        Ocr.state = 'loading';
+        // It has a config and nothing is loading, so it was offered or it failed.
+        if (Ocr.state === 'offered' || Ocr.state === 'failed') Ocr.state = on('ocr', 'load', Ocr.state);
         var config = Ocr._config;
 
-        Ocr._loading = loadScript(config.script)
+        var loading = loadScript(config.script)
           .then(function () {
             if (!window.Tesseract || typeof window.Tesseract.createWorker !== 'function') {
               throw new Error('engine loaded but exported nothing usable');
@@ -245,20 +419,21 @@
           })
           .then(function (worker) {
             Ocr._worker = worker;
-            Ocr.state = 'ready';
+            if (Ocr.state === 'loading') Ocr.state = on('ocr', 'loaded', Ocr.state);
             return worker;
           })
           .catch(function (err) {
             // A failure here is not a failure of the feature. The strips are
             // still there and still answerable by hand, so this is recorded
             // and surfaced as a missing convenience.
-            Ocr.state = 'failed';
+            if (Ocr.state === 'loading') Ocr.state = on('ocr', 'broke', Ocr.state);
             Ocr.error = err;
             Ocr._loading = null;
             throw err;
           });
 
-        return Ocr._loading;
+        Ocr._loading = loading;
+        return loading;
       },
 
       /** @returns Promise<string> whatever was read, however wrong. */
@@ -273,6 +448,9 @@
   };
 
   /* ---------------- pieces ---------------- */
+
+  /** @param {HTMLCanvasElement} canvas */
+  function pen(canvas) { return /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d')); }
 
   function decode(file) {
     if (typeof createImageBitmap === 'function') {
@@ -312,7 +490,7 @@
     var canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
-    var ctx = canvas.getContext('2d');
+    var ctx = pen(canvas);
     ctx.scale(scale, scale);
     leanTransform(ctx, source, { x0: strip.x0, lean: lean });
     ctx.drawImage(source, 0, 0);
@@ -348,7 +526,7 @@
   var scripts = {};
   function loadScript(src) {
     if (scripts[src]) return scripts[src];
-    scripts[src] = new Promise(function (resolve, reject) {
+    scripts[src] = /** @type {Promise<void>} */ (new Promise(function (resolve, reject) {
       var tag = document.createElement('script');
       tag.src = src;
       tag.async = true;
@@ -357,9 +535,11 @@
         reject(new Error('could not load ' + src));
       };
       document.head.appendChild(tag);
-    });
+    }));
     return scripts[src];
   }
 
-  window.ShelfScan = ShelfScan;
+  // Node takes it too, for the test of the steps.
+  if (typeof module !== 'undefined' && module.exports) module.exports = ShelfScan;
+  else window.ShelfScan = ShelfScan;
 })();

@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * DELETE /api/me: a member deletes their own account, for good.
  *
@@ -13,6 +14,10 @@
  */
 import { bearer } from './auth.js';
 import { news } from './news.js';
+import { always, change, unguarded } from './states.js';
+
+const RELEASED = change('copy', 'reserved', 'available');
+const CANCELLED = change('order', ['asked', 'accepted'], 'cancelled');
 
 const FIREBASE = 'https://identitytoolkit.googleapis.com/v1/accounts:delete';
 
@@ -87,16 +92,15 @@ export async function deleteAccount(ctx, expireUnpaid) {
   const run = (sql, ...values) => env.DB.prepare(sql).bind(...values);
   await env.DB.batch([
     // An order placed since the check above, with no time to be paid for.
-    run("UPDATE copies SET status = 'available', updated_at = ?2 WHERE status = 'reserved' AND id IN" +
-      " (SELECT copy_id FROM requests WHERE buyer_uid = ?1 AND status = 'accepted')", uid, at),
-    run("UPDATE requests SET status = 'cancelled', updated_at = ?2 WHERE (buyer_uid = ?1 OR seller_uid = ?1)" +
-      " AND status IN ('asked', 'accepted')", uid, at),
+    run(RELEASED.sql(['updated_at = ?2'], '',
+      " AND id IN (SELECT copy_id FROM requests WHERE buyer_uid = ?1 AND status = 'accepted')"), uid, at),
+    run(CANCELLED.sql(['updated_at = ?2'], '(buyer_uid = ?1 OR seller_uid = ?1) AND '), uid, at),
     news(env, 'buyer', at, "seller_uid = ? AND status = 'cancelled' AND updated_at = ?", uid, at),
     news(env, 'seller', at, "buyer_uid = ? AND status = 'cancelled' AND updated_at = ?", uid, at),
 
     // A copy someone once ordered is part of that order.
     run('DELETE FROM copies WHERE uid = ?1 AND id NOT IN (SELECT copy_id FROM requests WHERE seller_uid = ?1)', uid),
-    run("UPDATE copies SET status = 'gone', note = '', district = NULL, updated_at = ?2 WHERE uid = ?1", uid, at),
+    run(always('copy', 'gone', ["note = ''", 'district = NULL', 'updated_at = ?2'], 'uid = ?1'), uid, at),
     run("UPDATE messages SET body = '（訊息已刪除）' WHERE sender_uid = ?", uid),
     ...['shelves', 'private_shelves', 'payout_accounts', 'sf_points', 'avatars', 'photo_reads', 'photo_caps', 'outside_lookups', 'blocks', 'accepted_terms', 'devices', 'order_news', 'admin_seen', 'daily_mail', 'after_sale', 'sold_books', 'publisher_claims', 'author_claims', 'claim_news', 'mcp_grants']
       .map((table) => run('DELETE FROM ' + table + ' WHERE uid = ?', uid)),
@@ -127,8 +131,8 @@ export async function deleteAccount(ctx, expireUnpaid) {
 
     // The row stays, empty: orders point to it, and it keeps a token that has
     // not run out yet from making the account again.
-    run("UPDATE users SET email = NULL, name = ?2, district = NULL, bio = NULL, phone = NULL, status = 'deleted'," +
-      ' updated_at = ?3 WHERE uid = ?1', uid, DELETED_NAME, at),
+    run(unguarded('account', 'active', 'deleted', ['email = NULL', 'name = ?2', 'district = NULL', 'bio = NULL', 'phone = NULL',
+      'updated_at = ?3'], 'uid = ?1'), uid, DELETED_NAME, at),
   ]);
   return { ok: true };
 }

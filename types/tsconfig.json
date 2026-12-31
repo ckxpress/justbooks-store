@@ -1,0 +1,18 @@
+{
+  // The states themselves, with nothing left untyped, and the fixtures that
+  // say which steps must and must not compile.
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "allowJs": true,
+    "checkJs": false, // only files with @ts-check
+    "strict": true,
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "types": [],
+    "skipLibCheck": true
+  },
+  "files": ["../workers/search/states.js", "states.fixture.ts"]
+}
