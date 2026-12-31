@@ -1677,7 +1677,7 @@ env.OPEN_SIGNUP = '';
     for (const word of ['vera@example.com', '維拉書友', '維拉的簡介', '維拉的備註', '維拉的訊息', 'VERA WONG', '93456780']) if (text.includes(word)) left.push(name + ': ' + word);
   }
   check('nothing personal is left in any table', left.length === 0, left);
-  for (const t of ['shelves', 'payout_accounts', 'sf_points', 'avatars', 'usernames', 'blocks', 'accepted_terms', 'order_news', 'admin_seen', 'daily_mail', 'after_sale', 'sold_books']) {
+  for (const t of ['shelves', 'payout_accounts', 'sf_points', 'avatars', 'usernames', 'blocks', 'accepted_terms', 'order_news', 'admin_seen', 'daily_mail', 'after_sale', 'sold_books', 'claim_news']) {
     check('no row of theirs in ' + t, !db.prepare('SELECT 1 FROM ' + t + ' WHERE uid = ?').get('leaver-v'));
   }
   check('an unused invite goes too', !db.prepare('SELECT 1 FROM invites WHERE code = ?').get(spare));
@@ -2083,6 +2083,7 @@ env.OPEN_SIGNUP = '';
   r = await call('GET', '/api/me/publishers', P);
   check('it is listed on their account', r.json.publishers.length === 1 && r.json.publishers[0].status === 'approved', r);
   await call('POST', '/api/admin/claims/' + claim.id, K, { status: 'ended' });
+  check('which is not an answer to a request', (await call('GET', '/api/me/news', P)).json.pages.length === 0);
   check('a role that is ended is gone, and what they wrote stays', (await edit(P, { name: '山火' })).status === 403 && (await page('山火出版社')).html.includes('文學'));
   check('then it can be claimed again', (await call('POST', '/api/publisher/claim', P, { publisher: '山火出版社', note: '再申請' })).json.claim === 'open');
   r = await call('DELETE', '/api/publisher/claim', P, { publisher: '山火出版社' });
@@ -2134,7 +2135,24 @@ env.OPEN_SIGNUP = '';
   check('an admin sees it, and what kind it is', r.json.claims.filter((c) => c.kind === 'author' && c.page.name === '董啟璋').length === 2 &&
     (await call('GET', '/api/me', K)).json.user.claims === r.json.claims.filter((c) => c.status === 'open').length, r);
   check('members cannot approve it', (await call('POST', '/api/admin/claims/' + r.json.claims[0].id, X, { status: 'approved' })).status === 403);
+  const told = async (tok) => (await call('GET', '/api/me/news', tok)).json.pages;
+  const box = [];
+  env.EMAIL = { send: async (m) => { box.push(m); if (m.to === 'x@example.com') throw new Error('no'); } };
+  check('a claim that waits is no news', (await told(X)).length === 0);
   r = await decide('author-x', 'approved');
+  for (let i = 0; i < 50 && box.length < 2; i++) await new Promise((done) => setTimeout(done, 5));
+  delete env.EMAIL;
+  const mailTo = (who) => box.find((m) => m.to === who + '@example.com');
+  check('both are emailed what became of it, though one email fails', box.length === 2 && mailTo('x').subject === '你管理「董啟璋」頁面的申請已獲批准' &&
+    mailTo('x').text.includes(at('董啟璋')) && mailTo('x').from.email === 'staff@justbooks.store' && mailTo('y').subject === '你管理「董啟璋」頁面的申請未獲批准', box);
+  const [answer] = await told(Y);
+  check('and told on the site', answer.status === 'refused' && answer.name === '董啟璋' && (await told(X))[0].status === 'approved' && (await told(K)).length === 0, answer);
+  await call('POST', '/api/me/claims/seen', X, { id: answer.id });
+  check('nobody else can put it away', (await told(Y)).length === 1);
+  r = await call('POST', '/api/me/claims/seen', Y, { id: answer.id });
+  check('they can', r.status === 200 && r.json.pages.length === 0 && (await told(Y)).length === 0, r);
+  check('or open the page', (await call('GET', q('董啟璋'), X)).json.told === true && (await told(X)).length === 0 && (await call('GET', q('董啟璋'), X)).json.told === false);
+  r = await call('GET', '/api/admin/claims', K);
   check('approving one refuses the other', r.status === 200 && (await call('GET', q('董啟璋'), X)).json.can_edit === true &&
     (await call('GET', q('董啟璋'), Y)).json.claim === '' && (await claim(Y, '董啟璋')).status === 409, r);
   check('it covers no other author, nor a publisher of the name', (await edit(X, { description: '哈' }, '謝曉虹')).status === 403);

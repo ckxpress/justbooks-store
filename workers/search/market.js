@@ -38,7 +38,7 @@ import {
   addReport, listReports, closeReport,
 } from './safety.js';
 import {
-  pageBooks, pageFor, myPages, runsAny, addClaim, dropClaim, editPage, listClaims, decideClaim, LOGO_CHARS,
+  pageBooks, openPage, myPages, runsAny, addClaim, dropClaim, editPage, listClaims, decideClaim, seenClaim, LOGO_CHARS,
 } from './page-admin.js';
 import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError, STATEMENT_NAME } from './pay.js';
 import { autoRefund, catchUpRefunds, refundOrders, refundsEnabled, syncRefund } from './refunds.js';
@@ -118,13 +118,14 @@ export async function handleMarket(request, env, respond, later) {
     else if (path === '/api/me/terms' && method === 'POST') out = await acceptTerms(ctx, await body(request));
     else if (seg[0] === 'me' && seg[1] === 'blocks' && seg[2] && ['PUT', 'DELETE'].includes(method)) out = await setBlock(ctx, write, decodeURIComponent(seg[2]), method === 'PUT');
     else if (path === '/api/reports' && method === 'POST') out = await addReport(ctx, write, newId(), await body(request));
-    else if (/^\/api\/(publisher|author)$/.test(path) && method === 'GET') out = await pageFor(ctx, seg[0], url.searchParams.get('name') || '');
+    else if (/^\/api\/(publisher|author)$/.test(path) && method === 'GET') out = await openPage(ctx, seg[0], url.searchParams.get('name') || '');
     else if (/^\/api\/(publisher|author)\/books$/.test(path) && method === 'GET') out = await pageBooks(ctx, seg[0], url.searchParams.get('name') || '');
     else if (/^\/api\/(publisher|author)$/.test(path) && method === 'PATCH') out = await editPage(ctx, write, seg[0], newId(), await body(request, LOGO_CHARS + 32 * 1024));
     else if (/^\/api\/(publisher|author)\/claim$/.test(path) && method === 'POST') out = await addClaim(ctx, write, seg[0], newId(), await body(request));
     else if (/^\/api\/(publisher|author)\/claim$/.test(path) && method === 'DELETE') out = await dropClaim(ctx, write, seg[0], await body(request));
     else if (path === '/api/me/publishers' && method === 'GET') out = await myPages(ctx, 'publisher');
     else if (path === '/api/me/authors' && method === 'GET') out = await myPages(ctx, 'author');
+    else if (path === '/api/me/claims/seen' && method === 'POST') { await seenClaim(ctx, await body(request)); out = await countNews(ctx); }
     else if (path === '/api/me/username' && method === 'POST') out = await changeUsername(ctx, await body(request));
     else if (path === '/api/me/avatar' && method === 'PUT') out = await putAvatar(ctx, await body(request, AVATAR_BYTES * 2));
     else if (path === '/api/me/avatar' && method === 'DELETE') out = await dropAvatar(ctx);

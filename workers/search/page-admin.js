@@ -17,6 +17,7 @@ import ScopePath from '../../site/scope-path.js';
 import Contacts from '../../tools/lib/contacts.js';
 import { allAuthorBooks, authorNamed, findAuthor } from './author.js';
 import { all, holes, orNone } from './chosen.js';
+import { FROM, letter, SITE } from './letter.js';
 import { addedSince, allPublisherBooks, publisherNamed } from './publisher.js';
 import { offensive } from './words.js';
 
@@ -94,6 +95,18 @@ async function answer(ctx, kind, found) {
 
 export async function pageFor(ctx, kind, name) {
   return answer(ctx, kind, await find(ctx, kind, name));
+}
+
+/** GET /api/publisher or /api/author: the same, for a member looking at the
+ * page, who then knows what became of their claim. `told` is whether that was news. */
+export async function openPage(ctx, kind, name) {
+  const found = await find(ctx, kind, name);
+  const [page, seen] = await Promise.all([
+    answer(ctx, kind, found),
+    ctx.env.DB.prepare(`DELETE FROM claim_news WHERE uid = ? AND claim IN (SELECT id FROM ${kind}_claims WHERE uid = ? AND ${kind} IN (${holes(found.names)}))`)
+      .bind(ctx.user.uid, ctx.user.uid, ...found.names).run(),
+  ]);
+  return { ...page, told: seen.meta.changes > 0 };
 }
 
 /** GET /api/publisher/books or /api/author/books: every book on a page, for its
@@ -177,6 +190,8 @@ export async function dropClaim(ctx, write, kind, input) {
   await write(ctx, kind + '.leave', kind + ':' + found.page.anchor, null, null, [
     ctx.env.DB.prepare(`UPDATE ${kind}_claims SET status = 'ended', decided_at = ?, decided_by = ? WHERE uid = ? AND status IN ('open', 'approved')` +
       ` AND ${kind} IN (${holes(found.names)})`).bind(now(), ctx.user.uid, ctx.user.uid, ...found.names),
+    ctx.env.DB.prepare(`DELETE FROM claim_news WHERE uid = ? AND claim IN (SELECT id FROM ${kind}_claims WHERE uid = ? AND ${kind} IN (${holes(found.names)}))`)
+      .bind(ctx.user.uid, ctx.user.uid, ...found.names),
   ]);
   return answer(ctx, kind, found);
 }
@@ -355,6 +370,12 @@ export async function decideClaim(ctx, write, id, input) {
     statements.push(env.DB.prepare(`UPDATE ${kind}_claims SET status = 'refused', decided_at = ?, decided_by = ? WHERE status = 'open' AND id <> ?` +
       ` AND ${kind} IN (${holes(found.names)})`).bind(at, user.uid, id, ...found.names));
   }
+  // Last, so that it finds what the others changed: every claim decided here,
+  // but for one of the admin's own.
+  statements.push(to === 'ended'
+    ? env.DB.prepare('DELETE FROM claim_news WHERE claim = ?').bind(id)
+    : env.DB.prepare(`INSERT OR REPLACE INTO claim_news (claim, uid, at) SELECT id, uid, decided_at FROM ${kind}_claims` +
+      " WHERE decided_at = ?1 AND decided_by = ?2 AND uid <> ?2 AND status IN ('approved', 'refused')").bind(at, user.uid));
   try {
     await write(ctx, kind + '.' + to, kind + ':' + claim.recorded, null, { claim: id }, statements);
   } catch (err) {
@@ -362,5 +383,66 @@ export async function decideClaim(ctx, write, id, input) {
     if (!/UNIQUE/i.test(String(err && err.message))) throw err;
     throw new ClaimError(409, 'this ' + kind + ' already has an admin');
   }
+  if (to !== 'ended') mailDecided(ctx, kind, at);
   return listClaims(ctx);
+}
+
+/* ------------------------------------------------------------------ telling the member */
+
+/** For the dot on the site: this member's claims decided since they looked. */
+export async function claimNews({ env, user }) {
+  const news = rows(await env.DB.prepare(
+    KINDS.map((kind) => `SELECT c.id, '${kind}' AS kind, c.${kind} AS recorded, c.status, n.at FROM claim_news n JOIN ${kind}_claims c ON c.id = n.claim WHERE n.uid = ?1`).join(' UNION ALL ') +
+    ' ORDER BY at DESC LIMIT 20'
+  ).bind(user.uid).all());
+  return {
+    pages: await Promise.all(news.map(async ({ id, kind, recorded, status }) => {
+      const { name, href } = await shown(env, kind, recorded);
+      return { id, status, name, href };
+    })),
+  };
+}
+
+/** POST /api/me/claims/seen: they have read this one. */
+export async function seenClaim(ctx, input) {
+  await ctx.env.DB.prepare('DELETE FROM claim_news WHERE claim = ? AND uid = ?').bind(String(input.id || ''), ctx.user.uid).run();
+}
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/** The email. It says nothing of what they wrote, or of who decided. */
+export function claimMail(kind, approved, page) {
+  const name = '「' + page.name.replace(/\s+/g, ' ') + '」';
+  const href = new URL(page.href || '/', SITE).href;
+  const says = '你管理' + name + '頁面的申請' + (approved ? '已獲批准。' : '未獲批准。');
+  const more = approved
+    ? '你現在可以更改這一頁的名稱、網址、聯絡方法、' + (kind === 'author' ? '照片' : '標誌') + '和簡介，並新增和更正書目，以及上載封面。登入後，按鈕在頁內書目的下方。'
+    : '如有疑問，或想補充資料，請回覆這封電郵。';
+  return {
+    subject: says.slice(0, -1),
+    text: says + '\n\n' + more + '\n\n' + href + '\n',
+    ...letter('<p style="margin:0 0 8px">' + esc(says) + '</p><p style="margin:0 0 20px">' + more + '</p>' +
+      '<p style="margin:0"><a href="' + esc(href) + '" style="color:inherit;font-weight:bold">' + (approved ? '開啟頁面' : '查看頁面') + '</a></p>'),
+  };
+}
+
+/** Emails those whose claims were decided at `at`. Never fails or holds up the
+ * decision: if an email cannot go, the site still tells them. */
+function mailDecided(ctx, kind, at) {
+  const { env } = ctx;
+  if (!env.EMAIL) return;
+  const work = (async () => {
+    const told = rows(await env.DB.prepare(
+      `SELECT c.${kind} AS recorded, c.status, u.email FROM claim_news n JOIN ${kind}_claims c ON c.id = n.claim JOIN users u ON u.uid = n.uid` +
+      " WHERE c.decided_at = ? AND c.decided_by = ? AND u.status = 'active' AND u.email <> ''"
+    ).bind(at, ctx.user.uid).all());
+    for (const { recorded, status, email } of told) {
+      try {
+        await env.EMAIL.send({ to: email, from: FROM, ...claimMail(kind, status === 'approved', await shown(env, kind, recorded)) });
+      } catch (err) {
+        console.error('claim email', (err && err.code) || (err && err.message) || err); // never the address
+      }
+    }
+  })().catch((err) => console.error('claim email', (err && err.message) || err));
+  if (ctx.later) ctx.later(work);
 }

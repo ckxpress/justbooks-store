@@ -1626,7 +1626,10 @@
       } else ask();
     }
     if (!signedIn()) { ask(); return; }
-    call('GET', '/api/' + kind + '?name=' + encodeURIComponent(name)).then(draw, ask);
+    call('GET', '/api/' + kind + '?name=' + encodeURIComponent(name)).then(function (p) {
+      draw(p);
+      if (p.told) checkNews(true); // what became of their claim is on this page
+    }, ask);
   }
 
   function claimPage(kind, name, done, button) {
@@ -2314,9 +2317,9 @@
 
   function showNews(orders, lists) {
     newsTurn++;
-    showListNews(lists);
+    showResults(lists);
     var admin = lists.admin || { open: 0, fresh: 0 };
-    var n = orders + (lists.lists || 0) + admin.fresh;
+    var n = orders + (lists.lists || 0) + (lists.pages || []).length + admin.fresh;
     var account = document.getElementById('account-link');
     var label = '帳戶' + (n ? '（' + n + ' 項更新）' : '');
     var few = n > 9 ? '9+' : String(n || '');
@@ -2344,11 +2347,25 @@
     }, function () { /* counted again next time */ });
   }
 
-  /* Under the tabs: a list of books the member uploaded has been decided. */
-  function showListNews(d) {
+  /* Under the tabs: a list of books the member uploaded has been decided, or
+     whether they may run a page. The latter goes once they open that page. */
+  function showResults(d) {
     var at = document.getElementById('lists-news');
-    at.innerHTML = d.lists ? '<a href="#/list">你上載的書單有結果了</a>' : '';
-    at.hidden = !d.lists;
+    var pages = d.pages || [];
+    at.innerHTML = (d.lists ? '<p><a href="#/list">你上載的書單有結果了</a></p>' : '') + pages.map(function (p) {
+      return '<p>管理「' + pageLink(p) + '」的申請' + (p.status === 'approved' ? '已獲批准' : '未獲批准') +
+        ' <button class="linkish" type="button" data-seen="' + esc(p.id) + '">知道了</button></p>';
+    }).join('');
+    at.hidden = !d.lists && !pages.length;
+    at.querySelectorAll('[data-seen]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        b.disabled = true;
+        var turn = ++newsTurn;
+        call('POST', '/api/me/claims/seen', { id: b.dataset.seen }).then(function (d) {
+          if (turn === newsTurn && signedIn()) showNews(d.orders, d);
+        }, function (err) { b.disabled = false; handle(err); });
+      });
+    });
   }
 
   /* Asked as the reader moves about and comes back to the page, at most once a

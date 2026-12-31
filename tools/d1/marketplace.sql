@@ -433,6 +433,15 @@ DROP INDEX IF EXISTS idx_publisher_claims_admin;
 CREATE INDEX IF NOT EXISTS idx_publisher_claims_publisher ON publisher_claims(publisher, status);
 CREATE INDEX IF NOT EXISTS idx_publisher_claims_status ON publisher_claims(status, created_at);
 
+-- Claims to publishers' and authors' pages that were approved or refused, until
+-- the member has seen it: the dot on the site.
+CREATE TABLE IF NOT EXISTS claim_news (
+  claim TEXT PRIMARY KEY,                 -- publisher_claims.id or author_claims.id
+  uid TEXT NOT NULL,
+  at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_claim_news_uid ON claim_news(uid);
+
 -- What a publisher's admin set on its page. Kept under a recorded name, so that
 -- it stays with the books when tools/d1/publishers.js picks another main one.
 CREATE TABLE IF NOT EXISTS publisher_pages (

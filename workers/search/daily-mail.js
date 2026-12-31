@@ -11,10 +11,8 @@
  * book and what to do, and nothing about the other person.
  */
 import { adminItems } from './admin-items.js';
+import { FROM, SITE } from './letter.js';
 import { paymentsEnabled } from './pay.js';
-
-const SITE = 'https://justbooks.store/';
-const FROM = { email: 'staff@justbooks.store', name: '義守書店店員' };
 
 const TO_DO = {
   asked: '有人想要這本書，請回覆',

@@ -34,6 +34,19 @@ can give up the role, and the shop can end it. What was set stays until someone
 edits it. The shop's admins can edit every page. The form sends only what was
 changed, so two admins who edit different things do not undo each other.
 
+### Telling the member
+
+When a claim is approved or refused, the member gets an email at once, and the
+number on 帳戶 counts it until they open that page or press 知道了 on the line
+under the tabs of 我的帳戶, which says the result. So do those refused because
+another member was approved for the same author. Ending a role, and an admin's
+decision on a claim of their own, tell nobody. `claim_news` holds what is not
+seen yet, written in the same batch as the decision. If the email cannot be sent
+the reason is in the Worker's logs, and the site still tells them. A refusal
+gives no reason; the email says to reply to it.
+
+### What the admin sets
+
 A publisher's admin sets:
 
 - **The name**, on the page, in 瀏覽 and in the sitemap. A name that belongs to

@@ -10,6 +10,7 @@
 
 import { adminNews } from './admin-items.js';
 import { listNews } from './lists.js';
+import { claimNews } from './page-admin.js';
 
 const SIDES = { buyer: 'buyer_uid', seller: 'seller_uid' };
 
@@ -33,10 +34,11 @@ export function paymentNews(env, side, at, paymentId, status, column, by) {
     paymentId, status, at, by || '');
 }
 
-/** What the dot counts besides orders: lists (lists.js), and for an admin 管理. */
+/** What the dot counts besides orders: lists (lists.js), claims to pages
+ * (page-admin.js), and for an admin 管理. */
 export async function otherNews(ctx) {
-  const [lists, admin] = await Promise.all([listNews(ctx), adminNews(ctx)]);
-  return { ...lists, ...admin };
+  const [lists, pages, admin] = await Promise.all([listNews(ctx), claimNews(ctx), adminNews(ctx)]);
+  return { ...lists, ...pages, ...admin };
 }
 
 /** GET /api/me/news: how many orders have something new, and the rest. */

@@ -85,7 +85,8 @@ own status or date, so the list shows the payment's status too.
 `GET /api/requests/:id` and `POST /api/requests/seen` delete it, and `GET /api/me/news` counts them. The
 site asks when it opens, and as the reader moves about or comes back to it, at
 most once a minute. The number on the picture also counts decisions on the
-member's lists of books ([adding-books.md](adding-books.md)).
+member's lists of books ([adding-books.md](adding-books.md)) and on their claims
+to pages ([publisher-pages.md](publisher-pages.md#telling-the-member)).
 
 ## 管理: the admins' dot, and what waits
 

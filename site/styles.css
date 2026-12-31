@@ -2966,6 +2966,12 @@ label ~ .scan-sell {
   margin: 0 auto;
   padding: 12px 20px 0;
 }
+.lists-news p {
+  margin: 0;
+}
+.lists-news p + p {
+  margin-top: 6px;
+}
 /* Level with the column under it on 我的帳戶 and 管理. */
 .my-tabs:has([href='#/me'][aria-current], [href='#/admin'][aria-current]) + .lists-news {
   max-width: 560px;
