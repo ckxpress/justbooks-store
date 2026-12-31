@@ -255,6 +255,8 @@ t = await tool('search_books', { query: '978-962-07-0123-8' });
 check('by ISBN', t.books.length === 1 && t.books[0].title === '香港文學史', t);
 t = await tool('search_books', { query: '文學', limit: 1 });
 check('a full page says where the next begins', t.books.length === 1 && t.next_offset === 1, t);
+t = await tool('search_books', { query: '西西 酒徒' });
+check('nothing found says what to try', t.books.length === 0 && /title or the author alone/.test(t.note), t);
 t = await tool('search_books', { query: '。。' });
 check('nothing to search for is said in words', /nothing in that query/.test(t.error), t);
 t = await tool('search_books', { limit: 500, query: 'x' });
