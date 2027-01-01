@@ -1153,6 +1153,81 @@ env.OPEN_SIGNUP = '';
   check('code email: twenty an hour from one connection', s.status === 403, s);
   s = await post('/api/signin-email', { email: 'b@example.com' }, '198.51.100.3');
   check('code email: then no more', s.status === 429, s);
+  /* Changing the email. Firebase's users are kept here as { uid: email }. */
+  {
+    const users = { 'buyer-b': 'b@example.com', 'seller-a': 'a@example.com', stranger: 'orphan@example.com' };
+    const admin = [];
+    let refuse = '';
+    const signInOnly = env.__fetch;
+    env.__fetch = async (url, init) => {
+      const method = /accounts:(lookup|update|delete)$/.exec(url)?.[1];
+      if (!method) return signInOnly(url, init);
+      const b = JSON.parse(init.body);
+      if (init.headers.authorization !== 'Bearer ya29.test' || method === refuse) return Response.json({ error: { message: 'BACKEND' } }, { status: 503 });
+      admin.push(method);
+      if (method === 'lookup') return Response.json({ users: Object.keys(users).filter((u) => b.email.includes(users[u])).map((localId) => ({ localId })) });
+      if (method === 'delete') delete users[b.localId];
+      if (method === 'update') users[b.localId] = b.email;
+      return Response.json({});
+    };
+    db.exec('DELETE FROM signin_checks; DELETE FROM signin_codes');
+    sent.length = 0;
+    const emailOf = (uid) => db.prepare('SELECT email FROM users WHERE uid = ?').get(uid).email;
+    const row = () => JSON.stringify({ ...db.prepare("SELECT * FROM people WHERE uid = 'buyer-b'").get(), email: 0, updated_at: 0 });
+    const ask = async (email, tok = B) => {
+      const c = await call('POST', '/api/me/email', tok, { email });
+      return { ...c, id: c.json.id, code: c.status === 200 ? codeIn(sent.at(-1)) : '' };
+    };
+    const type = (c, code = c.code, tok = B) => call('POST', '/api/me/email/code', tok, { id: c.id, code });
+    const before = row();
+
+    check('new email: needs a sign-in', (await call('POST', '/api/me/email', null, { email: 'x@example.com' })).status === 401);
+    check('new email: a malformed address is refused', (await ask('nonsense')).status === 400);
+    check('new email: so is the one they have', (await ask('B@Example.com')).status === 409);
+    check('new email: and another member\'s', (await ask('A@example.com')).status === 409 && !sent.length);
+
+    let c = await ask('New-B@example.com');
+    check('new email: the code goes to the new address', c.status === 200 && sent.length === 1 && sent[0].to === 'New-B@example.com' && /更改/.test(sent[0].subject), c);
+    check('new email: nothing changes yet', emailOf('buyer-b') === 'b@example.com');
+    check('new email: the code does not sign anyone in', (await post('/api/signin-code', { id: c.id, code: c.code })).status === 403);
+    const other = await type(c, c.code, K);
+    check('new email: nor work for another member', /wrong code/.test(other.json.error) && emailOf('admin-k') === 'k@example.com', other);
+    const typo = await type(c, wrong(c.code));
+    check('new email: a wrong code is refused', typo.status === 403 && /2 left/.test(typo.json.error), typo);
+    refuse = 'update';
+    check('new email: Firebase down changes nothing and keeps the code', (await type(c)).status === 502 && emailOf('buyer-b') === 'b@example.com');
+    refuse = '';
+    const done = await type(c);
+    check('new email: the right code changes it, in Firebase and here', done.status === 200 && users['buyer-b'] === 'new-b@example.com' && emailOf('buyer-b') === 'new-b@example.com', done);
+    check('new email: with a code for this page to sign in again', /-new-b@example\.com$/.test(done.json.oobCode), done);
+    check('new email: everything else about the account is as it was', row() === before, row());
+    check('new email: the old address is told, and not the new one', sent.length === 2 && sent[1].to === 'b@example.com' && !/new-b/i.test(sent[1].text + sent[1].html), sent[1]);
+    check('new email: the change is on record', db.prepare("SELECT before, after FROM revisions WHERE action = 'user.email' AND uid = 'buyer-b'").get().before === '{"email":"b@example.com"}');
+    check('new email: the code works once', (await type(c)).status === 410);
+    check('new email: the new address may sign in', (await post('/api/signin-check', { email: 'new-b@example.com' })).status === 200);
+    check('new email: the old one is no longer a member\'s', (await post('/api/signin-check', { email: 'b@example.com' })).status === 403);
+    check('new email: an old token does not put the old address back', (await call('GET', '/api/me', B)).json.user.email === 'new-b@example.com');
+
+    const signIn = await post('/api/signin-email', { email: 'new-b@example.com' });
+    check('new email: a sign-in code does not change an email', (await type({ id: signIn.json.id, code: codeIn(sent.at(-1)) })).status === 403);
+
+    c = await ask('orphan@example.com');
+    check('new email: a sign-in that never became a member makes way', (await type(c)).status === 200 && !('stranger' in users) && users['buyer-b'] === 'orphan@example.com');
+
+    c = await ask('late@example.com');
+    users['seller-a'] = 'late@example.com';
+    admin.length = 0;
+    check('new email: an address a member holds in Firebase is not taken from them', (await type(c)).status === 409 && admin.join() === 'lookup' && emailOf('buyer-b') === 'orphan@example.com');
+
+    db.exec("UPDATE users SET status = 'suspended' WHERE uid = 'buyer-b'");
+    check('new email: not for a suspended account', (await ask('other@example.com')).status === 403);
+    db.exec("UPDATE users SET status = 'active' WHERE uid = 'buyer-b'");
+    mailDown = true;
+    check('new email: it says when no code could be sent', (await ask('other@example.com')).status === 503);
+    mailDown = false;
+    db.exec("UPDATE users SET email = 'b@example.com' WHERE uid = 'buyer-b'; DELETE FROM revisions WHERE action = 'user.email'; DELETE FROM signin_checks");
+    env.__fetch = signInOnly;
+  }
   delete env.EMAIL;
   delete env.FIREBASE_SERVICE_ACCOUNT;
   env.__fetch = fetchBefore;

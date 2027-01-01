@@ -27,6 +27,7 @@
   var STORE = 'market.auth';
   var PENDING = 'market.pendingEmail';
   var CODE = 'market.signinCode'; // the emailed code being waited for: { id, email, until }
+  var NEW_EMAIL = 'market.newEmail'; // the same, for the address to change to: { id, email, until, uid }
   var api = ''; // the Worker's origin, from the manifest
 
   var CONDITION = { 'new': '全新', 'like-new': '近全新', good: '良好', fair: '尚可', poor: '有瑕疵' };
@@ -241,11 +242,19 @@
       'S.browser_fallback_url=' + encodeURIComponent(location.origin + query) + ';end';
   }
 
+  function signInWithLink(email, code) {
+    return identity('accounts:signInWithEmailLink', { email: email, oobCode: code });
+  }
+
   function finishLink(email, code) {
-    return startSession(identity('accounts:signInWithEmailLink', { email: email, oobCode: code }));
+    return startSession(signInWithLink(email, code));
   }
 
   function startSession(asked) {
+    return keepSession(asked).then(function () { history.replaceState(null, '', '/'); });
+  }
+
+  function keepSession(asked) {
     return asked.then(function (d) {
       localStorage.removeItem(PENDING);
       localStorage.removeItem(CODE);
@@ -256,7 +265,6 @@
         refreshToken: d.refreshToken,
         exp: Date.now() + Number(d.expiresIn || 3600) * 1000,
       });
-      history.replaceState(null, '', '/');
     });
   }
 
@@ -294,6 +302,7 @@
   }
 
   function leave() {
+    localStorage.removeItem(NEW_EMAIL);
     saveSession(null);
     setPaying([]);
     me = null;
@@ -804,24 +813,19 @@
     });
   }
 
-  /* The email is on its way: take the code here. The six boxes are drawn: over
-     them lies one field that shows nothing itself, so that pasting, deleting,
-     a phone's autofill and screen readers work as in any other field. */
-  function renderCode(box, awaited) {
-    box.innerHTML =
-      '<h1>輸入登入碼</h1>' +
-      '<p>我們已把 6 位數字登入碼寄到 <strong>' + esc(awaited.email) + '</strong>，10 分鐘內有效（可能在垃圾郵件匣）。</p>' +
-      '<form class="mk-form" id="mk-code">' +
-      '<label><span>登入碼</span><span class="mk-code"><input type="text" name="code" required autocomplete="one-time-code" inputmode="numeric" aria-describedby="mk-status">' +
-      '<i aria-hidden="true"></i>'.repeat(6) + '</span></label>' +
-      '<button class="btn primary" type="submit">登入</button>' +
-      '</form><p class="mk-status" id="mk-status" role="status"></p>' +
-      '<p class="mk-faint"><button class="linkish" id="mk-resend" type="button">重新寄出</button> · ' +
-      '<button class="linkish" id="mk-other" type="button">改用其他電郵</button></p>';
-    var form = box.querySelector('#mk-code');
-    var status = box.querySelector('#mk-status');
-    var btn = form.querySelector('button');
-    var resend = box.querySelector('#mk-resend');
+  /* The field for a 6-digit code. The six boxes are drawn: over them lies one
+     field that shows nothing itself, so that pasting, deleting, a phone's
+     autofill and screen readers work as in any other field. */
+  function codeField(label, status) {
+    return '<label><span>' + label + '</span><span class="mk-code"><input type="text" name="code" required autocomplete="one-time-code" inputmode="numeric" aria-describedby="' + status + '">' +
+      '<i aria-hidden="true"></i>'.repeat(6) + '</span></label>';
+  }
+
+  /* Makes codeField() work in `form`. `finish(code)` is the work to do with
+     six digits; it has gone on to another page, or redrawn this one, by the
+     time it is done. */
+  function wireCode(form, status, doing, finish) {
+    var btn = form.querySelector('[type=submit]');
     var boxes = form.querySelectorAll('.mk-code i');
     var busy = false;
 
@@ -845,8 +849,8 @@
       if (busy) return;
       if (form.code.value.length !== 6) { status.textContent = '請輸入 6 位數字。'; return; }
       busy = btn.disabled = true;
-      status.textContent = '登入中…';
-      finishCode(awaited, form.code.value).then(afterSignIn, function (err) {
+      status.textContent = doing;
+      finish(form.code.value).catch(function (err) {
         busy = btn.disabled = false;
         status.textContent = err.message;
         if (err.wrong) form.code.value = '';
@@ -870,6 +874,25 @@
       draw();
       submit();
     });
+    draw();
+    form.code.focus();
+  }
+
+  /* The email is on its way: take the code here. */
+  function renderCode(box, awaited) {
+    box.innerHTML =
+      '<h1>輸入登入碼</h1>' +
+      '<p>我們已把 6 位數字登入碼寄到 <strong>' + esc(awaited.email) + '</strong>，10 分鐘內有效（可能在垃圾郵件匣）。</p>' +
+      '<form class="mk-form" id="mk-code">' +
+      codeField('登入碼', 'mk-status') +
+      '<button class="btn primary" type="submit">登入</button>' +
+      '</form><p class="mk-status" id="mk-status" role="status"></p>' +
+      '<p class="mk-faint"><button class="linkish" id="mk-resend" type="button">重新寄出</button> · ' +
+      '<button class="linkish" id="mk-other" type="button">改用其他電郵</button></p>';
+    var form = box.querySelector('#mk-code');
+    var status = box.querySelector('#mk-status');
+    var resend = box.querySelector('#mk-resend');
+    wireCode(form, status, '登入中…', function (code) { return finishCode(awaited, code).then(afterSignIn); });
     resend.addEventListener('click', function () {
       resend.disabled = true;
       status.textContent = '寄出中…';
@@ -888,8 +911,6 @@
       localStorage.removeItem(CODE);
       renderSignIn(box);
     });
-    draw();
-    form.code.focus();
   }
 
   /* The link was opened on a device that did not ask for it, so the address
@@ -1326,9 +1347,9 @@
       '</div><div class="mk-who"><div id="mk-name"></div>' +
       (u.username ? '<div class="mk-username">@' + esc(u.username) +
         (u.username_changed ? '' : ' <button class="linkish" type="button" id="mk-rename">更改</button>') + '</div>' : '') +
-      '<div class="mk-faint">' + esc(u.email) + ' · <button class="linkish" id="mk-signout" type="button">登出</button></div>' +
+      '<div class="mk-faint">' + esc(u.email) + ' <button class="linkish" id="mk-new-email" type="button" aria-label="更改電郵">更改</button> · <button class="linkish" id="mk-signout" type="button">登出</button></div>' +
       '<input type="file" accept="image/*" hidden><span class="mk-faint" role="status"></span></div></div>' +
-      '<div id="mk-rename-form"></div>';
+      '<div id="mk-rename-form"></div><div id="mk-email-form"></div>';
 
     var file = host.querySelector('input[type=file]');
     var status = host.querySelector('[role=status]');
@@ -1351,6 +1372,9 @@
     host.querySelector('#mk-signout').addEventListener('click', signOut);
     var rename = host.querySelector('#mk-rename');
     if (rename) rename.addEventListener('click', function () { renameForm(box); });
+    host.querySelector('#mk-new-email').addEventListener('click', function () { emailForm(box); });
+    // Back from fetching the code, in an app that was closed meanwhile.
+    if (awaitedNewEmail()) emailCodeForm(box, awaitedNewEmail());
     showName(host.querySelector('#mk-name'));
   }
 
@@ -1438,6 +1462,114 @@
     });
     look();
     input.focus();
+  }
+
+  /* ------------------------------------------------- another email */
+
+  function awaitedNewEmail() {
+    var c = null;
+    try { c = JSON.parse(localStorage.getItem(NEW_EMAIL) || 'null'); } catch (e) { c = null; }
+    if (c && c.id && c.until > Date.now() && me && c.uid === me.uid) return c;
+    localStorage.removeItem(NEW_EMAIL);
+    return null;
+  }
+
+  function sendNewEmail(email) {
+    return call('POST', '/api/me/email', { email: email }).then(function (d) {
+      localStorage.setItem(NEW_EMAIL, JSON.stringify({ id: d.id, email: email, until: Date.now() + d.minutes * 60000, uid: me.uid }));
+    }, function (err) { throw emailError(err); });
+  }
+
+  /* What the API refuses, in the reader's words. Being signed out is left for
+     handle() to say. */
+  function emailError(err) {
+    var left = err.status === 403 && /(\d+) left/.exec(err.message);
+    var says = left ? '確認碼不正確，還可以試 ' + left[1] + ' 次。'
+      : err.status === 410 ? '確認碼已失效，請按「重新寄出」。'
+      : err.status === 400 ? '電郵地址格式不正確。'
+      : err.status === 429 ? '嘗試次數太多，請一小時後再試。'
+      : /already your email/.test(err.message) ? '這已經是你的登入電郵。'
+      : err.status === 409 ? '這個電郵已有另一個帳戶，不能使用。'
+      : err.status === 503 ? '暫時未能寄出確認碼，請稍後再試。'
+      : /suspended/.test(err.message) ? '你的帳戶已停用，不能更改電郵。'
+      : err.status === 401 || err.message === 'signed-out' ? '' : '未能更改電郵，請檢查網絡後再試。';
+    if (!says) return err;
+    var out = new Error(says);
+    out.wrong = !!left || err.status === 410;
+    out.said = true;
+    return out;
+  }
+
+  function emailForm(box) {
+    var host = box.querySelector('#mk-email-form');
+    host.innerHTML = '<form class="mk-form mk-elsewhere"><p><strong>更改電郵</strong></p>' +
+      '<p>我們會寄一個 6 位數字確認碼到新電郵。你的帳戶、書架、放售的書和訂單都不變，以後改用新電郵登入。</p>' +
+      '<input type="email" name="email" aria-label="新電郵" placeholder="輸入你的新電郵" required autocomplete="email" inputmode="email">' +
+      '<p class="mk-status" role="status"></p>' +
+      '<div class="mk-actions"><button class="btn primary" type="submit">寄出確認碼</button>' +
+      '<button class="btn ghost" type="button">取消</button></div></form>';
+    var form = host.firstChild;
+    var status = form.querySelector('[role=status]');
+    form.querySelector('[type=button]').addEventListener('click', function () { host.innerHTML = ''; });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      status.textContent = '寄出中…';
+      busy(form.querySelectorAll('button'), sendNewEmail(form.email.value.trim())).then(function () {
+        emailCodeForm(box, awaitedNewEmail());
+      }, function (err) {
+        status.textContent = err.said ? err.message : '';
+        if (!err.said) handle(err, form);
+      });
+    });
+    form.email.focus();
+  }
+
+  function emailCodeForm(box, awaited, note) {
+    var host = box.querySelector('#mk-email-form');
+    host.innerHTML = '<form class="mk-form mk-elsewhere"><p><strong>更改電郵</strong></p>' +
+      '<p>我們已把確認碼寄到 <strong>' + esc(awaited.email) + '</strong>，10 分鐘內有效（可能在垃圾郵件匣）。</p>' +
+      codeField('確認碼', 'mk-email-status') +
+      '<p class="mk-status" id="mk-email-status" role="status">' + esc(note || '') + '</p>' +
+      '<div class="mk-actions"><button class="btn primary" type="submit">更改電郵</button>' +
+      '<button class="btn ghost" type="button">取消</button></div>' +
+      '<p class="mk-faint"><button class="linkish" type="button" id="mk-email-resend">重新寄出</button></p></form>';
+    var form = host.firstChild;
+    var status = form.querySelector('[role=status]');
+    form.querySelector('.ghost').addEventListener('click', function () {
+      localStorage.removeItem(NEW_EMAIL);
+      host.innerHTML = '';
+    });
+    form.querySelector('#mk-email-resend').addEventListener('click', function () {
+      status.textContent = '寄出中…';
+      busy(form.querySelectorAll('button'), sendNewEmail(awaited.email)).then(function () {
+        emailCodeForm(box, awaitedNewEmail(), '已寄出新的確認碼，請用最新一封電郵。');
+      }, function (err) {
+        status.textContent = err.said ? err.message : '';
+        if (!err.said) handle(err, form);
+      });
+    });
+    wireCode(form, status, '更改中…', function (code) {
+      return call('POST', '/api/me/email/code', { id: awaited.id, code: code }).then(function (d) {
+        localStorage.removeItem(NEW_EMAIL);
+        // Firebase has ended the sign-in with the old address, here too.
+        return (d.oobCode ? keepSession(signInWithLink(d.email, d.oobCode)) : Promise.reject(new Error('no code'))).then(function () {
+          me.email = d.email;
+          renderIdentity(box);
+          box.querySelector('#mk-identity [role=status]').textContent = '電郵已更改。其他裝置要用新電郵重新登入。';
+        }, function () {
+          alert('電郵已更改。請用新電郵重新登入。');
+          localStorage.setItem(PENDING, d.email);
+          saveSession(null);
+          me = null;
+          sessionStorage.setItem('market.after', '#/me');
+          location.hash = '#/signin';
+        });
+      }, function (err) {
+        err = emailError(err);
+        if (!err.said) { handle(err, form); return; }
+        throw err;
+      });
+    });
   }
 
   /* The middle of a picture as a small square JPEG, in base64, or with `whole`
