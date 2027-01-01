@@ -102,6 +102,7 @@ export async function deleteAccount(ctx, expireUnpaid) {
       .map((table) => run('DELETE FROM ' + table + ' WHERE uid = ?', uid)),
     ...(user.email ? [run('DELETE FROM signin_codes WHERE email = ?', user.email.toLowerCase())] : []),
     // Books of theirs still waiting to be added are not. Those added stay.
+    run('DELETE FROM list_covers WHERE list IN (SELECT id FROM member_lists WHERE uid = ?)', uid),
     run('DELETE FROM list_books WHERE list IN (SELECT id FROM member_lists WHERE uid = ?)', uid),
     run('DELETE FROM member_lists WHERE uid = ?', uid),
     run('DELETE FROM blocks WHERE blocked_uid = ?', uid),

@@ -1,6 +1,7 @@
 /**
  * Covers people add: the admins of publishers' and authors' pages for the
- * books on them, and any member, with a photo, for a book that has none.
+ * books on them, and any member, with a photo, for a book that has none, also
+ * many at once with a list of books that has them (lists.js).
  * docs/covers.md says who may replace or remove what.
  *
  * A cover is two JPEGs in D1, one for lists and one for the book's page.
@@ -19,6 +20,8 @@ import { runsPageOf } from './page-admin.js';
 export const PAGE_COVERS_DAILY = 2000;
 /** The action of those, for write() to leave out of its count. */
 export const PAGE_COVER = 'cover.page';
+/** The same for covers that come with a member's list. */
+export const LIST_COVER = 'cover.list';
 
 /* The site sends 1,000 px on the long side, about 150 KB, and 320 px across. */
 const LARGE_BYTES = 600 * 1024;
@@ -90,6 +93,31 @@ function pictureOf(input) {
   return { large: large.jpeg, small: small.jpeg };
 }
 
+/* Where BookBuddy keeps the photos its users take: PHOTO in site/book-list.js. */
+const PHOTO = /^https?:\/\/(s3\.amazonaws\.com\/kimicoapps-bookbuddy\/[\w-]{1,80}(?:\.\w{1,5})?)$/;
+const PHOTO_BYTES = 5 * 1024 * 1024;
+
+/**
+ * POST /api/lists/picture { url }: a member's photo in BookBuddy, as `image` in
+ * base64. Their browser cannot read it from there itself (no CORS), and is what
+ * makes a cover of it. Nothing else is fetched, or this would fetch anything.
+ */
+export async function photoOf({ env, user }, input) {
+  if (user.status !== 'active') throw new CoverError(403, 'this account is suspended');
+  const [, where] = PHOTO.exec(String(input.url || '')) || [];
+  if (!where) throw new CoverError(400, 'not a picture of BookBuddy');
+  let res;
+  try { res = await (env.__photoFetch || fetch)('https://' + where, { redirect: 'manual' }); } catch (err) { res = null; }
+  if (!res || res.status >= 500) throw new CoverError(502, 'the picture did not come');
+  if (!res.ok) throw new CoverError(404, 'no such picture');
+  if (Number(res.headers.get('content-length') || 0) > PHOTO_BYTES) throw new CoverError(413, 'the picture is too large');
+  const b = new Uint8Array(await res.arrayBuffer());
+  if (b.length > PHOTO_BYTES) throw new CoverError(413, 'the picture is too large');
+  let raw = '';
+  for (let at = 0; at < b.length; at += 8192) raw += String.fromCharCode(...b.subarray(at, at + 8192));
+  return { image: btoa(raw) };
+}
+
 /** GET /api/covers/<id>.jpg, or <id>-L.jpg for the large one. */
 export async function coverImage(env, name) {
   const [, id, large] = /^([0-9a-z]+)(-L)?\.jpg$/.exec(name) || [];
@@ -139,17 +167,19 @@ export async function coverRights(ctx, key) {
  * PUT /api/books/<key>/cover, { image, small }: both JPEGs in base64. An ISBN
  * as the key gives it to that format of the book first of all; the book's other
  * formats get it too where they have none, or only a member's photo. With
- * `page`, only for a book on a page the member runs.
+ * `page`, only for a book on a page the member runs. With `list`, it came with
+ * a member's list and only fills a gap, whoever they are.
  */
 export async function putCover(ctx, write, newId, key, input) {
   const { env, user, url } = ctx;
   const { found, runs, can_set } = await look(ctx, key);
   if (input.page && !runs) throw new CoverError(403, 'this book is not on a page you run');
-  if (!can_set) throw new CoverError(409, 'this book has a cover');
+  if (!can_set || (input.list && found.row.cover)) throw new CoverError(409, 'this book has a cover');
   const { large, small } = pictureOf(input);
-  if (runs && user.role !== 'admin') {
+  const action = input.list ? LIST_COVER : runs ? PAGE_COVER : 'cover.add';
+  if (action !== 'cover.add' && user.role !== 'admin') {
     const since = new Date(Date.now() - 86400000).toISOString();
-    const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM revisions WHERE uid = ? AND at > ? AND action = ?').bind(user.uid, since, PAGE_COVER).first('n');
+    const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM revisions WHERE uid = ? AND at > ? AND action = ?').bind(user.uid, since, action).first('n');
     if (n >= PAGE_COVERS_DAILY) throw new CoverError(429, 'daily limit reached; try again tomorrow');
   }
 
@@ -163,9 +193,9 @@ export async function putCover(ctx, write, newId, key, input) {
 
   const cover = newId();
   const address = url.origin + DIR + cover + '.jpg';
-  await write(ctx, runs ? PAGE_COVER : 'cover.add', 'book:' + found.row.id, null, { cover, of: BookUrl.titleOf(found.row) }, [
+  await write(ctx, action, 'book:' + found.row.id, null, { cover, of: BookUrl.titleOf(found.row) }, [
     env.DB.prepare('INSERT INTO covers (id, book, uid, kind, large, small, at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .bind(cover, named.id, user.uid, runs ? 'page' : 'member', large, small, now()),
+      .bind(cover, named.id, user.uid, action === PAGE_COVER ? 'page' : 'member', large, small, now()),
     // `base` stays what the source had, however often the cover changes.
     env.DB.prepare('INSERT INTO cover_records (id, cover, base) SELECT id, ?, cover FROM books WHERE id IN (' + holes(ids) + ')' +
       ' ON CONFLICT(id) DO UPDATE SET cover = excluded.cover').bind(cover, ...ids),
@@ -176,6 +206,46 @@ export async function putCover(ctx, write, newId, key, input) {
       ' AND id NOT IN (SELECT cover FROM cover_records)').bind(...theirs)] : []),
   ]);
   return { id: cover, cover: address, path: found.path };
+}
+
+/**
+ * PUT /api/lists/covers/<id>, { image, small }: for a book of theirs that waits.
+ * If it was added in the meantime, the cover goes straight to it.
+ */
+export async function putListCover(ctx, write, newId, id, input) {
+  const { env, user } = ctx;
+  if (user.status !== 'active') throw new CoverError(403, 'this account is suspended');
+  const waits = await env.DB.prepare('SELECT c.book FROM list_covers c JOIN member_lists l ON l.id = c.list WHERE c.id = ? AND l.uid = ?').bind(id, user.uid).first();
+  if (!waits) throw new CoverError(404, 'no such book');
+  const drop = () => env.DB.prepare('DELETE FROM list_covers WHERE id = ?').bind(id).run();
+  if (!waits.book) {
+    const { large, small } = pictureOf(input);
+    await env.DB.prepare('UPDATE list_covers SET large = ?, small = ? WHERE id = ?').bind(large, small, id).run();
+    const now = await env.DB.prepare('SELECT book FROM list_covers WHERE id = ?').bind(id).first();
+    if (!now || !now.book) return { ok: true };
+    waits.book = now.book; // added in between
+  }
+  const saved = await putCover(ctx, write, newId, waits.book, { ...input, page: false, list: true });
+  await drop();
+  return saved;
+}
+
+/** The statements that give the cover `waits`, of list_covers, to the records
+ * `ids` of a book that was just added for `uid`, and has none. One whose
+ * picture has not come yet is kept for putListCover(). */
+export function coverFromList({ env, url }, newId, waits, uid, ids) {
+  const cover = newId();
+  const come = ' AND EXISTS (SELECT 1 FROM covers WHERE id = ?)';
+  const some = ids.slice(0, 90);
+  return [
+    env.DB.prepare("INSERT INTO covers (id, book, uid, kind, large, small, at) SELECT ?, ?, ?, 'member', large, small, ? FROM list_covers WHERE id = ? AND small <> ''")
+      .bind(cover, some[0], uid, now(), waits),
+    env.DB.prepare('INSERT INTO cover_records (id, cover, base) SELECT id, ?, cover FROM books WHERE id IN (' + holes(some) + ')' + come +
+      ' ON CONFLICT(id) DO UPDATE SET cover = excluded.cover').bind(cover, ...some, cover),
+    env.DB.prepare('UPDATE books SET cover = ? WHERE id IN (' + holes(some) + ')' + come).bind(url.origin + DIR + cover + '.jpg', ...some, cover),
+    env.DB.prepare("DELETE FROM list_covers WHERE id = ? AND small <> ''").bind(waits),
+    env.DB.prepare('UPDATE list_covers SET book = ? WHERE id = ?').bind(some[0], waits),
+  ];
 }
 
 /* ------------------------------------------------------------------ removing */

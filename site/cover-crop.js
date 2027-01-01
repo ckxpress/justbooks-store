@@ -409,9 +409,9 @@
     return px;
   }
 
-  /** Whether `q` is enough of the photo to be the book it was taken of,
-   * and not a picture on its cover: asked where nobody checks the corners. */
-  function fills(q, w, h) { return area(q) >= w * h * 0.3; }
+  /** Whether `q` is enough of the photo, 30% or `least`, to be the book it was
+   * taken of, and not a picture on its cover: asked where nobody checks the corners. */
+  function fills(q, w, h, least) { return area(q) >= w * h * (least || 0.3); }
 
   /** The ISBN in a file's name, as 13 digits, or ''. "978-988-..._cover (2).jpg" */
   function isbnInName(name, isbnFrom) {

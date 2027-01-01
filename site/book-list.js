@@ -31,8 +31,12 @@
      it names in a column of their own is written as a cover would: 王強 譯.
      Its Notes, Category, and when, where and for how much a book was bought are
      the member's own business, and stay in the browser. */
-  var BOOKBUDDY = { volume: 'volume', format: 'format', wishlist: 'wished', previouslyowned: 'gone' };
+  var BOOKBUDDY = { volume: 'volume', format: 'format', wishlist: 'wished', previouslyowned: 'gone', uploadedimageurl: 'picture' };
   var ROLES = { translator: '譯', editor: '編', illustrator: '插圖', photographer: '攝影', narrator: '口述' };
+  /* Where the app keeps the photos its users take. Its other links are to shops'
+     and libraries' pictures, which are not the member's to give. Also PHOTO in
+     workers/search/covers.js. */
+  var PHOTO = /^https?:\/\/s3\.amazonaws\.com\/kimicoapps-bookbuddy\/[\w-]{1,80}(\.\w{1,5})?$/;
   var UNKNOWN = /^(未知作者|unknown( author)?)$/i;
 
   /* What people put in a cell to say that there is nothing to put. */
@@ -85,7 +89,8 @@
    * { books, ignored, error }: the books, each with the `line` it came from,
    * and the headings of columns that mean nothing here. `error` is 'empty', or
    * 'headings' when no column is said to be the title. `app` is 'bookbuddy' for
-   * that app's export, whose books not in hand have `own: false`.
+   * that app's export, whose books not in hand have `own: false`, and those
+   * with a photo of the cover its address in `picture`.
    */
   function parse(text) {
     var lines = cells(text).map(function (line, i) {
@@ -144,11 +149,13 @@
       if (c.series && c.volume) book.volume = c.volume;
       if (c.language) book.language = languageIn(c.language);
       if (yes(c.wished) || yes(c.gone)) book.own = false;
+      if (PHOTO.test(c.picture || '')) book.picture = c.picture;
       // Every copy has a line: two of a book are one here, in hand if either is.
       var isbn = (c.isbn || '').replace(/[^\dXx]/g, '');
       var id = isbn && key(book.title) + (isbn.length === 13 ? isbn.slice(3, 12) : isbn.slice(0, 9));
       if (id && seen[id]) {
         if (book.own !== false) delete seen[id].own;
+        if (!seen[id].picture && book.picture) seen[id].picture = book.picture;
         return;
       }
       if (id) seen[id] = book;

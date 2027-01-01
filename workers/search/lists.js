@@ -9,8 +9,9 @@
  */
 import AuthorNames from '../../site/author-names.js';
 import ScopePath from '../../site/scope-path.js';
-import { sameBookIds } from './book.js';
+import { findBook, sameBookIds } from './book.js';
 import { BookError, checkLines, LIST_ROWS, recordOf, save } from './books.js';
+import { coverFromList } from './covers.js';
 import { bookRow } from './record.js';
 import { findSimilar, likely } from './similar.js';
 
@@ -87,6 +88,9 @@ function namesMissing(row) {
  * With `own` the books go on the member's shelf too, those the catalogue has
  * at once and the new ones when they are added. Not a line with `own: false`:
  * a book on their wish list, or one they gave away.
+ *
+ * A line with `picture` has a cover to come: if it has to wait, `cover` is where
+ * to, /api/lists/covers/<cover>. For any other, /api/books/<id>/cover.
  */
 export async function addMemberList(ctx, write, newId, input) {
   const { env, user } = ctx;
@@ -160,13 +164,15 @@ export async function addMemberList(ctx, write, newId, input) {
       full = full || room < n;
     }
   } else {
+    const pictures = fresh.map(([, i]) => (given[i].picture ? newId() : ''));
     statements.push(
       env.DB.prepare('UPDATE member_lists SET n = n + ? WHERE id = ?').bind(recs.length, list.id),
-      ...fresh.map(([c, i]) => env.DB.prepare('INSERT INTO list_books (list, title, sure, doc) VALUES (?, ?, ?, ?)')
-        .bind(list.id, c.row.title, c.sure ? 1 : 0, JSON.stringify(theirs(given[i]) ? c.rec : { ...c.rec, own: false })))
+      ...pictures.filter(Boolean).map((id) => env.DB.prepare('INSERT INTO list_covers (id, list) VALUES (?, ?)').bind(id, list.id)),
+      ...fresh.map(([c, i], k) => env.DB.prepare('INSERT INTO list_books (list, title, sure, doc) VALUES (?, ?, ?, ?)')
+        .bind(list.id, c.row.title, c.sure ? 1 : 0, JSON.stringify({ ...c.rec, ...(theirs(given[i]) ? {} : { own: false }), ...(pictures[k] ? { picture: pictures[k] } : {}) })))
     );
     await write(ctx, 'list.send', 'list:' + list.id, null, { n: recs.length }, statements);
-    for (const [, i] of fresh) results[i] = { state: 'waiting', sent: true };
+    fresh.forEach(([, i], k) => { results[i] = { state: 'waiting', sent: true, ...(pictures[k] ? { cover: pictures[k] } : {}) }; });
   }
   return { list: list.id, status: list.status, results, shelved, full };
 }
@@ -213,6 +219,7 @@ export async function withdrawList(ctx, id) {
   const mine = "SELECT id FROM member_lists WHERE id = ? AND uid = ? AND status = 'open'";
   if (!(await env.DB.prepare(mine).bind(id, user.uid).first())) throw new BookError(409, 'this list was already dealt with');
   await env.DB.batch([
+    env.DB.prepare('DELETE FROM list_covers WHERE list IN (' + mine + ')').bind(id, user.uid),
     env.DB.prepare('DELETE FROM list_books WHERE list IN (' + mine + ')').bind(id, user.uid),
     env.DB.prepare("DELETE FROM member_lists WHERE id = ? AND uid = ? AND status = 'open'").bind(id, user.uid),
   ]);
@@ -231,7 +238,8 @@ export async function listNews({ env, user }) {
 export async function waitingLists({ env }) {
   const lists = await all(env,
     'SELECT l.id, l.uid, l.status, l.own, l.n, l.added, l.created_at, p.name, p.username, p.email, p.status AS by_status,' +
-    ' (SELECT COUNT(*) FROM list_books b WHERE b.list = l.id) AS left' +
+    ' (SELECT COUNT(*) FROM list_books b WHERE b.list = l.id) AS left,' +
+    " (SELECT COUNT(*) FROM list_covers c WHERE c.list = l.id AND c.small <> '') AS covers" +
     " FROM member_lists l LEFT JOIN people p ON p.uid = l.uid WHERE l.status = 'open' OR (l.status = 'approved' AND EXISTS (SELECT 1 FROM list_books b WHERE b.list = l.id))" +
     ' ORDER BY l.created_at LIMIT 100');
   return { lists };
@@ -261,6 +269,7 @@ export async function decideList(ctx, write, newId, id, input) {
     const note = String(input.note || '').trim().slice(0, NOTE_CHARS);
     await write(ctx, 'list.refuse', 'list:' + id, null, { note }, [
       env.DB.prepare("UPDATE member_lists SET status = 'refused', note = ?, news = 1, decided_at = ?, decided_by = ? WHERE id = ?").bind(note, at, user.uid, id),
+      env.DB.prepare('DELETE FROM list_covers WHERE list = ?').bind(id),
       env.DB.prepare('DELETE FROM list_books WHERE list = ?').bind(id),
     ]);
     return { left: 0 };
@@ -280,9 +289,11 @@ async function publish(ctx, newId, list) {
   const owner = await env.DB.prepare('SELECT uid, name FROM people WHERE uid = ?').bind(list.uid).first() || { uid: list.uid, name: '' };
   // The catalogue may have got some of them while the list waited.
   const looked = await Promise.all(next.map(async (b) => {
-    const { own, ...rec } = JSON.parse(b.doc);
+    const { own, picture, ...rec } = JSON.parse(b.doc);
     const found = await findSimilar(env, bookRow(rec));
-    return { rec, own, have: found.have || (b.sure ? null : found.numbered || found.same) };
+    const have = found.have || (b.sure ? null : found.numbered || found.same);
+    const book = have && picture ? await findBook(env, have.id) : null;
+    return { rec, own, picture, have, bare: book && !book.row.cover ? book.same.map((r) => r.id) : null };
   }));
   const adding = looked.filter((b) => !b.have);
   const recs = adding.map((b) => b.rec);
@@ -290,6 +301,9 @@ async function publish(ctx, newId, list) {
   const room = list.own ? await roomLeft(env, list.uid, had.n) : 0;
   const also = (saved) => [
     ...had.statements,
+    ...adding.flatMap((b, k) => (b.picture ? coverFromList(ctx, newId, b.picture, list.uid, [saved[k].id]) : [])),
+    ...looked.filter((b) => b.have && b.picture).flatMap((b) => (b.bare ? coverFromList(ctx, newId, b.picture, list.uid, b.bare)
+      : [env.DB.prepare('DELETE FROM list_covers WHERE id = ?').bind(b.picture)])),
     ...saved.filter((row, k) => theirs(adding[k])).slice(0, room).map((row) => onShelf(env, list.uid, row.id)),
     ...(next.length ? [env.DB.prepare('DELETE FROM list_books WHERE id IN (' + holes(next) + ')').bind(...next.map((b) => b.id))] : []),
     env.DB.prepare('UPDATE member_lists SET added = added + ? WHERE id = ?').bind(saved.length, list.id),
@@ -309,6 +323,7 @@ async function publish(ctx, newId, list) {
 export function hideList(env, id) {
   return [
     env.DB.prepare("UPDATE member_lists SET status = 'hidden', decided_at = ? WHERE id = ?").bind(now(), id),
+    env.DB.prepare('DELETE FROM list_covers WHERE list = ?').bind(id),
     env.DB.prepare('DELETE FROM list_books WHERE list = ?').bind(id),
   ];
 }

@@ -546,10 +546,22 @@ CREATE TABLE IF NOT EXISTS list_books (
   list TEXT NOT NULL,
   title TEXT NOT NULL,
   sure INTEGER NOT NULL,                  -- 1: the member said it is none of those like it
-  doc TEXT NOT NULL                       -- JSON, as in community_docs; own: false if it is not for their shelf
+  doc TEXT NOT NULL                       -- JSON, as in community_docs; own: false if it is not for their shelf, picture: list_covers.id
 );
 CREATE INDEX IF NOT EXISTS idx_list_books_list ON list_books(list, id);
 CREATE INDEX IF NOT EXISTS idx_list_books_title ON list_books(title);
+
+-- Covers for the books in list_books, which have no record to give them to yet.
+-- A row is made with the book and filled when the picture comes, which can be
+-- after the book was added: `book` is then its record.
+CREATE TABLE IF NOT EXISTS list_covers (
+  id TEXT PRIMARY KEY,                    -- `picture` in list_books.doc
+  list TEXT NOT NULL,
+  book TEXT,                              -- books.id, once it is added
+  large TEXT NOT NULL DEFAULT '',         -- as in covers
+  small TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_list_covers_list ON list_covers(list);
 
 -- AI apps that members connected to their account (workers/search/oauth.js),
 -- one row for each connection. Tokens and codes are kept as SHA-256 only.
