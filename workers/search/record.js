@@ -27,7 +27,7 @@ const { CJK } = Corrections;
 
 const LIMITS = {
   title: 300, subtitle: 300, parallelTitle: 300, author: 120, authors: 10,
-  publisher: 200, series: 200, classification: 100, notes: 2000, description: 2000, language: 8,
+  publisher: 200, series: 200, volume: 40, classification: 100, notes: 2000, description: 2000, language: 8,
 };
 
 const LANGS = new Set(['zh', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'pt', 'it', 'ru', 'vi', 'th', 'id', 'ms', 'und']);
@@ -70,6 +70,7 @@ export function buildCommunityRecord(input) {
   const year = yearOf(input.year);
   const language = languageOf(input.language, title);
   const seriesTitle = text(input.series, LIMITS.series);
+  const volume = text(input.volume, LIMITS.volume); // its number in the series
 
   const rec = {
     id: '',
@@ -80,7 +81,7 @@ export function buildCommunityRecord(input) {
     authors,
     publisher: text(input.publisher, LIMITS.publisher),
     year,
-    series: seriesTitle ? { title: seriesTitle } : null,
+    series: seriesTitle ? { title: seriesTitle, ...(volume ? { number: volume } : {}) } : null,
     classification: text(input.classification, LIMITS.classification),
     notes: text(input.notes, LIMITS.notes),
     isbn: isbns.length ? isbns[0].isbn13 || isbns[0].isbn10 : '',
