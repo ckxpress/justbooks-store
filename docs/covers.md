@@ -1,6 +1,6 @@
 # Covers people add
 
-Most covers come from the sources. These two kinds are added on the site, and
+Most covers come from the sources. These kinds are added on the site, and
 the API of both is `workers/search/covers.js`.
 
 - **Publishers and authors** add covers to the books on the pages they run. On a
@@ -21,6 +21,15 @@ the API of both is `workers/search/covers.js`.
   its barcode, of a back or of spines is never used. When the edges are not
   clear, or what is inside them is under 30% of the photo, nothing is sent: the
   page offers 用剛才的照片, where the member marks the corners.
+
+- **A BookBuddy export** in 批量新增 has links to the photos its owner took of
+  covers. They fill gaps only, even for someone who may replace covers, up to
+  2,000 a day and apart from the 400 changes. Only BookBuddy's own storage is
+  read (`PHOTO` in `covers.js` and `site/book-list.js`), through the API because
+  it sends no CORS headers; links to shops and libraries are left alone. Where
+  the edges found are under 60% of the photo, the whole photo is used. In a list
+  that waits for approval the covers wait in `list_covers`. Importing the same
+  file again adds those that did not come the first time.
 
 A cover goes to the format with that ISBN, and to the book's other formats when
 they have none or only a member's photo.

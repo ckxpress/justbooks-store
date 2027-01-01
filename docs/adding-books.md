@@ -98,7 +98,9 @@ again by a spreadsheet. `site/book-list.js` knows it by its headings:
 - Volume is the number in the series. Where the title is only the name of the
   series, it is added to the title too.
 - Notes, Category, and when, where and for how much a book was bought are never
-  sent. Nor are covers.
+  sent.
+- Photos of covers that the member took in BookBuddy become the covers of books
+  that have none, unless they untick it. See [covers.md](covers.md).
 
 ## Corrections
 

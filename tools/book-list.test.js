@@ -38,18 +38,19 @@ r = BookList.parse('義守書單\n\n編號,書名,ISBN,備註,狀態\n1,潮汐�
 check('headings below the top, blanks said in words, and no private remarks', JSON.stringify(r.books) === '[{"line":4,"title":"潮汐表"},{"line":6,"title":"無"}]' && r.ignored.includes('備註'), r);
 
 /* BookBuddy's export, with the headings it writes and made-up books. */
-const BUDDY = 'Title,Subtitle,Series,Volume,Author,"Author (Last, First)",Illustrator,Narrator,Translator,Photographer,Editor,Publisher,Date Published,Year Published,Genre,Format,Language,ISBN,Not Owned Reason,Date Added,Purchase Price,Notes,Google VolumeID,Category,Wish List,Previously Owned,Up Next';
+const BUDDY = 'Title,Subtitle,Series,Volume,Author,"Author (Last, First)",Illustrator,Narrator,Translator,Photographer,Editor,Publisher,Date Published,Year Published,Genre,Format,Language,ISBN,Not Owned Reason,Date Added,Purchase Price,Notes,Google VolumeID,Category,Wish List,Previously Owned,Up Next,Uploaded Image URL';
 const buddy = (o) => BUDDY.match(/"[^"]*"|[^,]+/g).map((h) => '"' + (o[h] || (/^(Wish|Prev|Up)/.test(h) ? '0' : '')) + '"').join(',');
 r = BookList.parse([BUDDY,
-  buddy({ Title: '潮汐表', Subtitle: '一年', Series: '海角叢書', Volume: '3', Author: '未知作者,周行', 'Author (Last, First)': '未知作者', Illustrator: '何立', Narrator: '陳某', Translator: '王強,李明', Editor: '張三', Publisher: '海角出版社', 'Date Published': '2019/11/01', 'Year Published': '2019', Format: 'Book', Language: '中文', ISBN: '9789881000101', Notes: '向阿明借', 'Purchase Price': '10 HK$' }),
+  buddy({ Title: '潮汐表', Subtitle: '一年', Series: '海角叢書', Volume: '3', Author: '未知作者,周行', 'Author (Last, First)': '未知作者', Illustrator: '何立', Narrator: '陳某', Translator: '王強,李明', Editor: '張三', Publisher: '海角出版社', 'Date Published': '2019/11/01', 'Year Published': '2019', Format: 'Book', Language: '中文', ISBN: '9789881000101', Notes: '向阿明借', 'Uploaded Image URL': 'http://images.amazon.com/images/P/1.jpg', 'Purchase Price': '10 HK$' }),
   buddy({ Title: '夜航', Author: 'Unknown Author', Narrator: '陳某', Format: 'Audiobook', 'Year Published': '1999', 'Wish List': '1' }),
-  buddy({ Title: '海圖', Series: '海圖', Volume: '12', Author: '何立', ISBN: '9881000106', 'Previously Owned': '1' }),
+  buddy({ Title: '海圖', Series: '海圖', Volume: '12', Author: '何立', ISBN: '9881000106', 'Previously Owned': '1', 'Uploaded Image URL': 'https://s3.amazonaws.com/kimicoapps-bookbuddy/AB-1' }),
   buddy({ Title: '海圖', Series: '海圖', Volume: '12', Author: '何立', ISBN: '978-988-100-010-1' }),
   buddy({ Title: '海圖', Series: '海圖', Volume: '13', Author: '何立', 'Previously Owned': '1' }),
 ].join('\n'));
 check('a BookBuddy export: who did what, and nothing private', r.app === 'bookbuddy' && !r.ignored.length && JSON.stringify(r.books[0]) === JSON.stringify(
   { line: 2, title: '潮汐表', subtitle: '一年', authors: '周行', contributors: '何立 插圖；陳某 口述；王強 譯；李明 譯；張三 編', publisher: '海角出版社', year: '2019', isbn: '9789881000101', series: '海角叢書', volume: '3', language: 'zh' }), r);
 check('a wish is not owned', JSON.stringify(r.books[1]) === '{"line":3,"title":"夜航","year":"1999","own":false}', r.books[1]);
+check('the member\'s own photos, of either copy, and no shop\'s', r.books.map((b) => b.picture || '').join() === ',,https://s3.amazonaws.com/kimicoapps-bookbuddy/AB-1,', r.books);
 check('two copies are one book, in hand if either is', r.books.length === 4 && r.books[2].title === '海圖 12' && !('own' in r.books[2]) && r.books[3].title === '海圖 13' && r.books[3].own === false, r.books);
 
 /* An .xlsx as Excel writes one: some files deflated, some not. */

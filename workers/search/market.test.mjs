@@ -2593,10 +2593,61 @@ env.OPEN_SIGNUP = '';
   check('and not for a member who runs no page', (await readCover(M)).status === 403);
   delete env.AI;
 
+  /* Covers that come with a member's list. */
+  {
+    const L = await token('cover-l', 'cl@example.com');
+    const send = (books, more = {}) => call('POST', '/api/lists', L, { books, save: true, ...more });
+    const give = (id, tok = L) => call('PUT', '/api/lists/covers/' + id, tok, picture);
+    const byTitle = (t) => db.prepare('SELECT * FROM books WHERE title = ?').get(t);
+    const waits = () => db.prepare('SELECT COUNT(*) AS n FROM list_covers').get().n;
+    const decideOn = (id, status) => call('POST', '/api/admin/lists/' + id, K, { status });
+    const asked = [];
+    env.__photoFetch = async (url) => { asked.push(url); return /gone/.test(url) ? new Response('', { status: 403 }) : new Response(new Uint8Array([255, 216, 1])); };
+    const photo = (url, tok = L) => call('POST', '/api/lists/picture', tok, { url });
+    r = await photo('http://s3.amazonaws.com/kimicoapps-bookbuddy/AB-1');
+    check('a photo in BookBuddy is fetched', r.status === 200 && r.json.image === '/9gB' && asked.join() === 'https://s3.amazonaws.com/kimicoapps-bookbuddy/AB-1', r);
+    for (const url of ['https://example.com/a.jpg', 'https://s3.amazonaws.com/other/AB-1', 'https://s3.amazonaws.com/kimicoapps-bookbuddy/../other/x', 'https://s3.amazonaws.com/kimicoapps-bookbuddy/a?x=1']) {
+      check('nothing else is: ' + url, (await photo(url)).status === 400 && asked.length === 1);
+    }
+    check('one that is gone, or no sign-in', (await photo('https://s3.amazonaws.com/kimicoapps-bookbuddy/gone')).status === 404 && (await photo('https://s3.amazonaws.com/kimicoapps-bookbuddy/A', null)).status === 401);
+    delete env.__photoFetch;
+
+    r = await send([{ title: '有照片的書', publisher: '東灣書社', picture: true }, { title: '照片遲來的書', publisher: '東灣書社', picture: true }, { title: '素面朝天', publisher: '東灣書社' },
+      { title: '後來有了的書', publisher: '東灣書社', isbn: '9789882000049', picture: true }]);
+    const keys = r.json.results.map((x) => x.cover);
+    check('a cover waits with its book', r.json.status === 'open' && keys[0] && keys[1] && !keys[2] && (await give(keys[0])).status === 200 && (await give(keys[3])).status === 200 && waits() === 3, r);
+    check('only from who sent the list', (await give(keys[1], M)).status === 404);
+    check('the shop sees how many', (await call('GET', '/api/admin/lists', K)).json.lists.find((l) => l.id === r.json.list).covers === 2);
+    put('hkpl-2025:c9', '後來有了的書', '東灣書社', '9789882000049');
+    await decideOn(r.json.list, 'approved');
+    const given = byTitle('有照片的書');
+    check('and is its cover once it is added', given.cover && (await get(given.cover)).status === 200 && db.prepare("SELECT uid, kind FROM covers WHERE book = ?").get(given.id).uid === 'cover-l' &&
+      (await told()).get(given.id).cover === given.cover && byTitle('素面朝天').cover === '', given);
+    check('also of a book the catalogue got meanwhile', cover('hkpl-2025:c9') !== '' && db.prepare("SELECT COUNT(*) AS n FROM books WHERE title = '後來有了的書'").get().n === 1);
+    check('one that comes late goes to the book', byTitle('照片遲來的書').cover === '' && waits() === 1 && (await give(keys[1])).status === 200 && byTitle('照片遲來的書').cover !== '' && waits() === 0);
+
+    const withList = (tok, key) => add(tok, key, { ...picture, list: true });
+    const was = cover('hkpl-2025:c1');
+    check('with a list nobody replaces a cover, not even the shop', (await withList(K, '9789882000018')).status === 409 && (await withList(P, '9789882000018')).status === 409 && cover('hkpl-2025:c1') === was);
+    r = await send([{ title: '直接加入的書', publisher: '東灣書社', picture: true }]);
+    db.prepare("INSERT INTO revisions (uid, action, target, at) SELECT 'cover-l', 'copy.add', 'x', ? FROM (WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < 400) SELECT n FROM i)").run(new Date().toISOString());
+    check('an approved member\'s goes straight to the book, past the limit of other writes', r.json.results[0].state === 'added' && (await withList(L, r.json.results[0].id)).status === 200 && byTitle('直接加入的書').cover !== '', r);
+    const line = (await call('GET', '/api/admin/recent', K)).json.recent.filter((x) => x.action === 'cover.list');
+    check('the shop sees them as one', line.length === 1 && line[0].n === 2 && line[0].there === 1, line);
+    db.prepare("DELETE FROM revisions WHERE uid = 'cover-l' AND action = 'copy.add'").run();
+    db.prepare("UPDATE member_lists SET status = 'hidden' WHERE uid = 'cover-l'").run();
+    r = await send([{ title: '被拒的書', publisher: '東灣書社', picture: true }]);
+    await give(r.json.results[0].cover);
+    check('refused, it is gone', r.json.status === 'open' && waits() === 1 && (await decideOn(r.json.list, 'refused')).status === 200 && waits() === 0);
+    r = await send([{ title: '撤回的書', publisher: '東灣書社', picture: true }]);
+    await call('DELETE', '/api/me/lists/' + r.json.list, L);
+    check('or taken back', waits() === 0);
+  }
+
   r = await call('POST', '/api/reports', N, { kind: 'cover', id: pub.id, reason: 'illegal' });
   const reports = (await call('GET', '/api/admin/reports', K)).json.reports;
   check('it can be reported', r.status === 200 && reports.some((x) => x.kind === 'cover' && x.title === '沒有封面的書' && x.cover_book === 'hkpl-2025:c1'), reports);
-  const recent = (await call('GET', '/api/admin/recent', K)).json.recent.filter((x) => /^cover/.test(x.action));
+  const recent = (await call('GET', '/api/admin/recent', K)).json.recent.filter((x) => /^cover\.(add|page)/.test(x.action));
   check('the shop sees members\' covers, and a publisher\'s as one', recent.filter((x) => x.action === 'cover.page').length === 1 && recent[0].action === 'cover.add' &&
     recent.find((x) => x.action === 'cover.page').n === 2, recent);
 

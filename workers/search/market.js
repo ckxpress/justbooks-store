@@ -25,7 +25,7 @@ import SF_POINTS from '../../site/data/sf-points.json' with { type: 'json' };
 import SF from '../../site/sf-points.js';
 import UserUrl from '../../site/user-url.js';
 import { recognize, PHOTO_CHARS } from './recognize.js';
-import { coverRights, coversOf, dropCover, putCover, COVER_BODY, PAGE_COVER } from './covers.js';
+import { coverRights, coversOf, dropCover, photoOf, putCover, putListCover, COVER_BODY, LIST_COVER, PAGE_COVER } from './covers.js';
 import { lookup } from './lookup.js';
 import { deleteAccount } from './delete-account.js';
 import { addDevice, dropDevice, tell } from './push.js';
@@ -140,6 +140,8 @@ export async function handleMarket(request, env, respond, later) {
     else if (seg[0] === 'covers' && seg[1] && !seg[2] && method === 'DELETE') out = await dropCover(ctx, write, seg[1]);
     else if (path === '/api/publisher/books' && method === 'POST') out = await addList(ctx, write, newId, await body(request, LIST_BODY));
     else if (path === '/api/lists' && method === 'POST') out = await addMemberList(ctx, write, newId, await body(request, LIST_BODY));
+    else if (path === '/api/lists/picture' && method === 'POST') out = await photoOf(ctx, await body(request));
+    else if (seg[0] === 'lists' && seg[1] === 'covers' && seg[2] && method === 'PUT') out = await putListCover(ctx, write, newId, seg[2], await body(request, COVER_BODY));
     else if (path === '/api/me/lists' && method === 'GET') out = await myLists(ctx);
     else if (path === '/api/me/lists/seen' && method === 'POST') out = await seenLists(ctx);
     else if (seg[0] === 'me' && seg[1] === 'lists' && seg[2] && method === 'DELETE') out = await withdrawList(ctx, seg[2]);
@@ -760,9 +762,9 @@ async function write(ctx, action, target, before, after, statements) {
   const since = new Date(Date.now() - 86400000).toISOString();
   const [, n] = await Promise.all([
     mustAcceptTerms(env, user.uid),
-    isAdmin(user) || action === PAGE_COVER ? 0
-      : env.DB.prepare('SELECT COUNT(*) AS n FROM revisions WHERE uid = ? AND at > ? AND action <> ?')
-        .bind(user.uid, since, PAGE_COVER).first('n'),
+    isAdmin(user) || action === PAGE_COVER || action === LIST_COVER ? 0
+      : env.DB.prepare('SELECT COUNT(*) AS n FROM revisions WHERE uid = ? AND at > ? AND action NOT IN (?, ?)')
+        .bind(user.uid, since, PAGE_COVER, LIST_COVER).first('n'),
   ]);
   if (n >= DAILY_WRITES) throw new HttpError(429, 'daily limit reached; try again tomorrow');
   const rev = env.DB.prepare('INSERT INTO revisions (uid, action, target, before, after, at) VALUES (?, ?, ?, ?, ?, ?)')
@@ -1740,14 +1742,14 @@ async function adminRecent(ctx) {
   const res = await ctx.env.DB.prepare(
     "SELECT r.seq, r.uid, u.name, u.username, r.action, r.target, r.after, r.at," +
     " CASE r.action WHEN 'book.correct' THEN r.before END AS before," +
-    // A publisher's covers come by the hundred: the latest speaks for its day.
-    " CASE r.action WHEN 'cover.page' THEN (SELECT COUNT(*) FROM revisions x WHERE x.uid = r.uid AND x.action = r.action AND substr(x.at, 1, 10) = substr(r.at, 1, 10))" +
+    // A publisher's covers, and those with a list, come by the hundred: the latest speaks for its day.
+    " CASE WHEN r.action IN ('cover.page', 'cover.list') THEN (SELECT COUNT(*) FROM revisions x WHERE x.uid = r.uid AND x.action = r.action AND substr(x.at, 1, 10) = substr(r.at, 1, 10))" +
     // A list comes 25 books at a time.
-    " WHEN 'book.list' THEN (SELECT SUM(json_extract(x.after, '$.n')) FROM revisions x WHERE x.target = r.target AND x.action = r.action) END AS n," +
-    " CASE WHEN r.action IN ('cover.add', 'cover.page') THEN EXISTS (SELECT 1 FROM covers c WHERE c.id = json_extract(r.after, '$.cover') AND c.small <> '') END AS there" +
+    " WHEN r.action = 'book.list' THEN (SELECT SUM(json_extract(x.after, '$.n')) FROM revisions x WHERE x.target = r.target AND x.action = r.action) END AS n," +
+    " CASE WHEN r.action IN ('cover.add', 'cover.page', 'cover.list') THEN EXISTS (SELECT 1 FROM covers c WHERE c.id = json_extract(r.after, '$.cover') AND c.small <> '') END AS there" +
     ' FROM revisions r LEFT JOIN people u ON u.uid = r.uid' +
     " WHERE r.action IN ('book.add', 'book.correct', 'book.fill', 'copy.add', 'user.update', 'user.username', 'user.avatar', 'publisher.update', 'author.update', 'cover.add')" +
-    " OR r.seq IN (SELECT MAX(seq) FROM revisions WHERE action = 'cover.page' GROUP BY uid, substr(at, 1, 10))" +
+    " OR r.seq IN (SELECT MAX(seq) FROM revisions WHERE action IN ('cover.page', 'cover.list') GROUP BY uid, action, substr(at, 1, 10))" +
     " OR r.seq IN (SELECT MAX(seq) FROM revisions WHERE action = 'book.list' GROUP BY target) ORDER BY r.seq DESC LIMIT 200"
   ).all();
   return { recent: res.results || [] };

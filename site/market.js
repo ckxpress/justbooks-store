@@ -1836,6 +1836,9 @@
     var submitted = 0;
     var shelved = 0;
     var full = false;
+    var covered = 0;
+    var useCovers = true; // those the list has
+    var trouble = '';
 
     /* The rows a chunk at a time, `save` or only look. Stops at a failure,
        with what was done before it kept. */
@@ -1846,7 +1849,7 @@
         if (!chunk.length) return Promise.resolve();
         box.innerHTML = '<p role="status">' + saying + ' ' + at + ' / ' + some.length + '</p><progress max="' + some.length + '" value="' + at + '"></progress>';
         return to.send(chunk.map(function (r) {
-          return Object.assign({}, r.book, r.sure ? { new: true } : r.same ? { same: r.same } : {});
+          return Object.assign({}, r.book, r.sure ? { new: true } : r.same ? { same: r.same } : {}, { picture: useCovers && !!r.book.picture });
         }), save, listId).then(function (d) {
           listId = d.list;
           waits = d.status ? d.status === 'open' : waits;
@@ -1860,6 +1863,8 @@
             row.guess = !!result.guess;
             row.fills = result.fills;
             row.repeats = result.repeats === undefined ? 0 : chunk[result.repeats].book.line;
+            row.id = result.id;
+            row.waitingCover = result.cover;
             row.sent = save && (!!result.sent || /^(added|have|filled)$/.test(row.state));
             if (row.state === 'added') added++;
             if (row.state === 'filled') filled++;
@@ -1870,6 +1875,46 @@
         });
       }
       return next().then(function () { if (shelved && window.Analytics) Analytics.step('book_shelved'); });
+    }
+
+    /* The book's page, or the waiting book, that a line's photo goes to. Only
+       where there is no cover. */
+    function coverTo(r) {
+      if (!to.own || !r.book.picture || r.coverDone) return '';
+      if (r.waitingCover) return '/api/lists/covers/' + encodeURIComponent(r.waitingCover);
+      var id = r.state === 'added' ? r.id : '';
+      if (r.match && !r.sure && (r.state === 'have' || (r.state === 'similar' && r.same))) {
+        var book = r.match.filter(function (b) { return r.state === 'have' || b.id === r.same; })[0];
+        if (book && !book.cover) id = book.id;
+      }
+      return id ? '/api/books/' + encodeURIComponent(id) + '/cover' : '';
+    }
+
+    /* Three at a time. A photo that is gone, or a book that got a cover
+       meanwhile, is passed over; anything else stops it, with the rest to do. */
+    function sendCovers() {
+      var todo = useCovers ? rows.filter(coverTo) : [];
+      var at = 0;
+      var over = 0;
+      trouble = '';
+      if (!todo.length) return Promise.resolve();
+      box.innerHTML = '<p role="status"></p><progress max="' + todo.length + '" value="0"></progress>';
+      function count() {
+        box.querySelector('[role=status]').textContent = '加入封面… ' + over + ' / ' + todo.length;
+        box.querySelector('progress').value = over;
+      }
+      count();
+      function next() {
+        var row = todo[at++];
+        if (!row || trouble) return Promise.resolve();
+        return call('POST', '/api/lists/picture', { url: row.book.picture }).then(function (d) { return photoCover(d.image); }).then(function (jpegs) {
+          return call('PUT', coverTo(row), Object.assign({ list: true }, jpegs));
+        }).then(function () { row.coverDone = true; covered++; }, function (err) {
+          if ([400, 404, 409, 413].indexOf(err.status) !== -1) row.coverDone = true;
+          else trouble = err.status === 429 || err.status === 403 ? bookError(err.message) : '有些封面未能加入，請檢查網絡再試。';
+        }).then(function () { over++; count(); return next(); });
+      }
+      return Promise.all([next(), next(), next()]);
     }
 
     var of = function (state) { return rows.filter(function (r) { return r.state === state; }); };
@@ -1904,8 +1949,15 @@
         }).join('') + '<option value="new"' + (r.sure ? ' selected' : '') + '>都不是，加入新書</option></select></label>';
     }
 
+    // Whether there is a photo that could go anywhere, used or not.
+    function pictured() {
+      return !!to.own && rows.some(function (r) {
+        return r.book.picture && !r.coverDone && (/^(new|similar|added)$/.test(r.state) || r.waitingCover || (r.state === 'have' && !(r.match[0] && r.match[0].cover)));
+      });
+    }
+
     function draw(err) {
-      var said = [added && '已加入 ' + added + ' 本', filled && '已補充 ' + filled + ' 本', submitted && '已提交 ' + submitted + ' 本，等待批核', shelved && '已把 ' + shelved + ' 本放上書架'].filter(Boolean);
+      var said = [added && '已加入 ' + added + ' 本', filled && '已補充 ' + filled + ' 本', submitted && '已提交 ' + submitted + ' 本，等待批核', shelved && '已把 ' + shelved + ' 本放上書架', covered && '已送出 ' + covered + ' 個封面'].filter(Boolean);
       box.innerHTML = '<h2>' + (said.join('，') || '檢查結果') + '</h2>' +
         (submitted ? '<p>批核後，這些書才會出現在目錄' + (own ? '和你的書架' : '') + '。有結果時，你的頭像會有提示。</p>' : '') +
         (full ? '<p class="mk-wrong">書架最多放 3,000 本，其餘的沒有放上。</p>' : '') +
@@ -1924,6 +1976,8 @@
         }, !said.length) +
         section('目錄已有，不會重複加入', of('have').filter(function (r) { return !r.fills; }), function (r) { return similarHtml(r.match) + (r.guess && !r.sent ? sureBox(r, '不是同一本，加入新書') : ''); }, false) +
         section('已在等待批核，不會重複提交', of('waiting').filter(function (r) { return !r.sent; }), null, false) +
+        (pictured() ? '<label class="mk-switch"><input type="checkbox" data-covers' + (useCovers ? ' checked' : '') + '> <span>用我在 BookBuddy 的封面照片，補上沒有封面的書<span data-count></span></span></label><p class="mk-faint">封面會公開，不會顯示是誰加的。已有封面的書不會改動。</p>' : '') +
+        (trouble ? '<p class="mk-wrong" role="alert">' + esc(trouble) + '</p>' : '') +
         (waits && !submitted ? '<p class="mk-faint" data-waits>這些新書要由義守書店批核後才會加入目錄。</p>' : '') +
         '<div class="mk-actions"><button class="btn primary" type="button" data-add></button>' +
         (said.length ? '<button class="btn" type="button" data-done>完成</button>'
@@ -1934,10 +1988,17 @@
         var n = fresh().length;
         var m = held().length;
         var k = lacking().length;
-        add.hidden = !n && !m && !k;
-        add.textContent = [n && (waits ? '提交 ' : '加入 ') + n + ' 本', m && '把' + (n ? '另外 ' : ' ') + m + ' 本放上書架', k && '補充 ' + k + ' 本'].filter(Boolean).join('，');
+        // Of books to add now, and of those there already.
+        var c = rows.filter(function (r) { return coverTo(r) || (to.own && r.book.picture && !r.coverDone && fresh().indexOf(r) !== -1); }).length;
+        var counted = box.querySelector('[data-count]');
+        if (counted) counted.textContent = c ? '（' + c + ' 個）' : '';
+        if (!useCovers) c = 0;
+        add.hidden = !n && !m && !k && !c;
+        add.textContent = [n && (waits ? '提交 ' : '加入 ') + n + ' 本', m && '把' + (n ? '另外 ' : ' ') + m + ' 本放上書架', k && '補充 ' + k + ' 本', c && !n && !m && !k && '加 ' + c + ' 個封面'].filter(Boolean).join('，');
       }
       count();
+      var use = box.querySelector('[data-covers]');
+      if (use) use.addEventListener('change', function () { useCovers = use.checked; count(); });
       box.querySelectorAll('[data-sure]').forEach(function (c) {
         c.addEventListener('change', function () { rows[c.dataset.sure].sure = c.checked; count(); });
       });
@@ -1951,7 +2012,7 @@
       });
       add.addEventListener('click', function () {
         var some = fresh().concat(held(), lacking());
-        send(some, true, waits ? '提交中…' : '加入中…').then(function () { draw(); }, draw);
+        send(some, true, waits ? '提交中…' : '加入中…').then(sendCovers).then(function () { draw(); }, draw);
       });
       if (said.length) box.querySelector('[data-done]').addEventListener('click', to.done);
       else {
@@ -1962,6 +2023,25 @@
     }
 
     send(rows.filter(function (r) { return !r.state; }), false, '檢查中…').then(function () { draw(); }, function (err) { back(); handle(err, form); });
+  }
+
+  /* A photo from BookBuddy, in base64, as coverJpegs(). The app has most of each
+     filled by the book, so a shape much smaller is a picture on the cover. Where
+     the edges are not clear the photo is used as it is. */
+  function photoCover(base64) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image();
+      img.onload = function () { resolve(img); };
+      img.onerror = function () { reject(Object.assign(new Error('not a picture'), { status: 400 })); };
+      img.src = 'data:image/jpeg;base64,' + base64;
+    }).then(function (img) {
+      var p = pixelsOf(img);
+      var found = CoverCrop.find(p.data, p.width, p.height);
+      var clear = found && CoverCrop.fills(found, p.width, p.height, 0.6);
+      try {
+        return coverJpegs(p, clear ? CoverCrop.trimmed(found, 0.01) : wholeOf(p), clear);
+      } catch (err) { throw Object.assign(err, { status: 400 }); }
+    });
   }
 
   /* #/list, 批量新增 on 我的書架: a member's own list of books, or the file that
@@ -1975,7 +2055,7 @@
       intro: LIST_HOW +
         '<p class="mk-faint">每本書都要有書名，以及作者或出版社。沒有作者的會寫上「佚名」，沒有出版社的會寫上「不詳」。其他可選：副題、譯者／編者、出版年份、ISBN、叢書、語言、簡介。多位作者以頓號或逗號分隔。每天最多 ' + LIST_MOST.toLocaleString('en-US') + ' 本。</p>' +
         '<p class="mk-faint">目錄已有的書不會重複加入。你的第一份書單要由義守書店批核，管理員會看到你的登入電郵；批准後，之後的書單會即時加入。</p>' +
-        '<p class="mk-faint">用 BookBuddy 的話，直接選擇它匯出的 CSV 檔案就可以。願望清單和已經不在你手上的書不會放上書架，你的備註、購買日期和價錢也不會上載。</p>' +
+        '<p class="mk-faint">用 BookBuddy 的話，直接選擇它匯出的 CSV 檔案就可以。願望清單和已經不在你手上的書不會放上書架，你的備註、購買日期和價錢也不會上載。你在 BookBuddy 拍的封面可以補上沒有封面的書。</p>' +
         '<p class="mk-faint">「匯出書架」存下的 JSON 檔案也可以在這裏選擇。</p>',
       extra: '<label class="mk-switch"><input type="checkbox" name="own" checked> 我有這些書，放上我的書架</label>',
       columns: ['書名', '作者', '出版社', '出版年份', 'ISBN'],
@@ -2039,7 +2119,7 @@
   function renderLists(host) {
     call('GET', '/api/admin/lists').then(function (d) {
       host.innerHTML = !d.lists.length ? '<p class="mk-faint">沒有等待批核的書單。</p>' : '<ul class="mk-list">' + d.lists.map(function (l) {
-        return '<li data-list="' + esc(l.id) + '" data-left="' + l.left + '"><strong>' + l.left + ' 本</strong>' + (l.own ? ' <span class="mk-tag">會放上書架</span>' : '') +
+        return '<li data-list="' + esc(l.id) + '" data-left="' + l.left + '"><strong>' + l.left + ' 本</strong>' + (l.own ? ' <span class="mk-tag">會放上書架</span>' : '') + (l.covers ? ' <span class="mk-tag">附 ' + l.covers + ' 個封面</span>' : '') +
           '<div>' + userLink({ uid: l.uid, username: l.username, name: l.name }) + ' · ' + esc(l.email) + (l.by_status === 'suspended' ? '（已停用）' : '') +
           ' <span class="mk-faint">' + esc(when(l.created_at)) + '</span></div>' +
           '<details><summary>查看書單</summary><div>載入中…</div></details>' +
@@ -2163,6 +2243,7 @@
           : r.action === 'book.add' ? '新增書目：' + (after.title || id)
           : r.action === 'copy.add' ? '放售：' + (after.book_id || '')
           : r.action === 'cover.add' ? '加封面：《' + after.of + '》'
+          : r.action === 'cover.list' ? '隨書單加封面：' + (r.n > 1 ? r.n + ' 個，最後是' : '') + '《' + after.of + '》'
           : r.action === 'cover.page' ? '上載封面：' + (r.n > 1 ? r.n + ' 個，最後是' : '') + '《' + after.of + '》'
           : r.action === 'user.avatar' ? (after.avatar ? '更換頭像' : '移除頭像')
           : r.action === 'publisher.update' ? '更新出版社頁面：' + (after.name || id)
