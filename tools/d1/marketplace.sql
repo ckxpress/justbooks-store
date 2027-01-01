@@ -546,7 +546,7 @@ CREATE TABLE IF NOT EXISTS list_books (
   list TEXT NOT NULL,
   title TEXT NOT NULL,
   sure INTEGER NOT NULL,                  -- 1: the member said it is none of those like it
-  doc TEXT NOT NULL                       -- JSON, as in community_docs
+  doc TEXT NOT NULL                       -- JSON, as in community_docs; own: false if it is not for their shelf
 );
 CREATE INDEX IF NOT EXISTS idx_list_books_list ON list_books(list, id);
 CREATE INDEX IF NOT EXISTS idx_list_books_title ON list_books(title);

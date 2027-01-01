@@ -26,7 +26,7 @@ Records already in the catalogue twice are left alone.
 ## A publisher's list
 
 上載書單, on the publisher's page, takes cells pasted from a spreadsheet, an .xlsx
-file (`site/xlsx.js`) or a CSV file. A file with several sheets that list books
+or .ods file (`site/xlsx.js`) or a CSV file. A file with several sheets that list books
 asks which; rows a filter hides are taken too, and counted. `site/book-list.js`
 finds the columns by their names, which are on the first line or a little below
 it; only 書名 is needed. 備註 is not read: in people's own lists it holds
@@ -65,6 +65,8 @@ file that 匯出書架 saves goes in there too. It differs from a publisher's li
 - A missing author is saved as 佚名, a missing publisher as 不詳. Neither
   has a page, so nobody can ask to run one, and two books that both have it do
   not count as alike for that.
+- A line with the ISBN of a book in the catalogue is that book, as in a
+  publisher's list, and the member can say it is not.
 - Old books have no ISBN. A line with the very title, and the publisher or an
   author, of a book in the catalogue counts as that book, unless the years
   differ. The member can say it is not.
@@ -76,10 +78,27 @@ file that 匯出書架 saves goes in there too. It differs from a publisher's li
   while the list waited is not added again.
 - With 我有這些書, on by default, the whole list goes on the member's shelf:
   what the catalogue has at once, new books when they are added.
+  A line with `own: false` is left off it.
 - 2,000 books a day. A refused or withdrawn list does not count.
 - The member sees each list, and why one was refused, on `#/list`. A decision
   counts in the dot on their picture until they look. For the admins, waiting lists count on 管理
   ("管理" in [marketplace.md](marketplace.md)).
+
+### From BookBuddy
+
+The CSV file that the BookBuddy app exports goes in 批量新增 as it is, or saved
+again by a spreadsheet. `site/book-list.js` knows it by its headings:
+
+- Books on the Wish List, or Previously Owned, go to the catalogue but not on
+  the shelf.
+- It has a line for each copy. Copies of a book are one line here, in hand if
+  any of them is.
+- Translator, Editor, Illustrator, Photographer and Narrator are added to the
+  authors with what they did: 王強 譯. 未知作者 is nobody.
+- Volume is the number in the series. Where the title is only the name of the
+  series, it is added to the title too.
+- Notes, Category, and when, where and for how much a book was bought are never
+  sent. Nor are covers.
 
 ## Corrections
 

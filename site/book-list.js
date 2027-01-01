@@ -1,6 +1,6 @@
 /**
  * A list of books, a publisher's or a collector's, as it comes out of a spreadsheet: cells pasted
- * from Excel or Google Sheets, or a CSV file. Turned into what
+ * from Excel or Google Sheets, or a CSV file, the one the BookBuddy app exports among them. Turned into what
  * POST /api/publisher/books and POST /api/lists take. Shared with Node for its test.
  */
 (function (root) {
@@ -14,7 +14,7 @@
     // Everyone else a cover names, with what they did: 李家真 譯註.
     contributors: ['譯者', '譯者編者', '譯者編者等', '譯者及編者', '編譯者', '譯註者', '翻譯', '翻譯者', '繪者', '插圖', '插畫', '其他作者', '其他貢獻者', 'translator', 'translators', 'illustrator', 'contributor', 'contributors'],
     publisher: ['出版社', '出版者', '出版商', '出版', '出版單位', '出版機構', 'publisher'],
-    year: ['出版年份', '年份', '出版年', '出版年月', '出版日期', '出版日', '出版時間', 'year', 'date', 'publicationdate', 'pubdate'],
+    year: ['出版年份', '年份', '出版年', '出版年月', '出版日期', '出版日', '出版時間', 'year', 'yearpublished', 'date', 'datepublished', 'publicationdate', 'pubdate'],
     isbn: ['isbn', 'isbn13', '國際書號', '書號', '國際標準書號'],
     series: ['叢書', '系列', '叢書名', 'series'],
     language: ['語言', '語文', 'language'],
@@ -26,6 +26,14 @@
     中文: 'zh', 繁體中文: 'zh', 簡體中文: 'zh', 英文: 'en', 日文: 'ja', 韓文: 'ko', 法文: 'fr', 德文: 'de',
     chinese: 'zh', english: 'en', japanese: 'ja', korean: 'ko', french: 'fr', german: 'de'
   };
+
+  /* The columns of BookBuddy's export that say more there than elsewhere. Whom
+     it names in a column of their own is written as a cover would: 王強 譯.
+     Its Notes, Category, and when, where and for how much a book was bought are
+     the member's own business, and stay in the browser. */
+  var BOOKBUDDY = { volume: 'volume', format: 'format', wishlist: 'wished', previouslyowned: 'gone' };
+  var ROLES = { translator: '譯', editor: '編', illustrator: '插圖', photographer: '攝影', narrator: '口述' };
+  var UNKNOWN = /^(未知作者|unknown( author)?)$/i;
 
   /* What people put in a cell to say that there is nothing to put. */
   var NOTHING = /^(n\.a\.?|n\/a|[-—－]+|無)$/i;
@@ -76,7 +84,8 @@
   /**
    * { books, ignored, error }: the books, each with the `line` it came from,
    * and the headings of columns that mean nothing here. `error` is 'empty', or
-   * 'headings' when no column is said to be the title.
+   * 'headings' when no column is said to be the title. `app` is 'bookbuddy' for
+   * that app's export, whose books not in hand have `own: false`.
    */
   function parse(text) {
     var lines = cells(text).map(function (line, i) {
@@ -86,6 +95,8 @@
     // Some have a line or two above them, saying what the list is.
     var top = lines.slice(0, 10).findIndex(function (line) { return line.cells.map(columnOf).indexOf('title') !== -1; });
     if (top === -1) return { books: [], ignored: [], error: 'headings' };
+    var keys = lines[top].cells.map(key);
+    if (['title', 'previouslyowned', 'googlevolumeid'].every(function (k) { return keys.indexOf(k) !== -1; })) return bookBuddy(lines.slice(top + 1), keys);
     var columns = lines[top].cells.map(columnOf);
     var ignored = lines[top].cells.filter(function (c, i) { return c && !columns[i]; });
     var books = lines.slice(top + 1).map(function (line) {
@@ -94,14 +105,64 @@
         var value = line.cells[i];
         if (column === 'contributors' && value && book[column] && !NOTHING.test(value)) { book[column] += '；' + value; return; }
         if (!column || !value || book[column] || (column !== 'title' && NOTHING.test(value))) return;
-        if (column === 'year') value = (value.match(/(?:^|\D)(1[4-9]\d\d|20\d\d)(?!\d)/) || [0, value])[1];
-        if (column === 'language') value = LANGUAGES[key(value)] || value.toLowerCase();
+        if (column === 'year') value = yearIn(value);
+        if (column === 'language') value = languageIn(value);
         book[column] = value;
       });
       return book;
     }).filter(function (book) { return Object.keys(book).length > 1; });
     return { books: books, ignored: ignored, error: books.length ? '' : 'empty' };
   }
+
+  /** parse() for the lines below the headings, `keys`, of BookBuddy's export. */
+  function bookBuddy(lines, keys) {
+    var columns = keys.map(function (k) { return BOOKBUDDY[k] || ROLES[k] || columnOf(k); });
+    var seen = {};
+    var books = [];
+    lines.forEach(function (line) {
+      var c = {};
+      var people = [];
+      columns.forEach(function (column, i) {
+        var value = line.cells[i];
+        if (!column || !value) return;
+        if (!ROLES[keys[i]]) { c[column] = c[column] || value; return; }
+        // Who reads an audiobook aloud did not make the book.
+        if (keys[i] === 'narrator' && /audio/i.test(line.cells[keys.indexOf('format')] || '')) return;
+        names(value).forEach(function (name) { people.push(name + ' ' + column); });
+      });
+      if (!c.title) return;
+      var book = { line: line.n, title: c.title };
+      // The volumes of a set can all have only its name.
+      if (c.volume && c.series && key(c.title) === key(c.series)) book.title += ' ' + c.volume;
+      if (c.subtitle) book.subtitle = c.subtitle;
+      if (names(c.authors).length) book.authors = names(c.authors).join('、');
+      if (people.length) book.contributors = people.join('；');
+      if (c.publisher) book.publisher = c.publisher;
+      if (c.year) book.year = yearIn(c.year);
+      if (c.isbn) book.isbn = c.isbn;
+      if (c.series) book.series = c.series;
+      if (c.series && c.volume) book.volume = c.volume;
+      if (c.language) book.language = languageIn(c.language);
+      if (yes(c.wished) || yes(c.gone)) book.own = false;
+      // Every copy has a line: two of a book are one here, in hand if either is.
+      var isbn = (c.isbn || '').replace(/[^\dXx]/g, '');
+      var id = isbn && key(book.title) + (isbn.length === 13 ? isbn.slice(3, 12) : isbn.slice(0, 9));
+      if (id && seen[id]) {
+        if (book.own !== false) delete seen[id].own;
+        return;
+      }
+      if (id) seen[id] = book;
+      books.push(book);
+    });
+    return { app: 'bookbuddy', books: books, ignored: [], error: books.length ? '' : 'empty' };
+  }
+
+  function names(text) {
+    return (text || '').split(/[,，、;；\n]/).map(function (n) { return n.trim(); }).filter(function (n) { return n && !UNKNOWN.test(n); });
+  }
+  function yes(cell) { return /^(1|true|yes)$/i.test(cell || ''); }
+  function yearIn(value) { return (value.match(/(?:^|\D)(1[4-9]\d\d|20\d\d)(?!\d)/) || [0, value])[1]; }
+  function languageIn(value) { return LANGUAGES[key(value)] || value.toLowerCase(); }
 
   /** Whether a spreadsheet has shown an ISBN as 9.78988E+12, its end lost. */
   function isbnLost(isbn) { return /^\d(\.\d+)?E\+?\d+$/i.test(isbn || ''); }

@@ -1,10 +1,10 @@
 /**
- * The cells of an Excel file (.xlsx), read in the browser so that nobody has to
+ * The cells of an Excel (.xlsx) or OpenDocument (.ods) file, read in the browser so that nobody has to
  * save their list as CSV first. Google Sheets and Numbers export the same
  * format. Only what a list of books needs: values as text, no charts, no
  * formulas, only what they last came to. Shared with Node for its test.
  *
- * An .xlsx is a zip of XML files. The browser inflates them; the XML is plain
+ * Both are a zip of XML files. The browser inflates them; the XML is plain
  * enough, as every program writes it, to be read without a parser.
  */
 (function (root) {
@@ -39,9 +39,12 @@
 
   var ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
   function plain(xml) {
+    return unescape(xml).replace(/_x([0-9A-F]{4})_/gi, function (all, hex) { return String.fromCharCode(parseInt(hex, 16)); });
+  }
+  function unescape(xml) {
     return xml.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/gi, function (all, hex, dec, name) {
       return name ? ENTITIES[name] || all : String.fromCodePoint(parseInt(hex || dec, hex ? 16 : 10));
-    }).replace(/_x([0-9A-F]{4})_/gi, function (all, hex) { return String.fromCharCode(parseInt(hex, 16)); });
+    });
   }
 
   /** Every <name> in some XML: [{ attrs, inner }]. None of those read here holds another of its name. */
@@ -114,14 +117,66 @@
   }
 
   /**
+   * The sheets of an .ods file, as read() gives them. A run of rows or cells
+   * that are the same is written once, with how many there are: the empty ones
+   * that fill a sheet up to its last row and column are left out.
+   */
+  function odsSheets(xml) {
+    xml = xml.replace(/<office:annotation\b[\s\S]*?<\/office:annotation>/g, ''); // comments on cells
+    var unseen = tags(xml, 'style').filter(function (s) { return /<style:table-properties\s[^>]*table:display="false"/.test(s.inner); })
+      .map(function (s) { return attr(s, 'style:name'); });
+    return tags(xml, 'table').filter(function (t) { return unseen.indexOf(attr(t, 'table:style-name')) === -1; }).map(function (t) {
+      var lines = [];
+      var hidden = [];
+      var blank = 0;
+      tags(t.inner, 'table-row').forEach(function (row) {
+        var line = [];
+        var gap = 0;
+        tags(row.inner, '(?:covered-)?table-cell').forEach(function (cell) {
+          var value = odsValue(cell);
+          var n = Number(attr(cell, 'table:number-columns-repeated')) || 1;
+          if (!value) { gap += n; return; }
+          for (; gap > 0; gap--) line.push('');
+          for (; n > 0; n--) line.push(value);
+        });
+        var times = Number(attr(row, 'table:number-rows-repeated')) || 1;
+        if (!line.length) { blank += times; return; }
+        for (; blank > 0; blank--) lines.push([]);
+        for (; times > 0; times--) {
+          lines.push(line);
+          if (/^(collapse|filter)$/.test(attr(row, 'table:visibility'))) hidden.push(lines.length);
+        }
+      });
+      return { name: attr(t, 'table:name'), lines: lines, hidden: hidden };
+    });
+  }
+
+  function odsValue(cell) {
+    var type = attr(cell, 'office:value-type');
+    if (type === 'date') return attr(cell, 'office:date-value').slice(0, 10);
+    if (type === 'float') return String(Number(attr(cell, 'office:value'))); // whole, as above
+    return tags(cell.inner, 'p').map(function (p) {
+      return unescape(p.inner.replace(/<text:s(?:\s+text:c="(\d+)")?\s*\/>/g, function (all, n) { return ' '.repeat(Number(n) || 1); })
+        .replace(/<text:(?:tab|line-break)\b[^>]*>/g, ' ').replace(/<[^>]*>/g, ''));
+    }).join('\n');
+  }
+
+  /**
    * The sheets the file shows, in order: [{ name, lines, hidden }]. `lines` are
    * cells as text, one for every row from the first, and `hidden` the numbers,
-   * from 1, of rows a filter hides. Rejects what is not an .xlsx file.
+   * from 1, of rows a filter hides. Rejects what is neither
+   * an .xlsx nor an .ods file.
    */
   function read(buffer) {
     return Promise.resolve().then(function () {
       var files = unzip(buffer);
       var get = function (name) { return files[name] ? files[name]() : Promise.resolve(''); };
+      if (files['content.xml']) {
+        return files['content.xml']().then(function (xml) {
+          if (!/<office:spreadsheet\b/.test(xml)) throw new Error('not a spreadsheet, or it has a password');
+          return odsSheets(xml);
+        });
+      }
       return Promise.all(['xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/sharedStrings.xml', 'xl/styles.xml'].map(get)).then(function (parts) {
         var book = parts[0];
         if (!book) throw new Error('not an xlsx file');

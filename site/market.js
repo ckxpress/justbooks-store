@@ -1747,7 +1747,7 @@
     });
   }
 
-  var LIST_HOW = '<p>從 Excel 或 Google 試算表複製，貼在下面，或選擇 Excel（.xlsx）或 CSV 檔案。最上面要有一行欄名。</p>';
+  var LIST_HOW = '<p>從 Excel 或 Google 試算表複製，貼在下面，或選擇 Excel（.xlsx）、OpenDocument（.ods）或 CSV 檔案。最上面要有一行欄名。</p>';
 
   /* A list to paste or pick, then reviewList() of it. `to` is whose list it is:
      { intro, extra, columns, send(books, save, list), own(), file(name, text), cancel, done }. */
@@ -1757,7 +1757,7 @@
       '<div class="mk-actions"><button class="btn primary" type="submit">檢查書單</button>' +
       '<button class="btn" type="button" data-pick>選擇檔案</button>' +
       (to.cancel ? '<button class="btn ghost" type="button" data-cancel>取消</button>' : '') +
-      '<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.csv,.tsv,.txt,text/csv,text/plain' + (to.file ? ',.json,application/json' : '') + '" hidden></div></form>';
+      '<input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.ods,application/vnd.oasis.opendocument.spreadsheet,.csv,.tsv,.txt,text/csv,text/plain' + (to.file ? ',.json,application/json' : '') + '" hidden></div></form>';
     var form = host.firstChild;
     var file = form.querySelector('input[type=file]');
     if (to.cancel) form.querySelector('[data-cancel]').addEventListener('click', to.cancel);
@@ -1766,11 +1766,11 @@
       var picked = file.files[0];
       if (!picked) return;
       form.querySelector('[data-sheets]').innerHTML = '';
-      if (/\.xlsx$/i.test(picked.name)) {
+      if (/\.(xlsx|ods)$/i.test(picked.name)) {
         picked.arrayBuffer().then(Xlsx.read).then(function (sheets) { pickSheet(form, sheets); }, function () {
           throw new Error('讀不到這個檔案，可能設有密碼。請先另存為 CSV，或直接複製儲存格貼在這裏。');
         }).catch(function (err) { handle(err, form); });
-      } else if (/\.(xls|xlsb|numbers|ods)$/i.test(picked.name)) {
+      } else if (/\.(xls|xlsb|numbers)$/i.test(picked.name)) {
         handle(new Error('請先在試算表軟件把檔案另存為 .xlsx 或 CSV，或直接複製儲存格貼在這裏。'), form);
       } else {
         picked.arrayBuffer().then(function (b) {
@@ -1877,7 +1877,10 @@
     // Those it has with less said about them, to fill in.
     var lacking = function () { return rows.filter(function (r) { return r.state === 'have' && r.fills && !r.sure; }); };
     // Those the catalogue has, to put on the member's shelf.
-    var held = function () { return own ? rows.filter(function (r) { return !r.sent && !r.sure && (r.state === 'have' || (r.state === 'similar' && r.same)); }) : []; };
+    var held = function () { return own ? rows.filter(function (r) { return !r.sent && !r.sure && r.book.own !== false && (r.state === 'have' || (r.state === 'similar' && r.same)); }) : []; };
+
+    // Those the list says are not theirs, or not any more.
+    var apart = function () { return own ? rows.filter(function (r) { return r.book.own === false; }) : []; };
 
     function line(r, more) {
       var b = r.book;
@@ -1894,7 +1897,7 @@
     }
     /* Which of them it is matters only for the shelf. */
     function answer(r) {
-      if (!own || !r.match || !r.match.length) return sureBox(r, '不是同一本，照樣加入');
+      if (!own || r.book.own === false || !r.match || !r.match.length) return sureBox(r, '不是同一本，照樣加入');
       return '<label class="mk-which"><span class="sr-only">是哪一本</span><select data-which="' + rows.indexOf(r) + '"><option value="">未決定，暫不加入</option>' +
         r.match.map(function (b, i) {
           return '<option value="' + i + '"' + (r.same === b.id ? ' selected' : '') + '>就是' + (r.match.length > 1 ? '第 ' + (i + 1) + ' 本' : '這本') + '</option>';
@@ -1906,6 +1909,8 @@
       box.innerHTML = '<h2>' + (said.join('，') || '檢查結果') + '</h2>' +
         (submitted ? '<p>批核後，這些書才會出現在目錄' + (own ? '和你的書架' : '') + '。有結果時，你的頭像會有提示。</p>' : '') +
         (full ? '<p class="mk-wrong">書架最多放 3,000 本，其餘的沒有放上。</p>' : '') +
+        (list.app === 'bookbuddy' ? '<p class="mk-faint">這是 BookBuddy 匯出的書單。你的備註、分類，以及購買日期、地點和價錢都不會上載。</p>' : '') +
+        (apart().length ? '<p class="mk-faint">其中 ' + apart().length + ' 本在願望清單或已經不在你手上，不會放上書架。</p>' : '') +
         (list.ignored.length ? '<p class="mk-faint">不會使用這些欄：' + esc(list.ignored.join('、')) + '。</p>' : '') +
         section('可能已有，請核對', of('similar'), function (r) {
           return (r.match && r.match.length ? '<div class="mk-faint">目錄裡的：</div>' + similarHtml(r.match) : '') +
@@ -1970,6 +1975,7 @@
       intro: LIST_HOW +
         '<p class="mk-faint">每本書都要有書名，以及作者或出版社。沒有作者的會寫上「佚名」，沒有出版社的會寫上「不詳」。其他可選：副題、譯者／編者、出版年份、ISBN、叢書、語言、簡介。多位作者以頓號或逗號分隔。每天最多 ' + LIST_MOST.toLocaleString('en-US') + ' 本。</p>' +
         '<p class="mk-faint">目錄已有的書不會重複加入。你的第一份書單要由義守書店批核，管理員會看到你的登入電郵；批准後，之後的書單會即時加入。</p>' +
+        '<p class="mk-faint">用 BookBuddy 的話，直接選擇它匯出的 CSV 檔案就可以。願望清單和已經不在你手上的書不會放上書架，你的備註、購買日期和價錢也不會上載。</p>' +
         '<p class="mk-faint">「匯出書架」存下的 JSON 檔案也可以在這裏選擇。</p>',
       extra: '<label class="mk-switch"><input type="checkbox" name="own" checked> 我有這些書，放上我的書架</label>',
       columns: ['書名', '作者', '出版社', '出版年份', 'ISBN'],

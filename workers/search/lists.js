@@ -85,7 +85,8 @@ function namesMissing(row) {
  *   waiting  it is in a list of theirs that waits: `sent` if this request put it there
  *
  * With `own` the books go on the member's shelf too, those the catalogue has
- * at once and the new ones when they are added.
+ * at once and the new ones when they are added. Not a line with `own: false`:
+ * a book on their wish list, or one they gave away.
  */
 export async function addMemberList(ctx, write, newId, input) {
   const { env, user } = ctx;
@@ -105,6 +106,7 @@ export async function addMemberList(ctx, write, newId, input) {
     const sure = !!(one && one.new);
     const found = await findSimilar(env, row);
     if (found.have) return found;
+    if (!sure && found.numbered) return { have: found.numbered, guess: true };
     if (!sure && found.same) return { have: found.same, guess: true };
     // 1 is the same title and nothing else to go by.
     if (!sure && waiting.some((w) => likely(row, w) > 1)) return { waiting: true };
@@ -123,7 +125,7 @@ export async function addMemberList(ctx, write, newId, input) {
   if (!input.save) return { list: list ? list.id : '', status: list ? list.status : (await trusted(env, user)) ? 'approved' : 'open', results, shelved: 0 };
 
   const own = !!input.own;
-  const had = own ? await shelve(env, user.uid, results.filter((r) => r.state === 'have').map((r) => r.book.id)) : { statements: [], n: 0, full: false };
+  const had = own ? await shelve(env, user.uid, results.filter((r, i) => r.state === 'have' && theirs(given[i])).map((r) => r.book.id)) : { statements: [], n: 0, full: false };
   let shelved = had.n;
   let full = had.full;
   if (!fresh.length) {
@@ -148,24 +150,29 @@ export async function addMemberList(ctx, write, newId, input) {
   if (list.status === 'approved') {
     statements.push(env.DB.prepare('UPDATE member_lists SET n = n + ?1, added = added + ?1 WHERE id = ?2').bind(recs.length, list.id));
     const room = own ? await roomLeft(env, user.uid, had.n) : 0;
+    const wanted = (rows) => rows.filter((row, k) => theirs(given[fresh[k][1]]));
     const rows = await save(ctx, write, newId, recs, 'book.list', () => 'list:' + list.id, listAfter,
-      { also: (saved) => [...statements, ...saved.slice(0, room).map((row) => onShelf(env, user.uid, row.id))] });
+      { also: (saved) => [...statements, ...wanted(saved).slice(0, room).map((row) => onShelf(env, user.uid, row.id))] });
     fresh.forEach(([, i], k) => { results[i] = { state: 'added', id: rows[k].id }; });
     if (own) {
-      shelved += Math.min(room, rows.length);
-      full = full || room < rows.length;
+      const n = wanted(rows).length;
+      shelved += Math.min(room, n);
+      full = full || room < n;
     }
   } else {
     statements.push(
       env.DB.prepare('UPDATE member_lists SET n = n + ? WHERE id = ?').bind(recs.length, list.id),
-      ...fresh.map(([c]) => env.DB.prepare('INSERT INTO list_books (list, title, sure, doc) VALUES (?, ?, ?, ?)')
-        .bind(list.id, c.row.title, c.sure ? 1 : 0, JSON.stringify(c.rec)))
+      ...fresh.map(([c, i]) => env.DB.prepare('INSERT INTO list_books (list, title, sure, doc) VALUES (?, ?, ?, ?)')
+        .bind(list.id, c.row.title, c.sure ? 1 : 0, JSON.stringify(theirs(given[i]) ? c.rec : { ...c.rec, own: false })))
     );
     await write(ctx, 'list.send', 'list:' + list.id, null, { n: recs.length }, statements);
     for (const [, i] of fresh) results[i] = { state: 'waiting', sent: true };
   }
   return { list: list.id, status: list.status, results, shelved, full };
 }
+
+/** Whether a line, or a record that waits, is a book the member has in hand. */
+const theirs = (one) => !one || one.own !== false;
 
 const listAfter = (recs) => ({ n: recs.length, ids: recs.map((r) => r.id) });
 
@@ -273,16 +280,17 @@ async function publish(ctx, newId, list) {
   const owner = await env.DB.prepare('SELECT uid, name FROM people WHERE uid = ?').bind(list.uid).first() || { uid: list.uid, name: '' };
   // The catalogue may have got some of them while the list waited.
   const looked = await Promise.all(next.map(async (b) => {
-    const rec = JSON.parse(b.doc);
+    const { own, ...rec } = JSON.parse(b.doc);
     const found = await findSimilar(env, bookRow(rec));
-    return { rec, have: found.have || (b.sure ? null : found.same) };
+    return { rec, own, have: found.have || (b.sure ? null : found.numbered || found.same) };
   }));
-  const recs = looked.filter((b) => !b.have).map((b) => b.rec);
-  const had = list.own ? await shelve(env, list.uid, looked.filter((b) => b.have).map((b) => b.have.id)) : { statements: [], n: 0 };
+  const adding = looked.filter((b) => !b.have);
+  const recs = adding.map((b) => b.rec);
+  const had = list.own ? await shelve(env, list.uid, looked.filter((b) => b.have && theirs(b)).map((b) => b.have.id)) : { statements: [], n: 0 };
   const room = list.own ? await roomLeft(env, list.uid, had.n) : 0;
   const also = (saved) => [
     ...had.statements,
-    ...saved.slice(0, room).map((row) => onShelf(env, list.uid, row.id)),
+    ...saved.filter((row, k) => theirs(adding[k])).slice(0, room).map((row) => onShelf(env, list.uid, row.id)),
     ...(next.length ? [env.DB.prepare('DELETE FROM list_books WHERE id IN (' + holes(next) + ')').bind(...next.map((b) => b.id))] : []),
     env.DB.prepare('UPDATE member_lists SET added = added + ? WHERE id = ?').bind(saved.length, list.id),
     // Told once all of it is there.

@@ -37,6 +37,21 @@ check('an ISBN the spreadsheet cut short', BookList.isbnLost('9.78988E+12') && !
 r = BookList.parse('義守書單\n\n編號,書名,ISBN,備註,狀態\n1,潮汐表,N.A.,缺封底，向阿明借,\n,,,,待查\n2,無,,,\n');
 check('headings below the top, blanks said in words, and no private remarks', JSON.stringify(r.books) === '[{"line":4,"title":"潮汐表"},{"line":6,"title":"無"}]' && r.ignored.includes('備註'), r);
 
+/* BookBuddy's export, with the headings it writes and made-up books. */
+const BUDDY = 'Title,Subtitle,Series,Volume,Author,"Author (Last, First)",Illustrator,Narrator,Translator,Photographer,Editor,Publisher,Date Published,Year Published,Genre,Format,Language,ISBN,Not Owned Reason,Date Added,Purchase Price,Notes,Google VolumeID,Category,Wish List,Previously Owned,Up Next';
+const buddy = (o) => BUDDY.match(/"[^"]*"|[^,]+/g).map((h) => '"' + (o[h] || (/^(Wish|Prev|Up)/.test(h) ? '0' : '')) + '"').join(',');
+r = BookList.parse([BUDDY,
+  buddy({ Title: '潮汐表', Subtitle: '一年', Series: '海角叢書', Volume: '3', Author: '未知作者,周行', 'Author (Last, First)': '未知作者', Illustrator: '何立', Narrator: '陳某', Translator: '王強,李明', Editor: '張三', Publisher: '海角出版社', 'Date Published': '2019/11/01', 'Year Published': '2019', Format: 'Book', Language: '中文', ISBN: '9789881000101', Notes: '向阿明借', 'Purchase Price': '10 HK$' }),
+  buddy({ Title: '夜航', Author: 'Unknown Author', Narrator: '陳某', Format: 'Audiobook', 'Year Published': '1999', 'Wish List': '1' }),
+  buddy({ Title: '海圖', Series: '海圖', Volume: '12', Author: '何立', ISBN: '9881000106', 'Previously Owned': '1' }),
+  buddy({ Title: '海圖', Series: '海圖', Volume: '12', Author: '何立', ISBN: '978-988-100-010-1' }),
+  buddy({ Title: '海圖', Series: '海圖', Volume: '13', Author: '何立', 'Previously Owned': '1' }),
+].join('\n'));
+check('a BookBuddy export: who did what, and nothing private', r.app === 'bookbuddy' && !r.ignored.length && JSON.stringify(r.books[0]) === JSON.stringify(
+  { line: 2, title: '潮汐表', subtitle: '一年', authors: '周行', contributors: '何立 插圖；陳某 口述；王強 譯；李明 譯；張三 編', publisher: '海角出版社', year: '2019', isbn: '9789881000101', series: '海角叢書', volume: '3', language: 'zh' }), r);
+check('a wish is not owned', JSON.stringify(r.books[1]) === '{"line":3,"title":"夜航","year":"1999","own":false}', r.books[1]);
+check('two copies are one book, in hand if either is', r.books.length === 4 && r.books[2].title === '海圖 12' && !('own' in r.books[2]) && r.books[3].title === '海圖 13' && r.books[3].own === false, r.books);
+
 /* An .xlsx as Excel writes one: some files deflated, some not. */
 function zip(files) {
   const parts = [];
@@ -74,7 +89,22 @@ const file = zip({
   'xl/worksheets/sheet2.xml': sheet('<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>ISBN</t></is></c><c r="AA1" t="str"><f>"出版"&amp;"日期"</f><v>出版日期</v></c></row>' +
     '<row r="3" hidden="1"><c r="A3" t="s"><v>1</v></c><c r="B3" s="2"><v>9.789881000101E12</v></c><c r="C3" t="e"><v>#N/A</v></c><c r="D3" s="2"/><c r="AA3" s="1"><v>45352</v></c></row>'),
 });
-const waiting = Xlsx.read(file).then((sheets) => {
+const ods = zip({
+  mimetype: 'application/vnd.oasis.opendocument.spreadsheet',
+  'content.xml': '<office:document-content><office:automatic-styles><style:style style:name="ta1" style:family="table"><style:table-properties table:display="true"/></style:style><style:style style:name="ta2" style:family="table"><style:table-properties table:display="false"/></style:style></office:automatic-styles><office:body><office:spreadsheet>' +
+    '<table:table table:name="舊" table:style-name="ta2"><table:table-row><table:table-cell><text:p>x</text:p></table:table-cell></table:table-row></table:table>' +
+    '<table:table table:name="書目 &amp; 其他" table:style-name="ta1"><table:table-column table:number-columns-repeated="3"/>' +
+    '<table:table-row><table:table-cell office:value-type="string"><office:annotation><text:p>評語</text:p></office:annotation><text:p>書名</text:p></table:table-cell><table:table-cell><text:p>ISBN</text:p></table:table-cell><table:table-cell table:number-columns-repeated="2"/><table:table-cell><text:p>出版日期</text:p></table:table-cell><table:table-cell table:number-columns-repeated="16000"/></table:table-row>' +
+    '<table:table-row table:number-rows-repeated="2"><table:table-cell table:number-columns-repeated="16384"/></table:table-row>' +
+    '<table:table-row table:visibility="filter"><table:table-cell office:value-type="string"><text:p>潮汐<text:s text:c="2"/><text:span>&quot;表&quot;</text:span></text:p></table:table-cell><table:table-cell office:value-type="float" office:value="9.789881000101E12"><text:p>9.79E+12</text:p></table:table-cell><table:covered-table-cell table:number-columns-repeated="2"/><table:table-cell office:value-type="date" office:date-value="2024-03-01T00:00:00"><text:p>三月</text:p></table:table-cell></table:table-row>' +
+    '<table:table-row table:number-rows-repeated="1048572"><table:table-cell table:number-columns-repeated="16384"/></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>',
+});
+const waiting = Xlsx.read(ods).then((sheets) => {
+  const [s] = sheets;
+  check('an OpenDocument file', sheets.length === 1 && s.name === '書目 & 其他' && s.hidden.join() === '4' && JSON.stringify(s.lines) ===
+    '[["書名","ISBN","","","出版日期"],[],[],["潮汐  \\"表\\"","9789881000101","","","2024-03-01"]]', sheets);
+  return Xlsx.read(file);
+}).then((sheets) => {
   const [s] = sheets;
   check('an Excel file: the sheets it shows', sheets.length === 1 && s.name === '書目 & 其他' && s.lines.length === 3 && s.hidden.join() === '3', sheets);
   check('its cells', s.lines[2][0] === '潮汐 "表"' && s.lines[2][1] === '9789881000101' && s.lines[2][2] === '' && s.lines[2][26] === '2024-03-01', s.lines[2]);
