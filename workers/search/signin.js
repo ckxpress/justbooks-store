@@ -84,24 +84,29 @@ async function accessToken(env) {
   return data.access_token;
 }
 
-/** A one-time code that signs `email` in, without Firebase emailing it. */
-async function oobCode(env, email) {
+/** One of Firebase's accounts:… methods, as the service account. */
+export async function adminCall(env, method, input) {
   const res = await fetcher(env)(
-    'https://identitytoolkit.googleapis.com/v1/projects/' + encodeURIComponent(env.FIREBASE_PROJECT_ID) + '/accounts:sendOobCode', {
+    'https://identitytoolkit.googleapis.com/v1/projects/' + encodeURIComponent(env.FIREBASE_PROJECT_ID) + '/accounts:' + method, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + await accessToken(env) },
-      body: JSON.stringify({
-        requestType: 'EMAIL_SIGNIN',
-        email,
-        continueUrl: SITE,
-        canHandleCodeInApp: true,
-        returnOobLink: true,
-      }),
+      body: JSON.stringify(input),
     });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.oobCode) {
-    throw new Error('Firebase gave no sign-in link (' + res.status + ' ' + ((data.error && data.error.message) || '') + ')');
-  }
+  if (!res.ok) throw new Error('Firebase refused ' + method + ' (' + res.status + ' ' + ((data.error && data.error.message) || '') + ')');
+  return data;
+}
+
+/** A one-time code that signs `email` in, without Firebase emailing it. */
+export async function oobCode(env, email) {
+  const data = await adminCall(env, 'sendOobCode', {
+    requestType: 'EMAIL_SIGNIN',
+    email,
+    continueUrl: SITE,
+    canHandleCodeInApp: true,
+    returnOobLink: true,
+  });
+  if (!data.oobCode) throw new Error('Firebase gave no sign-in link');
   return data.oobCode;
 }
 
@@ -118,9 +123,11 @@ async function rowKey(id) {
   return hex(await crypto.subtle.digest('SHA-256', utf8(id)));
 }
 
-async function codeHash(id, code) {
+/* `uid` is set on a code for changing that member's email, so that it does
+ * nothing for anyone else, nor as a code to sign in with. */
+async function codeHash(id, code, uid) {
   const key = await crypto.subtle.importKey('raw', utf8(id), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  return hex(await crypto.subtle.sign('HMAC', key, utf8(code)));
+  return hex(await crypto.subtle.sign('HMAC', key, utf8(uid ? code + ' ' + uid : code)));
 }
 
 const ago = (ms) => new Date(Date.now() - ms).toISOString();
@@ -129,8 +136,10 @@ const ago = (ms) => new Date(Date.now() - ms).toISOString();
  * Emails a code. Returns { sent: true, id, minutes }, where `id`
  * is for the asking page to send back with the code; or { sent: false } if
  * this cannot send one, and the site then asks Firebase for its own email.
+ * With a `uid`, the code is for making `email` that member's address instead
+ * (change-email.js).
  */
-export async function sendCode(env, email) {
+export async function sendCode(env, email, uid) {
   if (!codesEnabled(env)) return { sent: false };
   const id = b64url(crypto.getRandomValues(new Uint8Array(24)));
   const code = sixDigits();
@@ -144,7 +153,7 @@ export async function sendCode(env, email) {
     ' SELECT ?1, ?2, ?3, 0, ?4, ?5' +
     ' WHERE (SELECT COUNT(*) FROM signin_codes WHERE email = ?2 AND created_at > ?6) < ?7' +
     ' AND (SELECT COUNT(*) FROM signin_codes WHERE email = ?2) < ?8 RETURNING id_hash'
-  ).bind(key, email.toLowerCase(), await codeHash(id, code), ago(0), ago(-CODE_MINUTES * 60000),
+  ).bind(key, email.toLowerCase(), await codeHash(id, code, uid), ago(0), ago(-CODE_MINUTES * 60000),
     ago(36e5), CODES_HOURLY, CODES_DAILY).first();
   if (!row) return { sent: false };
 
@@ -152,7 +161,7 @@ export async function sendCode(env, email) {
     // Not used. If Firebase would refuse the code later, that has to be known
     // now, while its own email can still go out instead.
     await oobCode(env, email);
-    await env.EMAIL.send({ to: email, from: FROM, ...message(code) });
+    await env.EMAIL.send({ to: email, from: FROM, ...(uid ? changeMessage(code) : message(code)) });
   } catch (err) {
     console.error('sign-in email', (err && err.code) || '', (err && err.message) || err);
     await env.DB.prepare('DELETE FROM signin_codes WHERE id_hash = ?').bind(key).run();
@@ -162,41 +171,67 @@ export async function sendCode(env, email) {
 }
 
 /**
+ * Counts a try at a code and looks at it. Returns its row, with `wrong` set if
+ * that was not the code, or null if it can no longer be tried. Not spent yet.
+ */
+export async function triedCode(env, id, code, uid) {
+  if (!codesEnabled(env)) return null;
+  // The try is counted before the code is looked at, so guesses sent at the
+  // same moment each cost one.
+  const row = await env.DB.prepare(
+    'UPDATE signin_codes SET tries = tries + 1' +
+    ' WHERE id_hash = ? AND used_at IS NULL AND expires_at > ? AND tries < ? RETURNING id_hash, email, code_hash, tries'
+  ).bind(await rowKey(id), ago(0), CODE_TRIES).first();
+  return row && { ...row, wrong: await codeHash(id, code, uid) !== row.code_hash };
+}
+
+/**
  * Checks a typed code. Returns { oobCode, email } for the page to sign in
  * with, { left } after a wrong one, or null if the code has expired, been
  * used or run out of tries.
  */
 export async function checkCode(env, id, code) {
-  if (!codesEnabled(env)) return null;
-  const key = await rowKey(id);
-  // The try is counted before the code is looked at, so guesses sent at the
-  // same moment each cost one.
-  const row = await env.DB.prepare(
-    'UPDATE signin_codes SET tries = tries + 1' +
-    ' WHERE id_hash = ? AND used_at IS NULL AND expires_at > ? AND tries < ? RETURNING email, code_hash, tries'
-  ).bind(key, ago(0), CODE_TRIES).first();
+  const row = await triedCode(env, id, code);
   if (!row) return null;
-  if (await codeHash(id, code) !== row.code_hash) return { left: CODE_TRIES - row.tries };
+  if (row.wrong) return { left: CODE_TRIES - row.tries };
 
   // Fetched before the code is spent: if Firebase is down it can be retried.
   const oob = await oobCode(env, row.email);
   const won = await env.DB.prepare('UPDATE signin_codes SET used_at = ? WHERE id_hash = ? AND used_at IS NULL RETURNING id_hash')
-    .bind(ago(0), key).first();
+    .bind(ago(0), row.id_hash).first();
   return won ? { oobCode: oob, email: row.email } : null;
 }
 
 /* ------------------------------------------------------------------- email */
 
 function message(code) {
+  return codeLetter(code, {
+    subject: '是你的義守書店登入碼',
+    lead: '你的義守書店登入碼：',
+    title: '你的登入碼：',
+    use: '請在索取登入碼的頁面或 App 輸入，' + CODE_MINUTES + ' 分鐘內有效。',
+    care: '請勿把登入碼交給任何人。如果你沒有要求登入，不用理會這封電郵。',
+  });
+}
+
+function changeMessage(code) {
+  return codeLetter(code, {
+    subject: '是你更改義守書店電郵的確認碼',
+    lead: '你更改義守書店電郵的確認碼：',
+    title: '更改電郵的確認碼：',
+    use: '請在「我的帳戶」輸入，' + CODE_MINUTES + ' 分鐘內有效。輸入後，你便會改用這個電郵地址登入。',
+    care: '請勿把確認碼交給任何人。如果你沒有要求更改電郵，不用理會這封電郵。',
+  });
+}
+
+function codeLetter(code, { subject, lead, title, use, care }) {
   return {
-    subject: code + ' 是你的義守書店登入碼',
-    text: '你的義守書店登入碼：' + code + '\n\n' +
-      '請在索取登入碼的頁面或 App 輸入，' + CODE_MINUTES + ' 分鐘內有效。\n\n' +
-      '請勿把登入碼交給任何人。如果你沒有要求登入，不用理會這封電郵。\n',
+    subject: code + ' ' + subject,
+    text: lead + code + '\n\n' + use + '\n\n' + care + '\n',
     ...letter(
-      '<p style="margin:0 0 8px">你的登入碼：</p>' +
+      '<p style="margin:0 0 8px">' + title + '</p>' +
       '<p style="margin:0 0 8px;font-size:36px;font-weight:700;letter-spacing:6px;font-family:ui-monospace,Menlo,Consolas,monospace">' + code + '</p>' +
-      '<p style="margin:0 0 28px">請在索取登入碼的頁面或 App 輸入，' + CODE_MINUTES + ' 分鐘內有效。</p>' +
-      '<p class="soft" style="margin:0;font-size:14px;color:#666">請勿把登入碼交給任何人。如果你沒有要求登入，不用理會這封電郵。</p>'),
+      '<p style="margin:0 0 28px">' + use + '</p>' +
+      '<p class="soft" style="margin:0;font-size:14px;color:#666">' + care + '</p>'),
   };
 }

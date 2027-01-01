@@ -330,6 +330,25 @@ It is off until both of these are done:
 To go back to Firebase's email, delete the secret from GitHub and from the
 Worker (Settings → Variables and Secrets).
 
+## Changing the email
+
+我的帳戶 → 更改, beside the email. An account is its Firebase uid, so the shelf, listings,
+orders and username are not touched: only the address on the Firebase user and
+in `users` changes (`workers/search/change-email.js`).
+
+- `POST /api/me/email` (`{ email }`) sends a 6-digit code to the new address,
+  within the same limits as the sign-in codes. An address that has an account
+  is refused; two accounts are never joined. `POST /api/me/email/code`
+  (`{ id, code }`) makes the change. Such a code only works for the member who
+  asked, and not to sign in.
+- The old address is not asked to agree, as people also change because they
+  lost it. It is sent a notice afterwards, and `revisions` (`user.email`) keeps
+  it, so an admin can undo a change the member did not make.
+- Firebase ends all sign-ins of the account. The page that made the change
+  signs in again by itself; other devices need the new address.
+- It needs the setup above: with no service account there is no fallback, and
+  the page says to try later.
+
 ## Invite-only sign-up
 
 A new account needs an invite. Before the sign-in email is sent,

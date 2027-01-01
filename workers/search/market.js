@@ -43,6 +43,7 @@ import {
 import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError, STATEMENT_NAME } from './pay.js';
 import { autoRefund, catchUpRefunds, refundOrders, refundsEnabled, syncRefund } from './refunds.js';
 import { sendCode, checkCode } from './signin.js';
+import { askEmailChange, changeEmail } from './change-email.js';
 import { connect, connectingApp, connections, disconnect } from './oauth.js';
 
 /* Writes one account may make in a rolling day. Generous for a person
@@ -116,6 +117,8 @@ export async function handleMarket(request, env, respond, later) {
     if (path === '/api/me' && method === 'GET') out = await getMe(ctx);
     else if (path === '/api/me' && method === 'PATCH') out = await patchMe(ctx, await body(request));
     else if (path === '/api/me' && method === 'DELETE') out = await deleteAccount(ctx, expireUnpaid);
+    else if (path === '/api/me/email' && method === 'POST') out = await newEmail(ctx, await body(request));
+    else if (path === '/api/me/email/code' && method === 'POST') out = await newEmailCode(ctx, await body(request));
     else if (path === '/api/me/terms' && method === 'POST') out = await acceptTerms(ctx, await body(request));
     else if (seg[0] === 'me' && seg[1] === 'blocks' && seg[2] && ['PUT', 'DELETE'].includes(method)) out = await setBlock(ctx, write, decodeURIComponent(seg[2]), method === 'PUT');
     else if (path === '/api/reports' && method === 'POST') out = await addReport(ctx, write, newId(), await body(request));
@@ -321,8 +324,7 @@ async function signinCheck(ctx, input) {
  * one, and the site asks Firebase for its own email instead.
  */
 async function signinEmail(ctx, input) {
-  const email = signinAddress(input);
-  if (!/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(email)) throw new HttpError(400, 'invalid email');
+  const email = wellFormed(signinAddress(input));
   await countSignin(ctx);
   if (String(ctx.env.OPEN_SIGNUP || '') !== '1') await maySignIn(ctx, email, input);
   return sendCode(ctx.env, email);
@@ -330,8 +332,7 @@ async function signinEmail(ctx, input) {
 
 /** The code typed back, for a one-time Firebase code to sign in with. */
 async function signinCode(ctx, input) {
-  const code = String(input.code || '');
-  if (!/^\d{6}$/.test(code)) throw new HttpError(400, 'a code is six digits');
+  const code = sixDigits(input);
   const out = await checkCode(ctx.env, String(input.id || '').slice(0, 64), code).catch((err) => {
     console.error('sign-in code', (err && err.message) || err);
     throw new HttpError(502, 'could not sign in just now');
@@ -339,6 +340,29 @@ async function signinCode(ctx, input) {
   if (!out) throw new HttpError(410, 'this code has expired');
   if (!out.oobCode) throw new HttpError(out.left ? 403 : 410, out.left ? 'wrong code: ' + out.left + ' left' : 'this code has expired');
   return out;
+}
+
+/** A code to the address a member wants to sign in with from now on. Counted
+ * with the sign-ins: it too tells whether an address is a member's. */
+async function newEmail(ctx, input) {
+  const email = wellFormed(signinAddress(input));
+  await countSignin(ctx);
+  return askEmailChange(ctx, email);
+}
+
+async function newEmailCode(ctx, input) {
+  return changeEmail(ctx, String(input.id || '').slice(0, 64), sixDigits(input));
+}
+
+function sixDigits(input) {
+  const code = String(input.code || '');
+  if (!/^\d{6}$/.test(code)) throw new HttpError(400, 'a code is six digits');
+  return code;
+}
+
+function wellFormed(email) {
+  if (!/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(email)) throw new HttpError(400, 'invalid email');
+  return email;
 }
 
 function signinAddress(input) {
