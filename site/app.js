@@ -3051,14 +3051,9 @@
   /* Google Books answers a missing cover with a placeholder bitmap rather than
      a 404 — either "image not available" (PNG, 128×170) or a grey striped book
      (JPEG, 128×184). Both are fixed images, so at zoom=1 they are identifiable
-     by size; every lookup is probed there before being upgraded to a larger
-     rendering. A genuine cover of exactly those dimensions is rare and simply
+     by size; every lookup is probed there before being enlarged. A genuine cover of exactly those dimensions is rare and simply
      falls back to a generated one. */
   var GB_PLACEHOLDERS = { '128x170': 1, '128x184': 1 };
-
-  /* The same two at the larger size. Google can have a cover's thumbnail and
-     still answer the larger one with these. */
-  var GB_LARGE_PLACEHOLDERS = { '575x750': 1, '575x829': 1 };
 
   function coverEl(row, large) {
     var wrap = document.createElement('div');
@@ -3101,7 +3096,8 @@
 
     /* The bigger rendering of the very thumbnail on screen: its ISBN can be
        another format's, and Google may have no cover under this record's own.
-       It replaces the thumbnail only once it is known to be a real cover. */
+       It replaces the thumbnail only if it has the same shape, to the pixel:
+       for a few books Google answers with the title page or a blank one. */
     function enlarge() {
       var bigger = largerGoogleCover(img.src);
       if (!bigger) return;
@@ -3111,7 +3107,8 @@
       next.referrerPolicy = 'no-referrer';
       next.addEventListener('load', function () {
         if (next.naturalWidth <= img.naturalWidth) return;
-        if (GB_LARGE_PLACEHOLDERS[next.naturalWidth + 'x' + next.naturalHeight]) return;
+        var height = (next.naturalHeight * img.naturalWidth) / next.naturalWidth;
+        if (Math.abs(height - img.naturalHeight) > 1) return;
         next.classList.add('ready');
         if (img.parentNode) img.parentNode.replaceChild(next, img);
       });
@@ -3201,10 +3198,13 @@
     return 'https://books.google.com/books/content?vid=ISBN' + isbn + '&printsec=frontcover&img=1&zoom=' + zoom;
   }
 
-  /* '' for any address that is not a Google thumbnail. */
+  /* The thumbnail's own picture, 300px wide. Not zoom=2: for more than a
+     quarter of our covers that is "image not available", a blank page or a page
+     from inside the book, in too many sizes to list (docs/covers.md).
+     '' for any address that is not a Google thumbnail. */
   function largerGoogleCover(url) {
     if (!/^https:\/\/books\.google\.com\/books\/content\?/.test(url)) return '';
-    return /[?&]zoom=1(?=&|$)/.test(url) ? url.replace(/([?&]zoom=)1(?=&|$)/, '$12') : '';
+    return /[?&]zoom=1(?=&|$)/.test(url) && !/[?&]w=/.test(url) ? url + '&w=300' : '';
   }
 
   /* A generated cover so every book still reads as a book. */
