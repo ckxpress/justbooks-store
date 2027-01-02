@@ -3992,6 +3992,8 @@
     if (by.length) out.push('<p class="byline">' + by.join('<br>') + '</p>');
     out.push(formatsHtml(book));
     out.push('<div class="shelf-share book-share" role="group" aria-label="分享這本書"></div>');
+    // Under the cover as well, so the description has the page's full width.
+    out.push('</div><div class="detail-wide">');
 
     if (book.description && book.description.text) {
       out.push(
@@ -4008,7 +4010,6 @@
     out.push('<span id="detail-3ook"></span>');
     var isbn = mainIsbn(book);
     if (isbn) {
-      out.push(link('https://openlibrary.org/isbn/' + isbn, 'Open Library'));
       out.push(link('https://www.google.com/search?q=' + encodeURIComponent('ISBN ' + isbn), '網上搜尋'));
     }
     out.push(catalogueLink(book));
@@ -5902,11 +5903,7 @@
     id: '印尼文',
   };
 
-  /**
-   * The library catalogue worth searching depends on where the book was
-   * registered: a Taiwanese ISBN application is not in Hong Kong's public
-   * library, and sending a reader there finds nothing.
-   */
+  /** A Taiwanese book's entry in Taiwan's national ISBN catalogue. */
   function catalogueLink(book) {
     // A grid row carries the dataset as `_ds`; a full record, which is what
     // the detail view has, carries it as `dataset`.
@@ -5919,10 +5916,7 @@
         '全國新書資訊網'
       );
     }
-    return link(
-      'https://www.hkpl.gov.hk/en/search?q=' + encodeURIComponent(book.title || ''),
-      '香港公共圖書館'
-    );
+    return '';
   }
 
   function datasetOf(id) {

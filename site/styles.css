@@ -1259,8 +1259,12 @@ a.tag-link:focus-visible {
 .detail-head {
   display: grid;
   grid-template-columns: 208px minmax(0, 1fr);
-  gap: 34px;
+  gap: 24px 34px;
   align-items: start;
+}
+/* The description and the buttons, across both columns. */
+.detail-wide {
+  grid-column: 1 / -1;
 }
 .detail-head .cover {
   border-radius: 8px;
