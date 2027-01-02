@@ -46,6 +46,14 @@ Only the finished cover is sent, drawn again as two JPEGs, so the place a
 phone writes in its photos stays behind. The API also drops everything from the
 JPEGs it does not need to show them.
 
+## Google's covers
+
+The catalogue keeps the address of Google's thumbnail (`zoom=1`, 128px wide).
+The book's page enlarges it by adding `w=300`, which gives the same picture.
+`zoom=2` does not: of 400 covers sampled on 2 January 2027, 98 were "image not
+available", 6 the same blank page and 18 a strip 48px high. With `w=300` about 8 differed, and all but 2 or 3 of those have
+another shape than the thumbnail, so the page keeps the thumbnail for them.
+
 ## Taking one down
 
 舉報 is under every cover people added. Whoever added it,
