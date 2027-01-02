@@ -1121,16 +1121,19 @@ mark {
   width: 62px;
 }
 .mk-cover .cover-fallback,
+.scan-cand .cover-fallback,
 .grid.list .cover-fallback {
   padding: 6px 5px;
 }
 .mk-cover .cover-fallback .ft,
+.scan-cand .cover-fallback .ft,
 .grid.list .cover-fallback .ft {
   font-size: 9px;
   line-height: 1.2;
   -webkit-line-clamp: 5;
 }
 .mk-cover .cover-fallback .fa,
+.scan-cand .cover-fallback .fa,
 .grid.list .cover-fallback .fa {
   display: none;
 }
@@ -2382,8 +2385,20 @@ a.tag-link:focus-visible {
 #scan-by-hand {
   margin-top: 14px;
 }
+/* The books a photo may be of, each with its cover. */
 a.scan-cand {
+  display: flex;
+  align-items: flex-start;
   text-decoration: none;
+}
+.scan-cand .cover {
+  flex: 0 0 52px;
+}
+.scan-cand-text {
+  min-width: 0;
+}
+.scan-cand-text > span {
+  display: block;
 }
 
 /* The books read off a shelf, each to be ticked. */
@@ -2419,7 +2434,8 @@ a.scan-cand {
   accent-color: var(--accent);
 }
 .scan-book .scan-cand-title,
-.scan-book .scan-cand-meta {
+.scan-book .scan-cand-meta,
+.scan-book .scan-cand-format {
   display: block;
 }
 .scan-book small,
@@ -2656,7 +2672,7 @@ label ~ .scan-sell {
 .scan-cand {
   display: grid;
   grid-template-columns: 1fr auto;
-  grid-template-areas: 'title conf' 'meta conf';
+  grid-template-areas: 'title conf' 'meta conf' 'format conf';
   gap: 1px 12px;
   width: 100%;
   text-align: left;
@@ -2688,6 +2704,10 @@ label ~ .scan-sell {
   grid-area: meta;
   font-size: 12.5px;
   color: var(--text-faint);
+}
+.scan-cand-format {
+  grid-area: format;
+  font-size: 12.5px;
 }
 .scan-conf {
   grid-area: conf;

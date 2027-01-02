@@ -296,6 +296,11 @@
     return row.title || '';
   }
 
+  /** 紙本, EPUB and so on, and which edition: it may be all that tells two books apart. */
+  function formatOf(row) {
+    return [row.format, row.edition].filter(Boolean).join(' · ');
+  }
+
   function altTitle(row) {
     var shown = displayTitle(row);
     if (row.title && row.title !== shown) return row.title;
@@ -2927,7 +2932,7 @@
     if (row.format && state.view !== 'list') {
       var format = document.createElement('p');
       format.className = 'card-format';
-      format.textContent = [row.format, row.edition].filter(Boolean).join(' · ');
+      format.textContent = formatOf(row);
       body.appendChild(format);
     }
 
@@ -2944,7 +2949,7 @@
     if (state.view === 'list') {
       var tags = document.createElement('div');
       tags.className = 'tagrow';
-      if (row.format) tags.appendChild(tag([row.format, row.edition].filter(Boolean).join(' · ')));
+      if (row.format) tags.appendChild(tag(formatOf(row)));
       if (row.classification) {
         tags.appendChild(
           tagLink(
@@ -4346,7 +4351,7 @@
       (said && !(scan.view === 'lost' && canAdd && Shelf.signedIn())
         ? '<p class="scan-lead">照片讀到：' + escapeHtml(said) + '</p>' : '') +
       (scan.view === 'lost' && canAdd ? newBookHtml(read) : '') +
-      '<div id="scan-options">' + optionsHtml(scan.rows) + '</div>' +
+      '<div id="scan-options"></div>' +
       (scan.view === 'which' && canAdd
         ? '<p><a class="btn" id="scan-none" href="' + escapeAttr(addHref(read)) + '">都不是，加入這本新書</a></p>' : '') +
       '<label class="scan-field" for="scan-title">' +
@@ -4359,18 +4364,29 @@
   function optionsHtml(rows) {
     if (!rows.length) return '';
     return '<ul class="scan-cands">' + rows.map(function (row) {
-      return '<li><a class="scan-cand" data-id="' + escapeAttr(row.id) + '" href="' + escapeAttr(BookUrl.href(row)) + '">' + candidateHtml(row) + '</a></li>';
+      return '<li><a class="scan-cand" data-id="' + escapeAttr(row.id) + '" href="' + escapeAttr(BookUrl.href(row)) + '">' +
+        '<span class="scan-cand-text">' + candidateHtml(row) + '</span></a></li>';
     }).join('') + '</ul>';
+  }
+
+  /** Puts the list of optionsHtml in its place, each book with its cover. */
+  function showOptions(rows, none) {
+    var host = document.getElementById('scan-options');
+    host.innerHTML = optionsHtml(rows) || none || '';
+    host.querySelectorAll('.scan-cand').forEach(function (at, i) {
+      at.insertBefore(coverEl(rows[i]), at.firstChild);
+    });
   }
 
   function candidateHtml(row) {
     return '<span class="scan-cand-title">' + escapeHtml(displayTitle(row)) +
       (row.subtitle ? ' <small>' + escapeHtml(row.subtitle) + '</small>' : '') + '</span>' +
-      '<span class="scan-cand-meta">' + escapeHtml(aboutRow(row)) + '</span>';
+      '<span class="scan-cand-meta">' + escapeHtml(aboutRow(row)) + '</span>' +
+      (formatOf(row) ? '<span class="scan-cand-format">' + escapeHtml(formatOf(row)) + '</span>' : '');
   }
 
   function aboutRow(row) {
-    return [(row.authors || []).join('、'), row.publisher, row.year, row.isbn].filter(Boolean).join(' · ');
+    return [(row.authors || []).join('、'), row.publisher, row.year, row.showIsbn || row.isbn].filter(Boolean).join(' · ');
   }
 
   /** The offer to add a book the catalogue lacks: bindWhich puts the form in. */
@@ -4412,6 +4428,7 @@
     if (signIn) signIn.addEventListener('click', function () {
       try { sessionStorage.setItem('market.after', '#/scan'); } catch (e) { /* private mode */ }
     });
+    showOptions(scan.rows);
     document.getElementById('scan-options').addEventListener('click', function (e) {
       var at = e.target.closest('[data-id]');
       if (at && canList()) Market.photographed(at.getAttribute('data-id'));
@@ -4456,9 +4473,8 @@
             return rows;
           });
         }).then(function (rows) {
-          var host = document.getElementById('scan-options');
-          if (mine !== token || !host || !document.body.contains(box)) return;
-          host.innerHTML = optionsHtml(rows) || (box.value.trim() ? '<p class="scan-hint">找不到，再試別的字。</p>' : '');
+          if (mine !== token || !document.body.contains(box)) return;
+          showOptions(rows, box.value.trim() ? '<p class="scan-hint">找不到，再試別的字。</p>' : '');
         }, function (err) {
           var host = document.getElementById('scan-options');
           if (mine === token && host) host.innerHTML = '<p class="scan-warn">' + escapeHtml('搜尋失敗：' + ((err && err.message) || err)) + '</p>';
@@ -4554,7 +4570,7 @@
       (book.rows.length > 1 && !owned
         ? '<select aria-label="其他可能">' + book.rows.map(function (r, n) {
             return '<option value="' + n + '"' + (n === book.pick ? ' selected' : '') + '>' +
-              escapeHtml([displayTitle(r), aboutRow(r)].filter(Boolean).join(' · ')) + '</option>';
+              escapeHtml([displayTitle(r), formatOf(r), aboutRow(r)].filter(Boolean).join(' · ')) + '</option>';
           }).join('') + '</select>'
         : '') +
       sellPlace(row.id) +
@@ -4914,10 +4930,7 @@
               : '<span class="scan-conf low">連字 ' + row._run + '</span>';
           return (
             '<li><button type="button" class="scan-cand" data-pick="' + i + '">' +
-            '<span class="scan-cand-title">' + escapeHtml(displayTitle(row)) + '</span>' +
-            '<span class="scan-cand-meta">' +
-            [row.publisher, row.year, row.isbn].filter(Boolean).map(escapeHtml).join(' · ') +
-            '</span>' + mark + '</button></li>'
+            candidateHtml(row) + mark + '</button></li>'
           );
         })
         .join('') +
