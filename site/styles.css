@@ -2168,6 +2168,120 @@ a.tag-link:focus-visible {
   padding: 40px 0;
 }
 
+/* ---------- the reader's own shelf while it is empty: mockShelf() ---------- */
+.mock-note {
+  color: var(--text-soft);
+  margin: 0 0 28px;
+}
+/* One row of as many books as fit: those that wrap get rows of no height. */
+.mock-shelf {
+  --gap: 20px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  grid-template-rows: auto;
+  grid-auto-rows: 0;
+  column-gap: var(--gap);
+  overflow: hidden;
+  padding-top: 6px; /* room for the first to rise */
+  margin-bottom: 40px;
+}
+/* Each holds its piece of the board, which reaches over the gap to the next. */
+.mock-slot {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  aspect-ratio: 2 / 3;
+  margin-bottom: 8px;
+  min-width: 0;
+}
+.mock-slot::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: calc(100% + var(--gap));
+  height: 8px;
+  background: var(--line-strong);
+}
+.mock-book {
+  position: relative;
+  width: 100%;
+  height: var(--tall);
+  border-radius: 6px 6px 0 0;
+  overflow: hidden;
+  background: linear-gradient(150deg, hsl(var(--hue) 42% 42%), hsl(calc(var(--hue) + 38) 38% 28%));
+  opacity: 0.4;
+}
+/* The spine's shade, as on generated covers, and bars where a title would be. */
+.mock-book::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 5px;
+  background: rgba(0, 0, 0, 0.22);
+}
+.mock-book:not(.first)::after {
+  content: '';
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  width: 56%;
+  height: 28px;
+  background: linear-gradient(#fff 9px, transparent 9px 19px, #fff 19px);
+  opacity: 0.6;
+}
+.mock-book.first {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+  opacity: 1;
+  transition: transform 0.16s ease;
+}
+.mock-book.first:hover {
+  transform: translateY(-4px);
+}
+.mock-book.first:focus-visible {
+  outline-offset: -4px;
+  outline-color: #fff;
+}
+.mock-camera {
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.mock-camera svg {
+  width: 40px;
+  height: 40px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+@media (max-width: 520px) {
+  /* Two rows of two, the second fainter. */
+  .mock-shelf {
+    --gap: 14px;
+    grid-template-columns: 1fr 1fr;
+    grid-auto-rows: auto;
+    row-gap: 22px;
+  }
+  .mock-slot:nth-child(n + 3) {
+    opacity: 0.75;
+  }
+  .mock-slot:nth-child(n + 5) {
+    display: none;
+  }
+}
+
 /* ---------- under a book on a shared shelf: its price ---------- */
 .price-tag {
   display: flex;
