@@ -62,7 +62,7 @@ export function capMail({ name, username, email }, used) {
     subject: says.slice(0, -1),
     text: says + '\n' + who + '\n\n' + more + '\n\n' + href + '\n',
     ...letter('<p style="margin:0 0 8px">' + esc(says) + '<br>' + esc(who) + '</p><p style="margin:0 0 20px">' + more + '</p>' +
-      '<p style="margin:0"><a href="' + href + '" style="color:inherit;font-weight:bold">前往管理</a></p>'),
+      '<p style="margin:0"><a href="' + href + '" style="display:inline-block;padding:10px 20px;border-radius:8px;background:#50E3C2;color:#131313;font-weight:bold;text-decoration:none">前往管理</a></p>'),
   };
 }
 
