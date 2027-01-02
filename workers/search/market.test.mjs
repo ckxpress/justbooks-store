@@ -1674,6 +1674,9 @@ env.OPEN_SIGNUP = '';
   const name = db.prepare("SELECT name FROM users WHERE uid = 'u-photo'").get().name;
   check('the last photo is read, and the admin emailed', r.status === 200 && r.json.left === 0 && box.length === 1 && box[0].to === 'k@example.com' &&
     box[0].subject === name + ' 今天已用完 60 張照片的辨認次數' && box[0].text.includes('https://justbooks.store/#/admin'), box);
+  const username = db.prepare("SELECT username FROM people WHERE uid = 'u-photo'").get().username;
+  check('with who it is', username && [box[0].text, box[0].html].every((t) => t.includes('@' + username + ' · photo@example.com')), box[0].text);
+  check('there too', (await waits())[0].email === 'photo@example.com' && (await waits())[0].username === username);
   check('it is on 管理, and in the dot', (await waits())[0].used === DAILY_PHOTOS && (await call('GET', '/api/me/news', K)).json.admin.open === before + 1);
   check('trying again tells nobody twice, and is not counted', (await readTold()).status === 429 && (await readTold()).status === 429 && box.length === 1 && used() === DAILY_PHOTOS);
   check('a member cannot see or raise it', (await raise(member)).status === 403 && (await call('GET', '/api/admin/photos', member)).status === 403);

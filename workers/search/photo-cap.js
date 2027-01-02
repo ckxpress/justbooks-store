@@ -51,14 +51,17 @@ export async function capReached(ctx, extra) {
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-export function capMail(name, used) {
+/** With who they are, which goes by email only: the iPhone notice passes
+ * through Apple and shows on a locked screen (site/privacy.html). */
+export function capMail({ name, username, email }, used) {
+  const who = (username ? '@' + username + ' · ' : '') + email;
   const says = name.replace(/\s+/g, ' ') + ' 今天已用完 ' + used + ' 張照片的辨認次數。';
   const more = '想讓這位書友今天繼續，請在「管理」按「再加 ' + DAILY_PHOTOS + ' 張」。不處理的話，早上 8 時會自動重設。';
   const href = SITE + '#/admin';
   return {
     subject: says.slice(0, -1),
-    text: says + '\n\n' + more + '\n\n' + href + '\n',
-    ...letter('<p style="margin:0 0 8px">' + esc(says) + '</p><p style="margin:0 0 20px">' + more + '</p>' +
+    text: says + '\n' + who + '\n\n' + more + '\n\n' + href + '\n',
+    ...letter('<p style="margin:0 0 8px">' + esc(says) + '<br>' + esc(who) + '</p><p style="margin:0 0 20px">' + more + '</p>' +
       '<p style="margin:0"><a href="' + href + '" style="color:inherit;font-weight:bold">前往管理</a></p>'),
   };
 }
@@ -71,7 +74,7 @@ function mail(ctx, admins, used) {
     for (const uid of admins) {
       try {
         const to = await env.DB.prepare("SELECT email FROM users WHERE uid = ? AND status = 'active'").bind(uid).first('email');
-        if (to) await env.EMAIL.send({ to, from: FROM, ...capMail(user.name, used) });
+        if (to) await env.EMAIL.send({ to, from: FROM, ...capMail(user, used) });
       } catch (err) {
         console.error('cap email', (err && err.code) || (err && err.message) || err); // never the address
       }
@@ -83,7 +86,7 @@ function mail(ctx, admins, used) {
 /** GET /api/admin/photos: who waits, longest first. */
 export async function waitingCaps({ env }) {
   const res = await env.DB.prepare(
-    'SELECT c.uid, c.extra, c.reached_at, p.name, p.username, p.status FROM photo_caps c JOIN people p ON p.uid = c.uid' +
+    'SELECT c.uid, c.extra, c.reached_at, p.name, p.username, p.email, p.status FROM photo_caps c JOIN people p ON p.uid = c.uid' +
     " WHERE c.reached_at <> '' AND c.day = ? ORDER BY c.reached_at LIMIT 100"
   ).bind(today()).all();
   return {
