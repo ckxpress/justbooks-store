@@ -4012,7 +4012,6 @@
     if (isbn) {
       out.push(link('https://www.google.com/search?q=' + encodeURIComponent('ISBN ' + isbn), '網上搜尋'));
     }
-    out.push(catalogueLink(book));
     out.push('</div>');
     out.push('</div></div>');
 
@@ -5902,31 +5901,6 @@
     th: '泰文',
     id: '印尼文',
   };
-
-  /** A Taiwanese book's entry in Taiwan's national ISBN catalogue. */
-  function catalogueLink(book) {
-    // A grid row carries the dataset as `_ds`; a full record, which is what
-    // the detail view has, carries it as `dataset`.
-    var dataset = datasetOf(book.dataset || book._ds);
-    var region = dataset && dataset.region;
-    if (region === 'Taiwan' || /臺灣|台灣/.test(String(region || ''))) {
-      return link(
-        'https://isbn.ncl.edu.tw/NEW_ISBNNet/main_DisplayBookList.php?Pfile=&FM=1&Ptype=001&searchtext=' +
-          encodeURIComponent(book.title || ''),
-        '全國新書資訊網'
-      );
-    }
-    return '';
-  }
-
-  function datasetOf(id) {
-    if (!manifest || !manifest.datasets) return null;
-    for (var i = 0; i < manifest.datasets.length; i++) {
-      if (manifest.datasets[i].id === id) return manifest.datasets[i];
-    }
-    if (window.Market && id === Market.COMMUNITY_DATASET.id) return Market.COMMUNITY_DATASET;
-    return null;
-  }
 
   function languageName(code) {
     return LANGUAGE_NAMES[code] || code || '';
