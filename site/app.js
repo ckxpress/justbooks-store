@@ -3107,6 +3107,13 @@
     }
 
     function show() {
+      // A book wider than it is tall keeps its shape; the frame is an upright
+      // one and would cut off its sides. Past 2, more likely a bad picture.
+      var shape = img.naturalWidth / img.naturalHeight;
+      if (shape > 1) {
+        wrap.classList.add('wide');
+        wrap.style.setProperty('--shape', Math.min(shape, 2).toFixed(4));
+      }
       img.classList.add('ready');
       var fb = wrap.querySelector('.cover-fallback');
       if (fb) fb.remove();

@@ -982,6 +982,15 @@ button.tab {
   border: 1px solid var(--line);
   transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
+/* A landscape book, as wide as the others. In a grid it stands at the foot of
+   the space an upright one takes, so the titles of a row stay level. */
+.cover.wide {
+  aspect-ratio: var(--shape);
+}
+.grid:not(.list) .cover.wide,
+.mk-trades:not(.list) .cover.wide {
+  margin-top: calc(150% - 100% / var(--shape));
+}
 /* Sits over the generated fallback. It must keep a layout box — a
    display:none image is never "near the viewport", so loading="lazy" would
    never fetch it. */
