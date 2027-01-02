@@ -46,6 +46,12 @@ Only the finished cover is sent, drawn again as two JPEGs, so the place a
 phone writes in its photos stays behind. The API also drops everything from the
 JPEGs it does not need to show them.
 
+## Landscape books
+
+Covers are shown in an upright 2:3 frame, which cuts a little off most. One
+wider than it is tall is shown whole instead, in its own shape (`.cover.wide`),
+known from the picture once it has loaded. Nothing is stored about it.
+
 ## Google's covers
 
 The catalogue keeps the address of Google's thumbnail (`zoom=1`, 128px wide).
