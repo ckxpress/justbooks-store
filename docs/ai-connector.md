@@ -47,6 +47,9 @@ so unlike 新增書目 on the site it waits too when the member is new. A book t
 may be one the catalogue has comes back as `needs_answer`, and is added only if
 sent again with `different_book`. An app cannot send covers or correct books.
 
+`revisions` notes which app sent a list (`app`), by the name the app gives
+itself.
+
 It cannot list, buy or pay, and no tool returns an email, a phone number,
 payout details or an order. One connection may make 3,000 requests a day.
 

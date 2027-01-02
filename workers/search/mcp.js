@@ -387,10 +387,10 @@ async function removeFromShelf(ctx, { books }) {
 /* Members' lists (lists.js), by the rules 批量新增 has on the site. A single
  * book is a list of one, so that a new member's wait for the shop as well. */
 
-async function asMember({ env, uid }) {
+async function asMember({ env, uid, app }) {
   const user = await env.DB.prepare('SELECT * FROM people WHERE uid = ?').bind(uid).first();
   if (!user || user.status !== 'active') throw new ToolError('This account is suspended, so it cannot add books.');
-  return { env, user };
+  return { env, user, app };
 }
 
 const asLine = ({ different_book: sure, ...book }) => ({ ...book, ...(sure ? { new: true } : {}) });
@@ -572,7 +572,7 @@ export async function mcp(request, env, sibling) {
     if (message.id !== undefined) id = message.id;
     const modern = isModern(request, message);
     if (message.id === undefined) return reply(null, 202);
-    const result = await answer({ env, uid: grant.uid, scope: grant.scope, n: grant.n }, message, modern);
+    const result = await answer({ env, uid: grant.uid, app: grant.name, scope: grant.scope, n: grant.n }, message, modern);
     if (modern) Object.assign(result, { resultType: 'complete', _meta: { 'io.modelcontextprotocol/serverInfo': SERVER } });
     return reply({ jsonrpc: '2.0', id, result });
   } catch (err) {

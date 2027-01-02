@@ -155,7 +155,7 @@ export async function addMemberList(ctx, write, newId, input) {
     statements.push(env.DB.prepare('UPDATE member_lists SET n = n + ?1, added = added + ?1 WHERE id = ?2').bind(recs.length, list.id));
     const room = own ? await roomLeft(env, user.uid, had.n) : 0;
     const wanted = (rows) => rows.filter((row, k) => theirs(given[fresh[k][1]]));
-    const rows = await save(ctx, write, newId, recs, 'book.list', () => 'list:' + list.id, listAfter,
+    const rows = await save(ctx, write, newId, recs, 'book.list', () => 'list:' + list.id, (saved) => ({ ...listAfter(saved), ...sentBy(ctx) }),
       { also: (saved) => [...statements, ...wanted(saved).slice(0, room).map((row) => onShelf(env, user.uid, row.id))] });
     fresh.forEach(([, i], k) => { results[i] = { state: 'added', id: rows[k].id }; });
     if (own) {
@@ -171,7 +171,7 @@ export async function addMemberList(ctx, write, newId, input) {
       ...fresh.map(([c, i], k) => env.DB.prepare('INSERT INTO list_books (list, title, sure, doc) VALUES (?, ?, ?, ?)')
         .bind(list.id, c.row.title, c.sure ? 1 : 0, JSON.stringify({ ...c.rec, ...(theirs(given[i]) ? {} : { own: false }), ...(pictures[k] ? { picture: pictures[k] } : {}) })))
     );
-    await write(ctx, 'list.send', 'list:' + list.id, null, { n: recs.length }, statements);
+    await write(ctx, 'list.send', 'list:' + list.id, null, { n: recs.length, ...sentBy(ctx) }, statements);
     fresh.forEach(([, i], k) => { results[i] = { state: 'waiting', sent: true, ...(pictures[k] ? { cover: pictures[k] } : {}) }; });
   }
   return { list: list.id, status: list.status, results, shelved, full };
@@ -179,6 +179,9 @@ export async function addMemberList(ctx, write, newId, input) {
 
 /** Whether a line, or a record that waits, is a book the member has in hand. */
 const theirs = (one) => !one || one.own !== false;
+
+/** Which AI app sent it for them (mcp.js), for the trail; nothing for the site. */
+const sentBy = ({ app }) => (app ? { app } : {});
 
 const listAfter = (recs) => ({ n: recs.length, ids: recs.map((r) => r.id) });
 
