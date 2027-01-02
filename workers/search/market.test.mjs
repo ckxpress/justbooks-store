@@ -2283,11 +2283,11 @@ env.OPEN_SIGNUP = '';
   db.exec("RELEASE later");
 
   check('no icons without contacts', !html.html.includes('scope-contacts'));
-  r = await edit(P, { contacts: { email: 'info@shanfo.example', whatsapp: '9123 4567', signal: 'https://signal.me/#eu/abc_-9', instagram: 'https://www.instagram.com/shan.fo/?hl=en', threads: '@shan.fo', facebook: '' } });
-  check('contacts, tidied', r.status === 200 && JSON.stringify(r.json.contacts) === JSON.stringify({ email: 'info@shanfo.example', whatsapp: '+85291234567', signal: 'https://signal.me/#eu/abc_-9', instagram: 'shan.fo', threads: 'shan.fo' }), r);
+  r = await edit(P, { contacts: { website: 'shanfo.example', email: 'info@shanfo.example', whatsapp: '9123 4567', signal: 'https://signal.me/#eu/abc_-9', instagram: 'https://www.instagram.com/shan.fo/?hl=en', threads: '@shan.fo', facebook: '' } });
+  check('contacts, tidied', r.status === 200 && JSON.stringify(r.json.contacts) === JSON.stringify({ website: 'https://shanfo.example/', email: 'info@shanfo.example', whatsapp: '+85291234567', signal: 'https://signal.me/#eu/abc_-9', instagram: 'shan.fo', threads: 'shan.fo' }), r);
   html = await page('shan-fo');
   const icons = [.../<div class="scope-contacts">([^]*?)<\/div>/.exec(html.html)[1].matchAll(/<a href="([^"]+)" title="([^"]+)"/g)].map((m) => m[2] + ' ' + m[1]);
-  check('are icons on the page, but for the empty ones', icons.join('\n') === ['電郵 mailto:info@shanfo.example', 'WhatsApp https://wa.me/85291234567', 'Signal https://signal.me/#eu/abc_-9',
+  check('are icons on the page, but for the empty ones', icons.join('\n') === ['網站 https://shanfo.example/', '電郵 mailto:info@shanfo.example', 'WhatsApp https://wa.me/85291234567', 'Signal https://signal.me/#eu/abc_-9',
     'Instagram https://www.instagram.com/shan.fo/', 'Threads https://www.threads.com/@shan.fo'].join('\n'), icons);
   r = await edit(P, { contacts: { email: '', facebook: 'fb.com/shanfo' } });
   check('one can be changed or taken away', !('email' in r.json.contacts) && r.json.contacts.facebook === 'shanfo' && r.json.contacts.threads === 'shan.fo' && r.json.slug === 'shan-fo', r);
@@ -2394,11 +2394,11 @@ env.OPEN_SIGNUP = '';
   check('not the name of another author, in the table or not', (await edit(X, { name: '韓麗珠' })).status === 409);
   check('nor abuse', (await edit(X, { description: '仆街' })).status === 400);
 
-  r = await edit(X, { name: '董啟章', slug: 'kai cheung', contacts: { email: 'kc@example.com', instagram: '@kai.cheung', signal: '' } });
+  r = await edit(X, { name: '董啟章', slug: 'kai cheung', contacts: { website: 'http://kc.example/about', email: 'kc@example.com', instagram: '@kai.cheung', signal: '' } });
   html = await page('kai-cheung');
   check('an author has an address of their own and contacts', r.status === 200 && r.json.slug === 'kai-cheung' && r.json.href === '/author/kai-cheung/' && r.json.contacts.instagram === 'kai.cheung' &&
     html.status === 200 && html.html.includes('<h1>董啟章</h1>') && html.html.includes('rel="canonical" href="' + at('kai-cheung') + '"') &&
-    html.html.includes('href="mailto:kc@example.com"') && html.html.includes('href="https://www.instagram.com/kai.cheung/"') && !html.html.includes('title="Signal"'), r);
+    html.html.includes('<a href="http://kc.example/about" title="網站" aria-label="網站" target="_blank"') && html.html.includes('href="mailto:kc@example.com"') && html.html.includes('href="https://www.instagram.com/kai.cheung/"') && !html.html.includes('title="Signal"'), r);
   for (const old of ['董啟璋', '董啓璋', '董啟章', 'dung-kai-cheung']) check(old + ' moves to it', (await page(old)).to === at('kai-cheung'));
   check('a co-author\'s page links to it', (await page('謝曉虹')).html.includes('<a href="/author/kai-cheung/">董啟章</a>'));
   check('so does the site build', (await call('GET', '/api/authors?min=5')).json.authors.some(([name, , slug]) => name === '董啟章' && slug === 'kai-cheung'));

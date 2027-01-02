@@ -44,8 +44,8 @@ shop ends it.
 
 An author's admin sets the **name**, the **address** (`/author/<slug>/`), a
 **photo** (cut square in the browser, a JPEG of 400 px), a **description** of up
-to 1,000 characters and **how to reach them** (email, WhatsApp, Signal,
-Instagram, Threads and Facebook). The rules for each are the publishers'. Two
+to 1,000 characters and **how to reach them** (website, email, WhatsApp,
+Signal, Instagram, Threads and Facebook). The rules for each are the publishers'. Two
 things differ:
 
 - **People with the same name share a page**, so one of them would run it for
