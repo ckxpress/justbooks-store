@@ -84,6 +84,9 @@ file that 匯出書架 saves goes in there too. It differs from a publisher's li
   counts in the dot on their picture until they look. For the admins, waiting lists count on 管理
   ("管理" in [marketplace.md](marketplace.md)).
 
+An AI app that the member allowed to can send a list too:
+[ai-connector.md](ai-connector.md).
+
 ### From BookBuddy
 
 The CSV file that the BookBuddy app exports goes in 批量新增 as it is, or saved
