@@ -2484,12 +2484,12 @@
       return;
     }
     host.innerHTML =
-      '<p>在 Claude、ChatGPT 等 AI 助手新增自訂連接器（custom connector），貼上這個網址，就可以叫它找書和整理你的書架。</p>' +
+      '<p>在 Claude、ChatGPT 等 AI 助手新增自訂連接器（custom connector），貼上這個網址，就可以叫它找書和整理你的書架。你允許的話，它也可以把目錄沒有的書加進去。</p>' +
       '<div class="mk-invite"><input class="mk-invite-link" readonly aria-label="連接器網址" value="' + esc(data.address) + '"><span>' +
       '<button class="linkish" type="button" data-copy="' + esc(data.address) + '">複製</button></span></div>' +
       (data.connections.length ? '<ul class="mk-list">' + data.connections.map(function (c) {
         return '<li><strong>' + esc(c.name) + '</strong>' + (c.host && c.host !== c.name ? ' <span class="mk-faint">' + esc(c.host) + '</span>' : '') +
-          ' <span class="mk-faint">' + esc(when(c.created_at)) + ' 連接</span> ' +
+          ' <span class="mk-faint">' + esc(when(c.created_at)) + ' 連接' + (c.books ? '，可以新增書目' : '') + '</span> ' +
           '<button class="linkish mk-quiet" type="button" data-disconnect="' + esc(c.id) + '">移除</button></li>';
       }).join('') + '</ul>' : '');
     copyButtons(host);
@@ -2515,6 +2515,8 @@
         '<h1>讓「' + esc(app.name) + '」使用你的帳戶？</h1>' +
         '<p>你現在以 <strong>' + esc(r[0].name) + '</strong> 登入。</p>' +
         '<p>它可以：</p><ul><li>搜尋書目和放售中的書</li><li>查看你的書架，包括不公開的</li><li>在你的書架加入或移除書</li></ul>' +
+        '<label class="mk-switch"><input type="checkbox" name="books"> 也讓它新增書目</label>' +
+        '<p class="mk-faint">它可以用你的名義，把目錄沒有的書逐本或整份書單加進去，規則和「批量新增」一樣：你的第一份書單要由義守書店批核，管理員會看到你的登入電郵；批准後，之後的會即時公開。</p>' +
         '<p>它不可以買賣或付款，也看不到你的電郵、手機號碼、收款資料和訂單。</p>' +
         '<p>' + (app.goes
           ? '允許後會前往 <strong>' + esc(app.goes) + '</strong>。'
@@ -2526,7 +2528,7 @@
       buttons.forEach(function (b) {
         b.addEventListener('click', function () {
           var allow = !!b.dataset.allow;
-          busy(buttons, call('POST', '/api/connect', { query: query, allow: allow })).then(function (d) {
+          busy(buttons, call('POST', '/api/connect', { query: query, allow: allow, books: allow && box.querySelector('[name=books]').checked })).then(function (d) {
             // An app outside the browser takes the answer and leaves this page as it is.
             box.innerHTML = '<h1>' + (allow ? '已允許' : '已拒絕') + '</h1><p>正在返回「' + esc(app.name) + '」。如果沒有反應，請自行返回。</p>' +
               '<p><a href="#/me">前往我的帳戶</a></p>';

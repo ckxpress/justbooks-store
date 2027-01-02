@@ -186,8 +186,8 @@ for (const [what, over] of [
 r = await site('POST', '/api/connect', A, { query: ask(), allow: false });
 check('拒絕 tells the app so', r.json.redirect === 'https://claude.ai/api/mcp/auth_callback?state=s1&iss=https%3A%2F%2Fjustbooks.store&error=access_denied', r);
 
-async function agree(tok, over) {
-  const res = await site('POST', '/api/connect', tok, { query: ask(over), allow: true });
+async function agree(tok, over, also) {
+  const res = await site('POST', '/api/connect', tok, { query: ask(over), allow: true, ...also });
   return new URL(res.json.redirect).searchParams.get('code');
 }
 const exchange = (code, over) => form('/mcp/token', {
@@ -228,7 +228,7 @@ check('a notification → 202', r.status === 202);
 r = await send('GET', '/mcp', { authorization: 'Bearer ' + access, accept: 'text/event-stream' });
 check('no stream to listen to → 405', r.status === 405);
 r = await rpc('tools/list', {}, access, { 'mcp-protocol-version': '2025-11-25' });
-check('six tools, all with a title and hints', r.json.result.tools.length === 6 && r.json.result.tools.every((t) => t.title && t.annotations && !t.run), r.json);
+check('ten tools, all with a title and hints', r.json.result.tools.length === 10 && r.json.result.tools.every((t) => t.title && t.annotations && !t.run && !('adds' in t)), r.json);
 
 const meta = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} };
 const modern = (method, params, headers) => rpc(method, { ...params, _meta: meta }, access, { 'mcp-protocol-version': '2026-07-28', 'mcp-method': method, ...headers });
@@ -300,6 +300,82 @@ t = await tool('get_my_shelf', {});
 check('no more than so many a day', /limit for today/.test(t.error), t);
 db.exec("UPDATE mcp_grants SET day = '2020-01-01'");
 check('and again the next', (await tool('get_my_shelf', {})).total === 1);
+
+/* ------------------------------------------------ adding books */
+
+const count = (sql, ...p) => db.prepare('SELECT COUNT(*) AS n FROM ' + sql).get(...p).n;
+t = await tool('add_books', { books: [{ title: '浮城誌異', authors: ['西西'] }] });
+check('an app allowed only the shelf cannot add books, and is told how to', /tick 新增書目/.test(t.error) && count('member_lists') === 0, t);
+for (const name of ['check_books', 'get_my_lists', 'withdraw_list']) {
+  t = await tool(name, name === 'check_books' ? { books: [{ title: 'x' }] } : name === 'withdraw_list' ? { list: 'x' } : {});
+  check('nor ' + name, /tick 新增書目/.test(t.error), t);
+}
+r = await exchange(await agree(A, {}, { books: 'yes' }));
+check('only a tick counts', r.json.scope === 'shelf', r);
+r = await exchange(await agree(A, {}, { books: true }));
+check('ticked, the app has both', r.json.scope === 'shelf books', r);
+const adder = r.json.access_token;
+r = await renew(r.json.refresh_token);
+check('and keeps both when it renews', r.json.scope === 'shelf books', r);
+r = await site('GET', '/api/me/connections', A);
+check('我的帳戶 says which may add books', r.json.connections.filter((c) => c.books).length === 1 && !('scope' in r.json.connections[0]), r.json);
+
+const asA = (name, args) => tool(name, args, adder);
+const line = { title: '浮城誌異', authors: ['西西'], publisher: '洪範', year: 1988, description: '一座浮在半空的城市。' };
+t = await asA('check_books', { books: [line, { title: '香港文學史', authors: ['陳國球'], isbn: '9789620701238' }, { title: '無名書' }, { title: '錯號碼', authors: ['某'], isbn: '9789620701239' }] });
+check('check_books: new, there already, and what is wrong', t.books.map((b) => b.state).join() === 'not_in_catalogue,already_in_catalogue,error,error' &&
+  t.books[1].in_catalogue.url === 'https://justbooks.store/isbn/9789620701238' && /author or a publisher/.test(t.books[2].error) && /wait for the shop/.test(t.new_books_would), t);
+check('and saves nothing', count('member_lists') === 0);
+
+const before = count("shelves WHERE uid = 'a'");
+t = await asA('add_books', { books: [line, { title: '酒徒', authors: ['劉以鬯'], publisher: '獲益', year: 2003 }], on_my_shelf: true });
+const first = t.list;
+check('a first list waits for the shop', t.books[0].state === 'waiting_for_approval' && /waiting/.test(t.list_status) && count("books WHERE title = '浮城誌異'") === 0, t);
+check('one that is there goes on the shelf at once', t.books[1].state === 'already_in_catalogue' && /different_book/.test(t.books[1].note) && t.put_on_shelf === 1 && count("shelves WHERE uid = 'a'") === before + 1, t);
+t = await asA('add_books', { books: [line, { title: '哨鹿', authors: ['西西'], publisher: '素葉' }], list: first });
+check('more go on the same list, and none twice', t.list === first && t.books.map((b) => b.state).join() === 'already_in_a_waiting_list,waiting_for_approval' && count('member_lists') === 1, t);
+t = await asA('add_books', { books: [line], list: first, on_my_shelf: false });
+check('a list is on the shelf or not as a whole', /same for a whole list/.test(t.error), t);
+t = await asA('add_books', { books: [line], list: 'nope' });
+check('no such list', /no such list/.test(t.error), t);
+t = await asA('get_my_lists', {});
+check('get_my_lists: it waits', t.lists.length === 1 && t.lists[0].books === 2 && t.lists[0].still_to_add === 2 && /waiting/.test(t.lists[0].status), t);
+const toB = (await exchange(await agree(B, {}, { books: true }))).json.access_token;
+t = await tool('withdraw_list', { list: first }, toB);
+check('nobody else can take it back', !!t.error && count('list_books') === 2, t);
+t = await tool('add_books', { books: [line], list: first }, toB);
+check('or add to it', /no such list/.test(t.error) && count('list_books') === 2, t);
+
+const K = await token('admin-k', 'k@example.com');
+await site('GET', '/api/me', K);
+r = await site('POST', '/api/admin/lists/' + first, K, { status: 'approved' });
+check('approved by the shop, as the member\'s', r.json.left === 0 && count("books WHERE title IN ('浮城誌異', '哨鹿')") === 2 && count("community_docs WHERE uid = 'a'") === 2 && count("shelves WHERE uid = 'a'") === before + 3, r);
+t = await asA('add_books', { books: [{ title: '像我這樣的一個女子', authors: ['西西'], publisher: '洪範', year: 1984 }] });
+check('their next goes straight in, with its address', t.books[0].state === 'added' && /^https:\/\/justbooks\.store\/isbn\/na\d+$/.test(t.books[0].in_catalogue.url) && t.list_status === 'approved' && t.put_on_shelf === undefined, t);
+check('and not on the shelf unless they said so', count("shelves WHERE uid = 'a'") === before + 3);
+t = await asA('add_books', { books: [{ title: '像我這樣的一個女子：修訂本', authors: ['西西'], publisher: '洪範' }] });
+check('one much like another is asked about', t.books[0].state === 'needs_answer' && t.books[0].may_be[0].title === '像我這樣的一個女子' && !t.list, t);
+t = await asA('add_books', { books: [{ title: '像我這樣的一個女子：修訂本', authors: ['西西'], publisher: '洪範', different_book: true }] });
+check('and added once they say it is another', t.books[0].state === 'added', t);
+
+t = await asA('add_books', { books: [{ title: 'x', price: 5 }] });
+check('what a book cannot have is named', /books\[0\]\.price/.test(t.error), t);
+t = await asA('add_books', { books: [{ title: 'x', authors: '西西' }] });
+check('so is what does not fit', /books\[0\]\.authors should be a list/.test(t.error), t);
+t = await asA('add_books', { books: Array(26).fill(line) });
+check('25 books at a time', /list of 1 to 25/.test(t.error), t);
+db.exec("DELETE FROM accepted_terms WHERE uid = 'b'");
+t = await tool('add_books', { books: [{ title: '我的新書', authors: ['阿乙'] }] }, toB);
+check('not before they accept the terms', /accept the terms/.test(t.error) && count("member_lists WHERE uid = 'b'") === 0, t);
+db.exec(`INSERT INTO accepted_terms VALUES ('b', '${TERMS}', '2026')`);
+t = await tool('add_books', { books: [{ title: '我的新書', authors: ['阿乙'] }] }, toB);
+t = await tool('withdraw_list', { list: t.list }, toB);
+check('a list that waits can be taken back', !!t.withdrawn && count("member_lists WHERE uid = 'b'") === 0 && count('list_books') === 0, t);
+db.exec("UPDATE users SET status = 'suspended' WHERE uid = 'b'");
+t = await tool('add_books', { books: [{ title: '我的新書', authors: ['阿乙'] }] }, toB);
+check('nor when suspended', /suspended/.test(t.error), t);
+db.exec("UPDATE users SET status = 'active' WHERE uid = 'b'; DELETE FROM mcp_grants WHERE scope = 'shelf books' OR refresh_hash IS NULL");
+db.exec("DELETE FROM mcp_grants WHERE created_at > (SELECT MIN(created_at) FROM mcp_grants)");
 
 /* ------------------------------------------------ tokens over time */
 

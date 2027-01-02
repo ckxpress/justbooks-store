@@ -780,7 +780,7 @@ export async function avatarImage(env, id) {
  * and its record land together or not at all. Also the rate limit, the terms
  * and the suspension check, so no write path can forget them.
  */
-async function write(ctx, action, target, before, after, statements) {
+export async function write(ctx, action, target, before, after, statements) {
   const { env, user } = ctx;
   if (user.status !== 'active') throw new HttpError(403, 'this account is suspended');
   const since = new Date(Date.now() - 86400000).toISOString();

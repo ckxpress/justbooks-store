@@ -31,11 +31,30 @@ a `www-authenticate` header.
 | `get_my_shelf` | the member's own shelf, also when it is private |
 | `add_to_my_shelf`, `remove_from_my_shelf` | up to 20 books at a time; not for a suspended member |
 
+If the member also ticks 新增書目 when they connect it:
+
+| Tool | |
+|---|---|
+| `check_books` | whether the catalogue has each of up to 25 books; saves nothing |
+| `add_books` | adds those it lacks, 25 a call; `list` carries a longer list on |
+| `get_my_lists` | the lists the member sent, and what the shop decided |
+| `withdraw_list` | takes back one that still waits |
+
+These are 批量新增 ([adding-books.md](adding-books.md), "A member's list") with
+the same rules: a first list waits under 管理 → 書友的書單, 2,000 books a
+day, and nothing already there is added again. A single book is a list of one,
+so unlike 新增書目 on the site it waits too when the member is new. A book that
+may be one the catalogue has comes back as `needs_answer`, and is added only if
+sent again with `different_book`. An app cannot send covers or correct books.
+
 It cannot list, buy or pay, and no tool returns an email, a phone number,
 payout details or an order. One connection may make 3,000 requests a day.
 
-Tools for publishers, authors and sellers would each get a scope of their own
-beside `shelf`, so that apps connected today do not gain them unasked.
+Adding books is a scope of its own, `books`, beside `shelf`. Only the member's
+tick gives it, whatever the app asks for, and apps connected before do not gain
+it: they have to be removed and connected again. Every app is shown all the
+tools, and one without the scope is told this when it tries. Tools for
+publishers, authors and sellers would each get a scope in the same way.
 
 ## How it works
 

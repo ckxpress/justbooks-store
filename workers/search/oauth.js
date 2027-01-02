@@ -16,7 +16,10 @@
 
 export const ORIGIN = 'https://justbooks.store';
 export const RESOURCE = ORIGIN + '/mcp';
+/* What every connection may do, and what the member may allow besides. */
 export const SCOPE = 'shelf';
+export const BOOKS = 'books';
+const SCOPES = [SCOPE, BOOKS];
 
 const CODE_MINUTES = 5;
 const ACCESS_SECONDS = 3600;
@@ -154,7 +157,7 @@ function register(input) {
     grant_types: ['authorization_code', 'refresh_token'],
     response_types: ['code'],
     token_endpoint_auth_method: 'none',
-    scope: SCOPE,
+    scope: SCOPES.join(' '),
   };
 }
 
@@ -189,7 +192,9 @@ export async function connectingApp({ env }, input) {
   return { app: (await asked(env, input)).app };
 }
 
-/** POST /api/connect { query, allow }: the member's answer, and where to go with it. */
+/** POST /api/connect { query, allow, books }: the member's answer, and where to go
+ * with it. With `books` the app may also add books to the catalogue: theirs to
+ * tick, whatever scopes the app asked for. */
 export async function connect({ env, user }, newId, input) {
   if (user.status !== 'active') throw new ConnectError(403, 'this account is suspended');
   const { client, app, redirect, clientId, challenge, state } = await asked(env, input);
@@ -207,18 +212,21 @@ export async function connect({ env, user }, newId, input) {
     env.DB.prepare(
       'INSERT INTO mcp_grants (id, uid, client_id, name, host, scope, redirect_uri, challenge, code_hash, created_at, renewed_at)' +
       ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    ).bind(newId(), user.uid, clientId, app.name, client.host || app.goes, SCOPE, redirect, challenge, await hash(code), ago(0), ago(0)),
+    ).bind(newId(), user.uid, clientId, app.name, client.host || app.goes, input.books === true ? SCOPES.join(' ') : SCOPE, redirect, challenge, await hash(code), ago(0), ago(0)),
   ]);
   to.searchParams.set('code', code);
   return { redirect: to.href };
 }
 
+/** Whether a connection with this scope may add books to the catalogue. */
+export const mayAdd = (scope) => String(scope).split(' ').includes(BOOKS);
+
 /** GET /api/me/connections */
 export async function connections({ env, user }) {
   const res = await env.DB.prepare(
-    'SELECT id, name, host, created_at, day FROM mcp_grants WHERE uid = ? AND refresh_hash IS NOT NULL AND renewed_at > ? ORDER BY created_at DESC'
+    'SELECT id, name, host, scope, created_at, day FROM mcp_grants WHERE uid = ? AND refresh_hash IS NOT NULL AND renewed_at > ? ORDER BY created_at DESC'
   ).bind(user.uid, ago(IDLE_DAYS * 86400)).all();
-  return { address: RESOURCE, connections: res.results || [] };
+  return { address: RESOURCE, connections: (res.results || []).map(({ scope, ...c }) => ({ ...c, books: mayAdd(scope) })) };
 }
 
 /** DELETE /api/me/connections/<id>: its tokens stop working at once. */
@@ -299,7 +307,7 @@ export async function grantOf(env, access) {
 const AT_RESOURCE = '/.well-known/oauth-protected-resource';
 
 /** The header that tells an app where to begin. */
-export const CHALLENGE = 'Bearer resource_metadata="' + ORIGIN + AT_RESOURCE + '/mcp", scope="' + SCOPE + '"';
+export const CHALLENGE = 'Bearer resource_metadata="' + ORIGIN + AT_RESOURCE + '/mcp", scope="' + SCOPES.join(' ') + '"';
 
 /* Any page may call these: they go by tokens in the request, not by a cookie
  * the browser would add. */
@@ -333,7 +341,7 @@ export async function oauth(request, env) {
         resource: RESOURCE,
         resource_name: '義守書店 Just Books',
         authorization_servers: [ORIGIN],
-        scopes_supported: [SCOPE],
+        scopes_supported: SCOPES,
         bearer_methods_supported: ['header'],
         resource_policy_uri: ORIGIN + '/privacy',
       }, 200, 'public, max-age=3600');
@@ -351,7 +359,7 @@ export async function oauth(request, env) {
         code_challenge_methods_supported: ['S256'],
         token_endpoint_auth_methods_supported: ['none'],
         revocation_endpoint_auth_methods_supported: ['none'],
-        scopes_supported: [SCOPE],
+        scopes_supported: SCOPES,
         client_id_metadata_document_supported: true,
         authorization_response_iss_parameter_supported: true,
       }, 200, 'public, max-age=3600');

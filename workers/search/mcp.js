@@ -1,7 +1,8 @@
 /**
  * https://justbooks.store/mcp: what an AI app can do for the member who
  * connected it (oauth.js), over the Model Context Protocol. The tools search
- * the catalogue and keep 我的書架; docs/ai-connector.md says how to add one.
+ * the catalogue, keep 我的書架 and, if the member allows it, add books the
+ * catalogue lacks; docs/ai-connector.md says how to add one.
  *
  * Written out here rather than with the SDK, as this repository installs
  * nothing: one POST is one question and one JSON answer. It speaks the
@@ -14,10 +15,11 @@ import ScopePath from '../../site/scope-path.js';
 import Tokenize from '../../site/tokenize.js';
 import { asBooks, COLUMNS, findBook, inflate, isbnSearch, withPaths } from './book.js';
 import { buildWhere, heldFirstPage, published } from './index.js';
-import { shelve, SHELF_MAX } from './lists.js';
-import { copiesFor } from './market.js';
+import { LIST_BODY, LIST_ROWS } from './books.js';
+import { addMemberList, MEMBER_BOOKS_DAILY, myLists, shelve, SHELF_MAX, withdrawList } from './lists.js';
+import { copiesFor, newId, write } from './market.js';
 import { bearer } from './auth.js';
-import { CHALLENGE, grantOf, OPEN, ORIGIN } from './oauth.js';
+import { CHALLENGE, grantOf, mayAdd, OPEN, ORIGIN } from './oauth.js';
 
 const MODERN = ['2026-07-28'];
 const LEGACY = ['2025-11-25', '2025-06-18', '2025-03-26'];
@@ -31,7 +33,7 @@ const INSTRUCTIONS =
 
 /* Requests one connection may make in a day (UTC). */
 export const DAILY_REQUESTS = 3000;
-const BODY_CHARS = 64 * 1024;
+const BODY_CHARS = LIST_BODY;
 const BOOKS_MAX = 20;
 const all = (env, sql, ...params) => env.DB.prepare(sql).bind(...params).all().then((r) => r.results || []);
 
@@ -46,6 +48,28 @@ const page = (max, usual) => ({
   limit: { type: 'integer', minimum: 1, maximum: max, default: usual },
   offset: { type: 'integer', minimum: 0, maximum: 10000, default: 0, description: 'How many to skip: `next_offset` from the page before.' },
 });
+/* A line of a list, as buildCommunityRecord() in record.js takes it. */
+const words = (maxLength, description) => ({ type: 'string', maxLength, description });
+const LINE = {
+  type: 'object',
+  properties: {
+    title: { ...words(300, 'As printed, without the subtitle.'), minLength: 1 },
+    subtitle: words(300),
+    authors: { type: 'array', items: { ...words(120), minLength: 1 }, minItems: 1, maxItems: 10, description: 'One name each.' },
+    contributors: words(500, 'Translators, editors and illustrators with what they did, for example 王強 譯；李明 編.'),
+    publisher: words(200),
+    year: { type: 'integer', minimum: 1400, maximum: 2100, description: 'Of this edition.' },
+    isbn: words(40, '10 or 13 digits. Leave it out if the source gives none.'),
+    series: words(200),
+    volume: words(40, 'Its number in the series.'),
+    language: words(8, 'Such as zh, en or ja. Guessed from the title if left out.'),
+    description: words(2000, 'The publisher\'s own text about the book, if the source has it. Never one you wrote.'),
+    different_book: { type: 'boolean', description: 'True only after an earlier answer showed books much like this one and it is none of them.' },
+  },
+  required: ['title'],
+  additionalProperties: false,
+};
+const LINES = { type: 'array', items: LINE, minItems: 1, maxItems: LIST_ROWS };
 const reads = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 
 const TOOLS = [{
@@ -107,18 +131,63 @@ const TOOLS = [{
   inputSchema: { type: 'object', properties: { books: BOOKS }, required: ['books'], additionalProperties: false },
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   run: removeFromShelf,
+}, {
+  name: 'check_books',
+  title: '核對書單',
+  description: 'Whether the catalogue already has each of up to ' + LIST_ROWS + ' books, before add_books. Saves nothing. Use it to show the member what a list would add.',
+  inputSchema: { type: 'object', properties: { books: LINES }, required: ['books'], additionalProperties: false },
+  annotations: reads,
+  adds: true,
+  run: checkBooks,
+}, {
+  name: 'add_books',
+  title: '加入新書到目錄',
+  description: 'Add books the catalogue lacks, in the member\'s name, up to ' + LIST_ROWS + ' a call and ' + MEMBER_BOOKS_DAILY + ' a day. ' +
+    'The catalogue is public: add only what the member asked for, with details from a source you have read, and leave out what it does not say. ' +
+    'Each needs a title, and an author or a publisher. For a longer list, call again with the `list` from the first answer, one call after another, so that it stays one list. ' +
+    'A member\'s first list waits until the shop approves it. Books already there are not added again, and those marked needs_answer are not added until sent again: ask the member if you cannot tell.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      books: LINES,
+      list: { type: 'string', maxLength: 60, description: 'The `list` from an earlier answer, to add more to it.' },
+      on_my_shelf: { type: 'boolean', description: 'True if the member owns these books: they also go on their shelf. False if left out. The same for a whole list.' },
+    },
+    required: ['books'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  adds: true,
+  run: addBooks,
+}, {
+  name: 'get_my_lists',
+  title: '查看我上載的書單',
+  description: 'The last 20 lists of books the member sent, here or on the website: whether each waits, was approved or was refused, and why.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  annotations: reads,
+  adds: true,
+  run: sentLists,
+}, {
+  name: 'withdraw_list',
+  title: '撤回書單',
+  description: 'Take back a list that still waits for approval, with all its books. Only when the member asked for it. Books already in the catalogue can only be removed by the shop.',
+  inputSchema: { type: 'object', properties: { list: { type: 'string', minLength: 1, maxLength: 60 } }, required: ['list'], additionalProperties: false },
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  adds: true,
+  run: takeBack,
 }];
 
-const LISTED = TOOLS.map(({ run, ...tool }) => tool);
+/* Everyone is shown them all: `adds` are those the member allows separately. */
+const LISTED = TOOLS.map(({ run, adds, ...tool }) => tool);
 
 /** The arguments a tool was given, checked against its own schema. */
-function checked({ inputSchema: { properties, required = [] } }, given) {
+function checked({ properties, required = [] }, given, within = '') {
   if (given === undefined || given === null) given = {};
-  if (typeof given !== 'object' || Array.isArray(given)) throw new ToolError('arguments should be an object');
-  for (const key of required) if (given[key] === undefined) throw new ToolError(key + ' is required');
+  if (typeof given !== 'object' || Array.isArray(given)) throw new ToolError((within || 'arguments') + ' should be an object');
+  for (const key of required) if (given[key] === undefined) throw new ToolError(within + key + ' is required');
   const out = {};
-  for (const [key, spec] of Object.entries(properties)) out[key] = given[key] === undefined || given[key] === null ? spec.default : value(key, spec, given[key]);
-  for (const key of Object.keys(given)) if (!properties[key]) throw new ToolError('there is no argument ' + key);
+  for (const [key, spec] of Object.entries(properties)) out[key] = given[key] === undefined || given[key] === null ? spec.default : value(within + key, spec, given[key]);
+  for (const key of Object.keys(given)) if (!properties[key]) throw new ToolError('there is no argument ' + within + key);
   return out;
 }
 
@@ -131,7 +200,12 @@ function value(key, spec, v) {
   }
   if (spec.type === 'array') {
     if (!Array.isArray(v) || !v.length || v.length > spec.maxItems) throw new ToolError(key + ' should be a list of 1 to ' + spec.maxItems);
-    return v.map((one) => value(key, spec.items, one));
+    return v.map((one, i) => value(spec.items.type === 'object' ? key + '[' + i + ']' : key, spec.items, one));
+  }
+  if (spec.type === 'object') return checked(spec, v, key + '.');
+  if (spec.type === 'boolean') {
+    if (typeof v !== 'boolean') throw new ToolError(key + ' should be true or false');
+    return v;
   }
   if (typeof v !== 'string' || v.length > spec.maxLength || (spec.minLength && !v.trim())) throw new ToolError(key + ' should be text of up to ' + spec.maxLength + ' characters');
   return v.trim();
@@ -304,6 +378,91 @@ async function removeFromShelf(ctx, { books }) {
   return { removed, was_not_there: absent, ...missing(looked) };
 }
 
+/* ------------------------------------------------------- books to add */
+
+/* Members' lists (lists.js), by the rules 批量新增 has on the site. A single
+ * book is a list of one, so that a new member's wait for the shop as well. */
+
+async function asMember({ env, uid }) {
+  const user = await env.DB.prepare('SELECT * FROM people WHERE uid = ?').bind(uid).first();
+  if (!user || user.status !== 'active') throw new ToolError('This account is suspended, so it cannot add books.');
+  return { env, user };
+}
+
+const asLine = ({ different_book: sure, ...book }) => ({ ...book, ...(sure ? { new: true } : {}) });
+
+const STATES = { new: 'not_in_catalogue', added: 'added', have: 'already_in_catalogue', similar: 'needs_answer', error: 'error' };
+
+/** What addMemberList() said of each line, for an app to read. */
+async function told(env, books, results) {
+  const added = results.filter((r) => r.state === 'added').map((r) => r.id);
+  const rows = [
+    ...results.filter((r) => r.book).map((r) => r.book),
+    ...(added.length ? await all(env, 'SELECT ' + COLUMNS + ' FROM books b WHERE b.id IN (' + holes(added) + ')', ...added) : []),
+  ];
+  const known = new Map(rows.length ? (await withPaths(env, rows)).map((row) => [row.id, bookOf(row)]) : []);
+  return results.map((r, i) => ({
+    title: books[i].title,
+    state: r.state === 'waiting' ? (r.sent ? 'waiting_for_approval' : 'already_in_a_waiting_list') : STATES[r.state],
+    ...(r.error ? { error: r.error } : {}),
+    ...(r.book || r.id ? { in_catalogue: known.get(r.book ? r.book.id : r.id) } : {}),
+    ...(r.guess ? { note: 'Matched by its ISBN, or by its title and a name. If it is another book, send it again with different_book: true.' } : {}),
+    ...(r.state === 'similar' ? {
+      ...(r.similar.length ? { may_be: r.similar.map((row) => bookOf(row)) } : {}),
+      ...(r.repeats === undefined ? {} : { repeats: 'books[' + r.repeats + '] of this call' }),
+      note: 'If it is another book, send it again with different_book: true. If not, leave it out.',
+    } : {}),
+  }));
+}
+
+async function checkBooks(ctx, { books }) {
+  const member = await asMember(ctx);
+  const { status, results } = await addMemberList(member, write, newId, { books: books.map(asLine) });
+  return { books: await told(ctx.env, books, results), new_books_would: status === 'approved' ? 'be added at once' : 'wait for the shop to approve this member\'s first list' };
+}
+
+async function addBooks(ctx, { books, list, on_my_shelf: shelf }) {
+  const member = await asMember(ctx);
+  let own = !!shelf;
+  if (list) {
+    const began = await ctx.env.DB.prepare('SELECT own FROM member_lists WHERE id = ? AND uid = ?').bind(list, ctx.uid).first();
+    if (!began) throw new ToolError('This member has no such list.');
+    if (shelf !== undefined && shelf !== !!began.own) throw new ToolError('on_my_shelf is the same for a whole list. Leave out `list` to start another.');
+    own = !!began.own;
+  }
+  const done = await addMemberList(member, write, newId, { books: books.map(asLine), list, own, save: true });
+  return {
+    ...(done.list ? { list: done.list, list_status: LIST_STATES[done.status] } : {}),
+    books: await told(ctx.env, books, done.results),
+    ...(own ? { put_on_shelf: done.shelved } : {}),
+    ...(done.full ? { shelf_full: 'The shelf holds ' + SHELF_MAX + ' books, so some were not put on it.' } : {}),
+  };
+}
+
+const LIST_STATES = { open: 'waiting for the shop to approve it', approved: 'approved', refused: 'refused', hidden: 'removed by the shop' };
+
+async function sentLists(ctx) {
+  const { lists } = await myLists(await asMember(ctx));
+  return {
+    lists: lists.map((l) => ({
+      list: l.id, status: LIST_STATES[l.status], sent: l.created_at, books: l.n, added: l.added, still_to_add: l.left,
+      ...(l.note ? { reason: l.note } : {}),
+    })),
+  };
+}
+
+async function takeBack(ctx, { list }) {
+  await withdrawList(await asMember(ctx), list);
+  return { withdrawn: list };
+}
+
+/** What the site's own code refused, in words for the app, or null if it broke. */
+function refusal(err) {
+  if (err instanceof ToolError) return err.message;
+  if (!(err && err.status >= 400 && err.status < 500)) return null;
+  return err.message === 'accept the terms first' ? 'The member has to accept the terms first: on ' + ORIGIN + ', signed in.' : err.message;
+}
+
 /* ---------------------------------------------------------------- protocol */
 
 const VERSION_KEY = 'io.modelcontextprotocol/protocolVersion';
@@ -368,9 +527,13 @@ async function callTool(ctx, { name, arguments: given }) {
   const said = (text, isError) => ({ content: [{ type: 'text', text }], isError });
   try {
     if (ctx.n > DAILY_REQUESTS) throw new ToolError('This connection has reached its limit for today. Try again tomorrow.');
-    return said(JSON.stringify(await tool.run(ctx, checked(tool, given))), false);
+    if (tool.adds && !mayAdd(ctx.scope)) {
+      throw new ToolError('The member has not allowed this app to add books. To allow it, they remove the app under 連接 AI 助手 on ' + ORIGIN + '/#/me, connect it again, and tick 新增書目 on the page that asks.');
+    }
+    return said(JSON.stringify(await tool.run(ctx, checked(tool.inputSchema, given))), false);
   } catch (err) {
-    if (err instanceof ToolError) return said(err.message, true);
+    const why = refusal(err);
+    if (why) return said(why, true);
     console.error('mcp', name, err && err.message);
     return said('Something went wrong at justbooks.store. Try again in a moment.', true);
   }
@@ -405,7 +568,7 @@ export async function mcp(request, env, sibling) {
     if (message.id !== undefined) id = message.id;
     const modern = isModern(request, message);
     if (message.id === undefined) return reply(null, 202);
-    const result = await answer({ env, uid: grant.uid, n: grant.n }, message, modern);
+    const result = await answer({ env, uid: grant.uid, scope: grant.scope, n: grant.n }, message, modern);
     if (modern) Object.assign(result, { resultType: 'complete', _meta: { 'io.modelcontextprotocol/serverInfo': SERVER } });
     return reply({ jsonrpc: '2.0', id, result });
   } catch (err) {
