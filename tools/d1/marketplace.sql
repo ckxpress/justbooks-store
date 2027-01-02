@@ -509,6 +509,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_author_claims_admin ON author_claims(autho
 CREATE INDEX IF NOT EXISTS idx_author_claims_author ON author_claims(author, status);
 CREATE INDEX IF NOT EXISTS idx_author_claims_status ON author_claims(status, created_at);
 
+-- Authors' pages that link to the page of the member who runs them, and back.
+-- Only the member turns it on. It ends with the claim.
+CREATE TABLE IF NOT EXISTS shown_authors (
+  claim TEXT PRIMARY KEY,                 -- author_claims.id
+  uid TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_shown_authors_uid ON shown_authors(uid);
+
 CREATE TABLE IF NOT EXISTS author_pages (
   author TEXT PRIMARY KEY,
   name TEXT NOT NULL DEFAULT '',

@@ -68,14 +68,14 @@ add('[s.n.]', 3);
 add('1984', 1);
 
 let r = await get('一本書店');
-check('a page before the table is made', r.status === 200 && r.html.includes('<h1>一本書店 '), r.status);
+check('a page before the table is made', r.status === 200 && r.html.includes('<h1>一本書店</h1>'), r.status);
 makeTable();
 check('a second run has nothing to write', makeTable().sql.length === 0);
 
 r = await get('突破出版社');
 check('a publisher\'s page', r.status === 200 && r.html.includes('<link rel="canonical" href="' + at('突破出版社') + '"'), r.status);
 const ids = (html) => JSON.parse(/id="scope-rows">([^]*?)<\/script>/.exec(html)[1]).map((b) => b.id);
-check('counts every spelling', r.html.includes('<strong>75</strong> 筆書目，第 1 頁，共 2 頁') && ids(r.html).length === 50);
+check('counts every spelling', r.html.includes('<strong>75</strong> · 第 1 頁，共 2 頁') && ids(r.html).length === 50);
 check('and leads to the next page', r.html.includes('href="/publisher/' + encodeURIComponent('突破出版社') + '/2">下一頁') && !r.html.includes('上一頁') && !r.html.includes('顯示全部'));
 check('and it links to others', /scope-near[^]*一本書店/.test(r.html));
 const first = ids(r.html);
@@ -102,7 +102,7 @@ db.exec("SAVEPOINT merged");
 db.exec("UPDATE books SET isbn = '9789888392001', title = '書 1' WHERE id = 'hkpl-2025:2'");
 db.exec("INSERT INTO editions VALUES ('hkpl-2025:3', 'hkpl-2025:3'), ('hkpl-2025:4', 'hkpl-2025:3')");
 r = await get('突破出版社');
-check('a book is one of the fifty, however many records it has', ids(r.html).length === 50 && r.html.includes('<strong>73</strong> 筆書目，第 1 頁'), ids(r.html).length);
+check('a book is one of the fifty, however many records it has', ids(r.html).length === 50 && r.html.includes('<strong>73</strong> · 第 1 頁'), ids(r.html).length);
 r = await get('', 'GET', encodeURIComponent('突破出版社') + '/2');
 check('and the last page has what is left', ids(r.html).length === 23, ids(r.html).length);
 db.exec("ROLLBACK TO merged");
@@ -112,7 +112,7 @@ check('another spelling moves', r.status === 301 && r.to === at('突破出版社
 r = await get('', 'GET', encodeURIComponent('突破出版社'));
 check('so does an address without the last slash', r.status === 301 && r.to === at('突破出版社'), r);
 r = await get('一本書店');
-check('one book is enough', r.status === 200 && r.html.includes('<strong>1</strong> 筆書目'), r.status);
+check('one book is enough', r.status === 200 && r.html.includes('<strong>1</strong>'), r.status);
 
 r = await get('', 'GET', "O'Reilly-b-Sons-b-%2C-Inc./");
 check('an unknown address is a 404 that opens the app', r.status === 404 && r.html.includes('app.js') && r.html.includes('noindex'), r.status);
@@ -122,7 +122,7 @@ check('a hostile name stays text', r.status === 200 && !r.html.includes('<b>Sons
 r = await get('', 'GET', encodeURIComponent(slug).replace(/%2C/g, ',') + '/');
 check('however it is encoded', r.status === 200, r);
 r = await get('1984');
-check('a name that is a number is not a page number', r.status === 200 && r.html.includes('<h1>1984 '), r.status);
+check('a name that is a number is not a page number', r.status === 200 && r.html.includes('<h1>1984</h1>'), r.status);
 r = await get('', 'GET', '1984');
 check('without the last slash either', r.status === 301 && r.to === at('1984'), r);
 r = await get('[s.n.]');
@@ -145,8 +145,8 @@ for (const typed of ['Kubrick', 'KUBRICK']) {
 r = await get('', 'GET', 'Kubrick/2', '?utm_source=news');
 check('with the rest of the address', r.status === 301 && r.to === at('kubrick') + '2?utm_source=news', r.to);
 r = await get('kubrick');
-check('which does not move, and shows the name as it is', r.status === 200 && r.html.includes('<h1>Kubrick ') && r.html.includes('rel="canonical" href="' + at('kubrick') + '"'), r.status);
-check('names that differ only in capitals are one publisher', (await get('page-press')).html.includes('<strong>3</strong> 筆書目') && (await get('PAGE-Press')).to === at('page-press'));
+check('which does not move, and shows the name as it is', r.status === 200 && r.html.includes('<h1>Kubrick</h1>') && r.html.includes('rel="canonical" href="' + at('kubrick') + '"'), r.status);
+check('names that differ only in capitals are one publisher', (await get('page-press')).html.includes('<strong>3</strong>') && (await get('PAGE-Press')).to === at('page-press'));
 db.exec("UPDATE publishers SET slug = 'Kubrick' WHERE name = 'Kubrick'");
 check('also until the table has the small letters', (await get('kubrick')).status === 200);
 makeTable();

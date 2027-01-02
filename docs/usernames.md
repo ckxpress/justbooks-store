@@ -17,6 +17,11 @@ A member's public page is `justbooks.store/@<username>`. The design is
 - A picture is optional. The browser crops it to a 256 px square JPEG, so the
   original, and any location in it, is never uploaded.
 
+The top of the page is the same as an author's and a publisher's
+(`site/page-head.js`): the tag under the name, 書友, 作者 or 出版者, says which it
+is. A member who runs an author's page can have the two link to each other
+([author-pages.md](author-pages.md#the-authors-own-member-page)).
+
 `usernames` holds every name ever given; its keys are what enforce "unique" and
 "once". `tools/d1/marketplace.sql` gives one to members from before usernames,
 and the Worker to anyone new. Pictures are in `avatars`, served from

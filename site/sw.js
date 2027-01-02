@@ -61,6 +61,7 @@ var SHELL = [
   'book-url.js',
   'author-names.js',
   'user-url.js',
+  'page-head.js',
   'schema.js',
   'auth-config.js',
   'sf-points.js',
