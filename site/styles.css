@@ -982,7 +982,7 @@ button.tab {
   border: 1px solid var(--line);
   transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
-/* A landscape book, as wide as the others. In a grid it stands at the foot of
+/* A landscape or square book, as wide as the others. In a grid it stands at the foot of
    the space an upright one takes, so the titles of a row stay level. */
 .cover.wide {
   aspect-ratio: var(--shape);

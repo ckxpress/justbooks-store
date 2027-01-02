@@ -3107,10 +3107,11 @@
     }
 
     function show() {
-      // A book wider than it is tall keeps its shape; the frame is an upright
-      // one and would cut off its sides. Past 2, more likely a bad picture.
+      // A landscape or square book keeps its shape; the frame is an upright
+      // one and would cut off its sides. From 0.9, as photos of a square one
+      // are seldom exactly square. Past 2, more likely a bad picture.
       var shape = img.naturalWidth / img.naturalHeight;
-      if (shape > 1) {
+      if (shape >= 0.9) {
         wrap.classList.add('wide');
         wrap.style.setProperty('--shape', Math.min(shape, 2).toFixed(4));
       }
