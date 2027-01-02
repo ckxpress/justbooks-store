@@ -1,7 +1,7 @@
 {
   "api": "https://jimbocho-search.likerland.workers.dev",
-  "generatedAt": "2026-12-31T10:04:56.412Z",
-  "totalBooks": 463959,
+  "generatedAt": "2027-01-02T09:50:39.233Z",
+  "totalBooks": 463960,
   "datasets": [
     {
       "id": "3ook",
@@ -16,7 +16,7 @@
       "region": "香港",
       "year": null,
       "adapter": "3ook",
-      "count": 2791,
+      "count": 2792,
       "files": {
         "index": [
           "3ook.index.0.json"
@@ -33,15 +33,15 @@
           "file": "cache/3ook-feed.json",
           "quarter": "",
           "language": "",
-          "count": 2791
+          "count": 2792
         }
       ],
       "stats": {
-        "withIsbn": 1697,
+        "withIsbn": 1698,
         "classifications": 0,
         "publishers": 211,
         "languages": {
-          "zh": 2498,
+          "zh": 2499,
           "en": 96,
           "ja": 2,
           "und": 1
@@ -74,7 +74,7 @@
         ],
         "topClassifications": []
       },
-      "importedAt": "2026-12-31T10:04:56.402Z"
+      "importedAt": "2027-01-02T09:50:39.232Z"
     },
     {
       "id": "kubrick",
@@ -3497,7 +3497,7 @@
   "db": {
     "file": "books.db",
     "bytes": 519761920,
-    "md5": "2b722207ec6160255c6c4597e443abfe",
+    "md5": "464c7caf9234f053b5aadcd24a43b534",
     "pageSize": 4096,
     "chunkBytes": 32768,
     "maxReadBytes": 262144,
@@ -3506,8 +3506,8 @@
       "rowid": 1,
       "id": "3ook:0x72975656955cc29df8ccfd0d0fe82e643d79663f"
     },
-    "builtAt": "2026-12-31T10:06:07.926Z",
-    "url": "https://db.jimbocho.app/books-2b722207.db"
+    "builtAt": "2027-01-02T09:51:45.965Z",
+    "url": "https://db.jimbocho.app/books-464c7caf.db"
   },
   "firstPage": {
     "file": "firstpage.json",
