@@ -647,10 +647,30 @@
     return coverEl(mapSqlRow(row));
   };
 
-  /** The large cover of a book that has just been given one, which its records
-      `ids` have from now on wherever they are shown. */
-  window.BookCover.added = function (book, ids, url) {
-    ids.forEach(function (id) { newCovers[id] = url; });
+  /** The records `ids` have just been given the cover at `url`, and show it from
+      now on. `soon` fetches the picture ahead, to be there when they do. */
+  window.BookCover.added = function (ids, url, soon) {
+    if (soon) {
+      var img = document.createElement('img');
+      img.referrerPolicy = 'no-referrer';
+      img.src = url;
+    }
+    keepNewCovers(function (all) {
+      ids.forEach(function (id) { all[id] = { url: url, at: Date.now() }; });
+    });
+    var grid = document.getElementById('shelf-grid');
+    if (grid && grid.recover) grid.recover(ids);
+  };
+
+  /** And the one at `url` was taken down. */
+  window.BookCover.removed = function (url) {
+    keepNewCovers(function (all) {
+      Object.keys(all).forEach(function (id) { if (all[id].url === url) delete all[id]; });
+    });
+  };
+
+  /** The large cover of `book`, which was just given the one at `url`. */
+  window.BookCover.large = function (book, url) {
     return bigCover(Object.assign({}, book, { cover: { url: url } }));
   };
 
@@ -3198,26 +3218,50 @@
   /* The same for the English titles: M is about 180px wide, L up to 500. */
   var OPENLIBRARY_COVER = /^https:\/\/covers\.openlibrary\.org\/b\/id\/\d+-M\.jpg$/;
 
-  /* Those added since the page opened, by record: an answer kept by the browser
-     may not know of them for some minutes. */
+  /* Covers added on this device a short while ago, by record, as { url, at }.
+     An answer of the API is kept for five minutes by Cloudflare and for five
+     more by the browser, so lists may not know of a cover for ten. Kept in
+     localStorage, since adding one on a book's page loads that page afresh. */
+  var NEW_COVERS = 'covers.new';
+  var NEW_COVER_FOR = 15 * 60 * 1000;
   var newCovers = {};
+  keepNewCovers(function () {});
+
+  /** Changes them, here and in storage, where another tab may have added some. */
+  function keepNewCovers(change) {
+    var all = null;
+    try { all = JSON.parse(localStorage.getItem(NEW_COVERS) || 'null'); } catch (e) { /* none */ }
+    all = Object.assign({}, newCovers, all);
+    Object.keys(all).forEach(function (id) { if (!isNew(all[id])) delete all[id]; });
+    change(all);
+    newCovers = all;
+    try {
+      if (Object.keys(all).length) localStorage.setItem(NEW_COVERS, JSON.stringify(all));
+      else localStorage.removeItem(NEW_COVERS);
+    } catch (e) { /* full or private: until the page closes */ }
+  }
+
+  function isNew(added) { return !!added && Date.now() - added.at < NEW_COVER_FOR; }
+
+  /** The address of a record's cover: the one just added, or what the answer says. */
+  function coverOf(id, url) { return isNew(newCovers[id]) ? newCovers[id].url : url || ''; }
 
   /* Added on the site (workers/search/covers.js): the small one is 320px wide. */
   var ADDED_COVER = /\/api\/covers\/[0-9a-z]+\.jpg$/;
 
   function coverSources(row, large) {
-    if (!row.cover && newCovers[row.id]) return [newCovers[row.id]];
-    if (row.cover) {
-      if (large && ADDED_COVER.test(row.cover)) {
-        return [row.cover.replace(/\.jpg$/, '-L.jpg'), row.cover];
+    var cover = coverOf(row.id, row.cover);
+    if (cover) {
+      if (large && ADDED_COVER.test(cover)) {
+        return [cover.replace(/\.jpg$/, '-L.jpg'), cover];
       }
-      if (large && THREEOOK_THUMB.test(row.cover)) {
-        return [row.cover.replace(/width=300$/, 'width=600'), row.cover];
+      if (large && THREEOOK_THUMB.test(cover)) {
+        return [cover.replace(/width=300$/, 'width=600'), cover];
       }
-      if (large && OPENLIBRARY_COVER.test(row.cover)) {
-        return [row.cover.replace(/-M\.jpg$/, '-L.jpg'), row.cover];
+      if (large && OPENLIBRARY_COVER.test(cover)) {
+        return [cover.replace(/-M\.jpg$/, '-L.jpg'), cover];
       }
-      return [row.cover];
+      return [cover];
     }
     // When the build has already resolved covers, a record without one is
     // known not to have one. Probing again per visitor would mean two failed
@@ -3734,6 +3778,8 @@
       }
       var book = found.book;
       var ids = found.same.map(function (r) { return r.id; });
+      var cover = coverOf(book.id, book.cover && book.cover.url);
+      if (cover && (!book.cover || book.cover.url !== cover)) book.cover = { url: cover };
       // Arrived by a record's id or an old link: show the address to share.
       if (location.pathname !== BookUrl.at(found.path)) {
         history.replaceState(null, '', BookUrl.at(found.path));
@@ -5492,6 +5538,15 @@
       grid.textContent = '';
       draw(books);
     };
+    /* Shows the covers just added to some of them. */
+    grid.recover = function (ids) {
+      books.forEach(function (row, n) {
+        if (ids.indexOf(row.id) < 0) return;
+        grid.children[n].querySelector('.cover').replaceWith(coverEl(row));
+        var photo = grid.children[n].querySelector('[data-photo]');
+        if (photo) photo.remove();
+      });
+    };
     /* Takes books just removed off the page, and leaves the others alone. */
     grid.drop = function (gone) {
       if (!mine) return; // someone else's shelf keeps its books
@@ -5582,21 +5637,16 @@
       Market.openListing(row.id, Shelf.price(row.id));
     });
     wrap.appendChild(list);
-    if (!row.cover && !newCovers[row.id]) {
+    if (!coverOf(row.id, row.cover)) {
       var photo = document.createElement('button');
       photo.type = 'button';
       photo.className = 'card-act';
       photo.textContent = '影封面';
+      photo.dataset.photo = '';
       photo.addEventListener('click', function (e) {
         e.preventDefault();
         e.stopPropagation();
-        Market.photographCover(row.id, function (cover) {
-          newCovers[row.id] = cover;
-          var book = wrap.closest('.card');
-          var old = book && book.querySelector('.cover');
-          if (old) old.replaceWith(coverEl(row));
-          photo.remove();
-        });
+        Market.photographCover(row.id);
       });
       wrap.appendChild(photo);
     }

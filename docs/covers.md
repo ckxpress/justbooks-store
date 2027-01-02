@@ -61,6 +61,14 @@ The book's page enlarges it by adding `w=300`, which gives the same picture.
 available", 6 the same blank page and 18 a strip 48px high. With `w=300` about 8 differed, and all but 2 or 3 of those have
 another shape than the thumbnail, so the page keeps the thumbnail for them.
 
+## Shown at once
+
+The API's answers are kept for five minutes by Cloudflare and five more by the
+browser, so a list asked for before the photo does not know of it. The device
+that added a cover therefore remembers it for 15 minutes (`newCovers` in
+`site/app.js`) and shows it over what those answers say. Other devices see it
+within ten minutes.
+
 ## Taking one down
 
 舉報 is under every cover people added. Whoever added it,

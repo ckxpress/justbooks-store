@@ -205,7 +205,7 @@ export async function putCover(ctx, write, newId, key, input) {
     ...(theirs.length ? [env.DB.prepare("UPDATE covers SET large = '', small = '' WHERE id IN (" + holes(theirs) + ')' +
       ' AND id NOT IN (SELECT cover FROM cover_records)').bind(...theirs)] : []),
   ]);
-  return { id: cover, cover: address, path: found.path };
+  return { id: cover, cover: address, path: found.path, ids };
 }
 
 /**

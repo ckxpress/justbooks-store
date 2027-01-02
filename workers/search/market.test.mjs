@@ -2624,6 +2624,7 @@ env.OPEN_SIGNUP = '';
   let r = await add(M, '9789882000018', located);
   const first = r.json;
   check('a member gives a book without one a cover', r.status === 200 && cover('hkpl-2025:c1') === first.cover && cover('ncl-2025:c1') === first.cover, r);
+  check('and is told which records have it, to show it before lists do', first.ids.includes('hkpl-2025:c1') && first.ids.includes('ncl-2025:c1'), first);
   let res = await get(first.cover.replace('.jpg', '-L.jpg'));
   let bytes = Buffer.from(await res.arrayBuffer());
   check('without what the camera wrote in it', res.headers.get('content-type') === 'image/jpeg' && bytes.toString('base64') === jpeg(700, 1000), bytes.toString('latin1'));
