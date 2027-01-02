@@ -3111,6 +3111,8 @@
      falls back to a generated one. */
   var GB_PLACEHOLDERS = { '128x170': 1, '128x184': 1 };
 
+  /** Fires `blank` on itself when all Google has for the book is a placeholder:
+      it drops covers it once had, and the record still names them. */
   function coverEl(row, large) {
     var wrap = document.createElement('div');
     wrap.className = 'cover';
@@ -3125,10 +3127,12 @@
     img.referrerPolicy = 'no-referrer';
 
     var at = 0;
+    var blank = false;
 
     function attempt() {
       if (at >= sources.length) {
         img.remove();
+        if (blank) wrap.dispatchEvent(new Event('blank'));
         return;
       }
       img.src = sources[at++];
@@ -3150,6 +3154,7 @@
 
     img.addEventListener('load', function () {
       if (img.naturalWidth < 4 || GB_PLACEHOLDERS[img.naturalWidth + 'x' + img.naturalHeight]) {
+        blank = true;
         attempt();
         return;
       }
@@ -5528,7 +5533,7 @@
     function draw(rows) {
       rows.forEach(function (row) {
         var el2 = card(row, []);
-        var foot = mine ? sellTag(row) : priceTag(sharedPrices[row.id]);
+        var foot = mine ? sellTag(row, el2.querySelector('.cover')) : priceTag(sharedPrices[row.id]);
         var own = foot && mine && el2.querySelector('.own-inline');
         if (own) {
           // In the list, one group with the tick, so that they stay together.
@@ -5630,8 +5635,8 @@
 
   /** 「放售」 on a book on the reader's own shelf, beside the tick in the list and
    * under the book in the grid; its form asks the price.
-   * Beside it 「影封面」, while the book has no cover. */
-  function sellTag(row) {
+   * Beside it 「影封面」, while the book has no cover, or `cover` proves blank. */
+  function sellTag(row, cover) {
     if (!canList()) return null;
     var wrap = document.createElement('div');
     wrap.className = 'card-acts';
@@ -5645,7 +5650,7 @@
       Market.openListing(row.id, Shelf.price(row.id));
     });
     wrap.appendChild(list);
-    if (!coverOf(row.id, row.cover)) {
+    function offerPhoto() {
       var photo = document.createElement('button');
       photo.type = 'button';
       photo.className = 'card-act';
@@ -5658,6 +5663,8 @@
       });
       wrap.appendChild(photo);
     }
+    if (!coverOf(row.id, row.cover)) offerPhoto();
+    else if (cover) cover.addEventListener('blank', offerPhoto);
     return wrap;
   }
 

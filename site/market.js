@@ -572,6 +572,7 @@
     if (/another book has that ISBN/.test(msg)) return '目錄已有另一本書使用這個 ISBN。';
     if (/no such book/.test(msg)) return '目錄沒有這本書。';
     if (/this book has a cover/.test(msg)) return '這本書已經有封面。';
+    if (/could not check the cover/.test(msg)) return '暫時未能加入封面，請稍後再試。';
     if (/picture is too small/.test(msg)) return '圖片太小，請拍近一點，或選擇較大的圖片。';
     if (/daily limit reached/.test(msg)) return '今天的上載次數已用完，請明天再試。';
     if (/another volume has that title/.test(msg)) return '同一個 ISBN 下已有另一冊使用這個書名，請加上冊次以作區分。';
@@ -3465,7 +3466,14 @@
         if (me && (added || me.corrects)) return call('GET', '/api/books/' + encodeURIComponent(book.id) + '/cover').then(draw);
       }).catch(function () { /* as drawn */ });
     }
-    if (url || !photo || !signedIn()) { offer(); return; }
+    // Google no longer has the one the record names: as if it named none.
+    cover.addEventListener('blank', function () { url = ''; start(); });
+    start();
+
+    function start() {
+      if (url || !photo || !signedIn()) offer();
+      else usePhoto();
+    }
 
     /* The photo that found this book, as the cover it lacks. Shown in place:
        the page also has the offer to sell the book, which would go. */
@@ -3485,30 +3493,32 @@
       links.insertAdjacentHTML('afterbegin', '<p class="mk-faint" role="status">' + text + '</p>');
     }
     function put(jpegs) { return putCover('/api/books/' + encodeURIComponent(book.id) + '/cover', jpegs); }
-    links.innerHTML = '';
-    say('正在用你的照片做封面…');
-    // After the page is on screen: the edges take a moment to find.
-    new Promise(function (resolve) { setTimeout(resolve, 50); }).then(function () {
-      var p = pixelsOf(photo);
-      var found = CoverCrop.find(p.data, p.width, p.height);
-      if (found && CoverCrop.fills(found, p.width, p.height)) return put(coverJpegs(p, CoverCrop.trimmed(found, 0.01), true)).then(saved);
-      // Without its edges the picture would show the room as well, and it is
-      // public, so the member marks them.
-      return offer().then(function () {
-        var use = document.createElement('button');
-        use.className = 'btn';
-        use.type = 'button';
-        use.textContent = '用剛才的照片';
-        links.prepend(use);
-        use.addEventListener('click', function () {
-          cropSheet(pixelsOf(photo), true, put).then(function (now) { if (now) return saved(now); }).catch(handle);
+    function usePhoto() {
+      links.innerHTML = '';
+      say('正在用你的照片做封面…');
+      // After the page is on screen: the edges take a moment to find.
+      new Promise(function (resolve) { setTimeout(resolve, 50); }).then(function () {
+        var p = pixelsOf(photo);
+        var found = CoverCrop.find(p.data, p.width, p.height);
+        if (found && CoverCrop.fills(found, p.width, p.height)) return put(coverJpegs(p, CoverCrop.trimmed(found, 0.01), true)).then(saved);
+        // Without its edges the picture would show the room as well, and it is
+        // public, so the member marks them.
+        return offer().then(function () {
+          var use = document.createElement('button');
+          use.className = 'btn';
+          use.type = 'button';
+          use.textContent = '用剛才的照片';
+          links.prepend(use);
+          use.addEventListener('click', function () {
+            cropSheet(pixelsOf(photo), true, put).then(function (now) { if (now) return saved(now); }).catch(handle);
+          });
         });
+      }).catch(function (err) {
+        // Nobody asked for this, so it fails quietly: 影封面 is still there.
+        console.error(err);
+        return offer();
       });
-    }).catch(function (err) {
-      // Nobody asked for this, so it fails quietly: 影封面 is still there.
-      console.error(err);
-      return offer();
-    });
+    }
   }
 
   /** Asks for a picture, from the camera itself or as a file, then for its
