@@ -795,6 +795,7 @@
       renderAbout();
     } else if (path === '/shelf') {
       showView('shelf');
+      Shelf.refresh();
       Shelf.reload();
       renderShelf();
     } else if (path === '/scan') {
@@ -1031,6 +1032,8 @@
     loaded: false,
     loadError: '', // why the last load failed; '' when it did not
     _whose: undefined, // the account it was last asked for; null is signed out
+    _edits: 0, // how often it has changed here,
+    _saving: 0, // and how many of those changes are still being sent
 
     remote: function () {
       return !!(window.Market && Market.enabled && Market.enabled());
@@ -1154,7 +1157,9 @@
     /* Waits on the database; on refusal undoes the change and says so. */
     send: function (call, undo) {
       if (!call) { Shelf.saveLocal(Shelf._items); return; }
-      call.catch(function (err) {
+      Shelf._saving++;
+      call.then(function () { Shelf._saving--; }, function (err) {
+        Shelf._saving--;
         undo();
         Shelf.changed();
         if (!el.shelf.hidden) renderShelf();
@@ -1163,6 +1168,7 @@
     },
 
     changed: function () {
+      Shelf._edits++;
       document.querySelectorAll('button.own').forEach(function (b) {
         var on = b.heldAs().length > 0;
         if (on !== b.classList.contains('owned')) {
@@ -1232,6 +1238,24 @@
       Shelf.load();
     },
 
+    /* Books added or removed on another device, each time the shelf is opened
+       or come back to. What is here stays on screen meanwhile, and if the
+       answer never comes. An answer that may predate a change made here is
+       dropped. */
+    refresh: function () {
+      if (!Shelf.loaded || Shelf.loadError || Shelf._saving || !Shelf.remote() || !Shelf.signedIn()) return;
+      var whose = Shelf._whose;
+      var edits = Shelf._edits;
+      Market.shelfGet().then(function (items) {
+        if (whose !== Shelf._whose || edits !== Shelf._edits) return;
+        var before = Shelf.ids().sort().join('\n');
+        Shelf._items = items;
+        if (Shelf.ids().sort().join('\n') === before) return; // nothing to draw again
+        Shelf.changed();
+        if (!el.shelf.hidden && !sharedShelf()) renderShelf();
+      }, function () { /* next time */ });
+    },
+
     /* Asks again if the last load failed: on 再試一次, when the shelf is opened,
        and when the reader or the connection comes back. An installed app can
        stay open for days, so one failure must not last until it is restarted. */
@@ -1245,7 +1269,11 @@
   };
 
   window.addEventListener('online', Shelf.reload);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) Shelf.reload(); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) return;
+    if (!el.shelf.hidden) Shelf.refresh();
+    Shelf.reload();
+  });
 
   /**
    * The site moved from jimbocho.app to justbooks.store, and a shelf kept in
