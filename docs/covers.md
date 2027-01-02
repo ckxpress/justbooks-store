@@ -61,6 +61,13 @@ The book's page enlarges it by adding `w=300`, which gives the same picture.
 available", 6 the same blank page and 18 a strip 48px high. With `w=300` about 8 differed, and all but 2 or 3 of those have
 another shape than the thumbnail, so the page keeps the thumbnail for them.
 
+Google also drops covers it had when the build asked: 6 of 300 sampled on
+2 January 2027 were its placeholder by then. The record still names such a
+cover, but the site draws one instead and offers 影封面 as for a book without.
+Before it takes the photo, the API asks Google for the picture itself
+(`isBlank` in `covers.js`), so nobody can replace a real cover this way. A
+BookBuddy export does not fill these.
+
 ## Shown at once
 
 The API's answers are kept for five minutes by Cloudflare and five more by the

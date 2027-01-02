@@ -140,6 +140,39 @@ export async function coverImage(env, name) {
     : new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
 }
 
+/* ------------------------------------------------------------------ Google's blanks */
+
+const GOOGLE = /^https:\/\/books\.google\.com\/books\/content\?/;
+/* What Google sends for a book it has no cover of: GB_PLACEHOLDERS in site/app.js. */
+const BLANKS = ['128x170', '128x184'];
+
+/** Width x height of a PNG or a JPEG, or ''. */
+function sizeIn(b) {
+  if (b[0] === 0x89 && b[1] === 0x50 && b.length > 24) {
+    const v = new DataView(b.buffer, b.byteOffset);
+    return v.getUint32(16) + 'x' + v.getUint32(20);
+  }
+  if (b[0] !== 0xff || b[1] !== 0xd8) return '';
+  for (let at = 2; at + 9 < b.length && b[at] === 0xff; at += 2 + ((b[at + 2] << 8) | b[at + 3])) {
+    const kind = b[at + 1];
+    if (kind >= 0xc0 && kind <= 0xc3) return ((b[at + 7] << 8) | b[at + 8]) + 'x' + ((b[at + 5] << 8) | b[at + 6]);
+  }
+  return '';
+}
+
+/**
+ * Whether the cover a record names is one Google had when the catalogue was
+ * built, and has dropped since. The site says so too, but is not taken at its
+ * word: anyone could then replace a real cover.
+ */
+async function isBlank(env, cover) {
+  if (!GOOGLE.test(cover || '')) return false;
+  let res;
+  try { res = await (env.__coverFetch || fetch)(cover); } catch (err) { res = null; }
+  if (!res || !res.ok) throw new CoverError(503, 'could not check the cover; try again later');
+  return BLANKS.includes(sizeIn(new Uint8Array(await res.arrayBuffer())));
+}
+
 /* ------------------------------------------------------------------ who may */
 
 async function look(ctx, key) {
@@ -155,7 +188,8 @@ async function look(ctx, key) {
   return { found, runs, can_set: runs || own || !found.row.cover, can_remove: !!cover && (own || user.role === 'admin') };
 }
 
-/** GET /api/books/<key>/cover: what this member may do about it. */
+/** GET /api/books/<key>/cover: what this member may do about it. One Google
+ * has dropped still counts as a cover here; putCover() finds out. */
 export async function coverRights(ctx, key) {
   const { runs, can_set, can_remove } = await look(ctx, key);
   return { runs, can_set, can_remove };
@@ -174,8 +208,10 @@ export async function putCover(ctx, write, newId, key, input) {
   const { env, user, url } = ctx;
   const { found, runs, can_set } = await look(ctx, key);
   if (input.page && !runs) throw new CoverError(403, 'this book is not on a page you run');
-  if (!can_set || (input.list && found.row.cover)) throw new CoverError(409, 'this book has a cover');
   const { large, small } = pictureOf(input);
+  // Not with a list: thousands of them come at once, each asking Google.
+  const blank = !input.list && !can_set && await isBlank(env, found.row.cover) ? found.row.cover : '';
+  if ((!can_set && !blank) || (input.list && found.row.cover)) throw new CoverError(409, 'this book has a cover');
   const action = input.list ? LIST_COVER : runs ? PAGE_COVER : 'cover.add';
   if (action !== 'cover.add' && user.role !== 'admin') {
     const since = new Date(Date.now() - 86400000).toISOString();
@@ -188,7 +224,7 @@ export async function putCover(ctx, write, newId, key, input) {
   const theirs = [...new Set(found.same.map((r) => idIn(r.cover)).filter(Boolean))].slice(0, 90);
   const photos = theirs.length
     ? (await all(env, "SELECT id FROM covers WHERE kind = 'member' AND id IN (" + holes(theirs) + ')', ...theirs)).map((c) => c.id) : [];
-  const ids = found.same.filter((r) => r.id === named.id || (named.isbn && r.isbn === named.isbn) || !r.cover || photos.includes(idIn(r.cover)))
+  const ids = found.same.filter((r) => r.id === named.id || (named.isbn && r.isbn === named.isbn) || !r.cover || r.cover === blank || photos.includes(idIn(r.cover)))
     .map((r) => r.id).slice(0, 90);
 
   const cover = newId();
