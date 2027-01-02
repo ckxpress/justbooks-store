@@ -1,8 +1,8 @@
 // @ts-check
 /**
  * What members write to the catalogue itself: a book added, a publisher's list
- * of them, and corrections by the admins of publishers' and authors' pages
- * (page-admin.js). docs/adding-books.md says how each behaves.
+ * of them, and corrections by whoever added the book and the admins of
+ * publishers' and authors' pages (page-admin.js). docs/adding-books.md says how each behaves.
  *
  * `write` and `newId` are market.js's, passed in as to the other modules.
  */
@@ -378,13 +378,28 @@ export async function listed(env, list) {
 
 /* ------------------------------------------------------------------ correcting */
 
-/** The book, as its page has it, if this member may correct it. */
+/** The ids of the records a correction of this book changes. */
+function recordsOf({ same }) {
+  const [lead] = same;
+  return lead.isbn ? same.filter((r) => r.isbn === lead.isbn).map((r) => r.id).slice(0, 90) : [lead.id];
+}
+
+/** Whether this member added all of those: one from elsewhere is not theirs to change. */
+async function addedAll({ env, user }, ids) {
+  const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM community_docs WHERE uid = ? AND status = 'live' AND id IN (" + holes(ids) + ')')
+    .bind(user.uid, ...ids).first('n');
+  return n === ids.length;
+}
+
+/** The book, as its page has it, if this member may correct it. `own` is
+ * whether they added it, and so may move it to any page, as when adding it. */
 async function editable(ctx, id) {
   const found = await findBook(ctx.env, id);
   if (!found) throw new BookError(404, 'no such book');
-  if (!(await runsPageOf(ctx, found.row))) throw new BookError(403, 'this book is not on a page you run');
+  const own = await addedAll(ctx, recordsOf(found));
+  if (!own && !(await runsPageOf(ctx, found.row))) throw new BookError(403, 'this book is not on a page you run, nor one you added');
   const { issn, code } = await ctx.env.DB.prepare('SELECT issn, code FROM issns WHERE id = ?').bind(found.same[0].id).first() || {};
-  return { ...found, row: { ...found.row, issn: code || issn || '' } };
+  return { ...found, own, row: { ...found.row, issn: code || issn || '' } };
 }
 
 function answer({ row, path }) {
@@ -447,7 +462,7 @@ export async function correctBook(ctx, write, id, input) {
   }
   if (!Object.keys(fields).length) return answer(found);
   // Else a member could put books on the page of any publisher or author.
-  if (!(await runsPageOf(ctx, { ...row, ...fields }))) throw new BookError(400, 'the book must stay on a page you run');
+  if (!found.own && !(await runsPageOf(ctx, { ...row, ...fields }))) throw new BookError(400, 'the book must stay on a page you run');
   if ('isbn' in fields) {
     // Its ISBN is its address, and joins it to other records.
     if (row.isbn || row.show_isbn) throw new BookError(400, 'an ISBN can be added, not changed');
@@ -456,7 +471,7 @@ export async function correctBook(ctx, write, id, input) {
   }
 
   const lead = found.same[0];
-  const ids = lead.isbn ? found.same.filter((r) => r.isbn === lead.isbn).map((r) => r.id).slice(0, 90) : [lead.id];
+  const ids = recordsOf(found);
   const held = await rowsOf(env, ids);
   if (lead.isbn) {
     const shared = await all(env, 'SELECT ' + BOOK_COLUMNS.join(', ') + ' FROM books WHERE isbn = ?', lead.isbn);

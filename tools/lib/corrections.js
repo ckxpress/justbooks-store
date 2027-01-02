@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * What the admins of publishers' and authors' pages corrected in a book's
- * record (workers/search/books.js), over the row an import made of it.
+ * What members corrected in a book's record (workers/search/books.js), over
+ * the row an import made of it.
  *
  * A correction names columns of `books` and their new values; so does a cover
  * added on the site, which goes the same way. The sources never
