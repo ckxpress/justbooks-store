@@ -40,7 +40,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>用來拍攝書本的條碼、封面或書脊，找出是哪一本書。</string>
+	<string>用來拍攝書本的條碼或封面，找出是哪一本書。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>用來把轉數快二維碼儲存到相簿，讓你在銀行 app 付款。</string>
 	<key>UIApplicationSceneManifest</key>
