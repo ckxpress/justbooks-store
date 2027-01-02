@@ -5551,9 +5551,7 @@
     if (!ids.length) {
       out.push(
         mine
-          ? '<p class="shelf-empty">書架還是空的。在任何書刊上按「＋」，就會收進這裡。' +
-            '<br>或者 <a href="#/scan">拍一張書架的照片</a>，自動逐本辨認' +
-            (Shelf.remote() ? '，又或者 <a href="#/list">上載書單</a>' : '') + '。</p>'
+          ? mockShelf()
           : '<p class="shelf-empty">這個分享連結沒有包含任何書刊。</p>'
       );
       out.push('</div>');
@@ -5684,6 +5682,26 @@
     });
 
     if (mine) wireShelfActions();
+  }
+
+  /**
+   * What an empty shelf shows: made-up books standing on it, faint and without
+   * names so that none is taken for a real one, and a camera over the first.
+   * styles.css shows as many as fit.
+   */
+  function mockShelf() {
+    // The hue of each, and its height against the tallest.
+    var books = [[168, 100], [18, 94], [214, 98], [42, 90], [338, 96], [262, 92], [120, 98]];
+    return '<p class="mock-note">書架還是空的。由手邊的一本書開始，或者拍下整排書脊，逐本辨認。<br>也可以在任何書刊上按「＋」' +
+      (Shelf.remote() ? '，或者<a href="#/list">上載書單</a>' : '') + '。</p>' +
+      '<div class="mock-shelf">' + books.map(function (b, i) {
+        var look = ' style="--hue:' + b[0] + ';--tall:' + b[1] + '%"';
+        return i
+          ? '<div class="mock-slot" aria-hidden="true"><span class="mock-book"' + look + '></span></div>'
+          : '<div class="mock-slot"><a class="mock-book first" href="#/scan"' + look + '>' +
+            '<span class="mock-camera"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5h3.5L9 5h6l1.5 2.5H20a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg></span>' +
+            '拍下第一本書</a></div>';
+      }).join('') + '</div>';
   }
 
   /** The price under a book on a shared shelf, for the older links that carry one. */
