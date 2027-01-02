@@ -292,13 +292,13 @@ async function revoke(env, form) {
 
 /**
  * Whose access token this is, or null. Counts the request on the way:
- * { uid, scope, n }, where n is how many this connection made today (UTC).
+ * { uid, name, scope, n }, where name is the app's and n is how many this connection made today (UTC).
  */
 export async function grantOf(env, access) {
   if (!access) return null;
   return env.DB.prepare(
     'UPDATE mcp_grants SET n = CASE WHEN day = ?1 THEN n + 1 ELSE 1 END, day = ?1' +
-    ' WHERE (access_hash = ?2 AND access_until > ?3) OR (old_access_hash = ?2 AND old_access_until > ?3) RETURNING uid, scope, n'
+    ' WHERE (access_hash = ?2 AND access_until > ?3) OR (old_access_hash = ?2 AND old_access_until > ?3) RETURNING uid, name, scope, n'
   ).bind(ago(0).slice(0, 10), await hash(access), ago(0)).first();
 }
 
