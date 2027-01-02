@@ -23,6 +23,25 @@ the site, still open somewhere, does not send `ask` and is not asked.
 
 Records already in the catalogue twice are left alone.
 
+## Magazines
+
+A magazine has an ISSN, not an ISBN, and its barcode begins with 977: the ISSN
+without its check digit, two digits some publishers use for the issue, and a
+check digit. Two or five more digits beside it may say the issue too.
+
+- The ISBN box, and the ISBN column of a list, take either number. A list can
+  also have an ISSN column. The whole barcode is better than the ISSN, since it
+  may tell one issue from another.
+- The number is kept in `issns` and on the record, never as its ISBN: issues
+  can share one, and would become one book. Their pages are /isbn/na<number>.
+- Searching for a barcode gives the issues recorded with that very barcode. If
+  there are none, or an ISSN was typed, it gives every issue under the ISSN
+  (`issuesOf()` in `workers/search/book.js`).
+- A photo of the barcode always asks which issue it is, even if there is only one.
+- Imported records with an ISSN are put in `issns` by `tools/d1/editions.js`.
+- A member's book with a magazine's number is not taken for another issue of it:
+  only the title and names count, as above.
+
 ## A publisher's list
 
 上載書單, on the publisher's page, takes cells pasted from a spreadsheet, an .xlsx
@@ -115,7 +134,8 @@ those members added.
 - The book must still be on a page the member runs afterwards, so nobody can
   move books to another's page.
 - An ISBN can be added where there is none. It cannot be changed: it is the
-  book's address, and joins its records.
+  book's address, and joins its records. An ISSN can be added, changed and
+  taken away.
 - People with the same name share an author's page, so its admin can correct the
   books of all of them. The shop sees each correction, old and new, under
   管理 → 最近新增, and 還原 puts back what the source had. A whole list

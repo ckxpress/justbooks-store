@@ -1,9 +1,9 @@
 /**
- * Reads the ISBN barcodes in a photograph.
+ * Reads the barcodes of books and magazines in a photograph.
  *
  * Chrome on Android has BarcodeDetector built in; Safari, which is every
  * browser on an iPhone, does not. A book's barcode is always the same kind,
- * an EAN-13 beginning 978 or 979, so reading just that one is short enough to
+ * an EAN-13 beginning 978 or 979 (977 on a magazine), so reading just that one is short enough to
  * keep here rather than ship a general decoder.
  *
  * Lines are drawn across the photo at several angles, and along each one the
@@ -50,6 +50,33 @@
     return '';
   }
 
+  /**
+   * The ISSN in what was read or typed: a magazine's number, or the barcode made
+   * of it. { issn: '2415-4385', barcode: '9772415438297' }, or null.
+   *
+   * The barcode is 977, the ISSN without its check digit, two digits the
+   * publisher may use to tell issues apart, and a check digit. The issue may
+   * also be in two or five more digits beside it, kept when they are given.
+   * `barcode` is '' for an ISSN by itself.
+   */
+  function issnFrom(text) {
+    var s = String(text || '').toUpperCase().replace(/ISSN/, '').replace(/[\s-]/g, '');
+    var coded = /^977\d{10}(\d{2}|\d{5})?$/.test(s);
+    if (coded ? !checkDigitOk(s.slice(0, 13)) : !/^\d{7}[\dX]$/.test(s)) return null;
+    var seven = coded ? s.slice(3, 10) : s.slice(0, 7);
+    var sum = 0;
+    for (var i = 0; i < 7; i++) sum += Number(seven[i]) * (8 - i);
+    var check = (11 - sum % 11) % 11;
+    check = check === 10 ? 'X' : String(check);
+    if (!coded && s[7] !== check) return null;
+    return { issn: seven.slice(0, 4) + '-' + seven.slice(4) + check, barcode: coded ? s : '' };
+  }
+
+  /** What a barcode says if it is a book's or a magazine's, or ''. */
+  function numberFrom(text) {
+    return isbnFrom(text) || (issnFrom(text) || { barcode: '' }).barcode;
+  }
+
   /** Whether an ISBN-13 was issued for an English-speaking country: 978-0, 978-1
       and 979-8. These are looked up at Open Library when the catalogue lacks
       them. */
@@ -59,7 +86,7 @@
 
   /**
    * @param image {{ gray: Uint8Array, width: number, height: number }}
-   * @returns {string[]} the ISBNs seen, most often seen first
+   * @returns {string[]} the ISBNs, and magazines' barcodes, seen, most often seen first
    */
   function readIsbnBarcodes(image) {
     var votes = {};
@@ -189,7 +216,7 @@
     var first = PARITY[parity];
     if (first === undefined) return '';
     var isbn = first + digits;
-    return /^97[89]/.test(isbn) && checkDigitOk(isbn) ? isbn : '';
+    return /^97[789]/.test(isbn) && checkDigitOk(isbn) ? isbn : '';
   }
 
   function digit(widths, at, left) {
@@ -210,7 +237,7 @@
     return best;
   }
 
-  var api = { readIsbnBarcodes: readIsbnBarcodes, checkDigitOk: checkDigitOk, isbnFrom: isbnFrom, isEnglish: isEnglish };
+  var api = { readIsbnBarcodes: readIsbnBarcodes, checkDigitOk: checkDigitOk, isbnFrom: isbnFrom, issnFrom: issnFrom, numberFrom: numberFrom, isEnglish: isEnglish };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.Ean13 = api;
 })(typeof window !== 'undefined' ? window : null);

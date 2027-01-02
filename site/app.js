@@ -1590,6 +1590,7 @@
               var rec = window.dropCorrected(doc, data.corrected);
               // What its publisher wrote, over one made up from the other fields.
               if (data.description) rec = Object.assign({}, rec, { description: { text: data.description, source: 'given' } });
+              if (data.issn) rec = Object.assign({}, rec, data.issn);
               return mergeRecord(data.row, rec);
             })
             : ensureFile().then(function () { return SqliteSource.record(data.row.id); });
@@ -4153,7 +4154,7 @@
       row2(out, '國際標準書號', isbnHtml, true);
       if (book.isbns[0] && book.isbns[0].isbn13) row2(out, 'ISBN-13（標準化）', '<code>' + book.isbns[0].isbn13 + '</code>', true);
     }
-    row2(out, '國際標準期刊號', book.issn ? '<code>' + escapeHtml(book.issn) + '</code>' : '', true);
+    row2(out, '國際標準期刊號', book.issn ? '<code>' + escapeHtml(book.issn) + '</code>' + (book.barcode ? '（條碼 <code>' + escapeHtml(book.barcode) + '</code>）' : '') : '', true);
     row2(out, '著錄', book.physical ? book.physical.raw : '');
     row2(out, '頁數', book.physical && book.physical.pages ? book.physical.pages + ' 頁' : '');
     row2(out, '尺寸', book.physical ? book.physical.dimensions : '');
@@ -4316,7 +4317,7 @@
       '<p class="scan-lead">書脊、封面、封底都可以，會自動分辨。一本書會直接打開它的頁面，一排書可以一次過加入我的書架。</p>' +
       photoButtons('拍照', '選擇照片') +
       '<ul class="scan-how">' +
-      '<li>封底的條碼（ISBN）最快最準。</li>' +
+      '<li>封底的條碼（ISBN）最快最準。雜誌的條碼（ISSN）也可以。</li>' +
       '<li>拍書脊時正面對着書架，一次拍一排，字要看得清楚。</li>' +
       '<li>' + PHOTO_PRIVACY + '</li>' +
       '</ul>' +
@@ -4336,7 +4337,7 @@
       return picture + '<div id="scan-found"></div>';
     }
     var read = scan.read || {};
-    var said = [read.title && '《' + read.title + '》', read.author, read.isbn && 'ISBN ' + read.isbn].filter(Boolean).join(' ');
+    var said = [read.title && '《' + read.title + '》', read.author, read.isbn && (window.Ean13.issnFrom(read.isbn) ? '期刊條碼 ' : 'ISBN ') + read.isbn].filter(Boolean).join(' ');
     var canAdd = !!said && Shelf.remote();
     return picture + '<div class="scan-which">' +
       '<h1 class="scan-h">' + (scan.view === 'which' ? '是哪一本？' : scan.note ? '未能辨認' : '目錄還沒有這本書') + '</h1>' +
@@ -4350,7 +4351,7 @@
       (scan.view === 'which' && canAdd
         ? '<p><a class="btn" id="scan-none" href="' + escapeAttr(addHref(read)) + '">都不是，加入這本新書</a></p>' : '') +
       '<label class="scan-field" for="scan-title">' +
-      (scan.view === 'which' ? '或者輸入書名或 ISBN 再找' : canAdd ? '照片讀錯了？輸入書名或 ISBN 再找' : '輸入書名或 ISBN') +
+      (scan.view === 'which' ? '或者輸入書名、ISBN 或 ISSN 再找' : canAdd ? '照片讀錯了？輸入書名、ISBN 或 ISSN 再找' : '輸入書名、ISBN 或 ISSN') +
       '<input id="scan-title" type="search" autocomplete="off" spellcheck="false"></label>' +
       (scan.photo ? '<button class="linkish" id="scan-by-hand" type="button">拍的是一排書？逐條書脊對照</button>' : '') +
       '</div>';
@@ -4431,6 +4432,7 @@
     var none = document.getElementById('scan-none');
     if (none && Shelf.signedIn()) none.addEventListener('click', function (e) {
       e.preventDefault();
+      scan.note = '';
       var job = scan.job;
       scan.view = scanStep('view', 'none', scan.view);
       scan.busy = '正在查找這本書的資料…';
@@ -5106,6 +5108,14 @@
     return Promise.resolve(null);
   }
 
+  /** The issues of a magazine with this number: its ISSN, or the barcode, which
+      several can share. None from a file, which does not have them. */
+  function lookupIssues(number) {
+    return ensureSource().then(function () {
+      return source.lookup ? source.lookup('"' + (number.barcode || number.issn) + '"', 20) : [];
+    });
+  }
+
   /* ---- taking the photograph apart ---- */
 
   /**
@@ -5178,6 +5188,7 @@
         .then(function () { return window.ShelfScan.barcodes(photo); })
         .then(function (isbns) {
           if (!current()) return;
+          if (isbns.length === 1 && window.Ean13.issnFrom(isbns[0])) return readIssue(isbns[0], current);
           if (isbns.length) {
             return showReads(isbns.map(function (isbn) { return { title: '', isbn: isbn }; }), isbns.length > 1, current);
           }
@@ -5186,6 +5197,31 @@
     }).catch(function (err) {
       if (!current()) return;
       showLost('讀不到這張照片：' + ((err && err.message) || err));
+    });
+  }
+
+  /** A magazine's barcode, which says at best which magazine it is. It is on the
+      front, so when the catalogue does not know it, the cover is read too. */
+  function readIssue(barcode, current) {
+    return lookupIssues(window.Ean13.issnFrom(barcode)).then(function (rows) {
+      if (!current()) return;
+      if (rows.length) {
+        scan.read = { title: '', isbn: barcode };
+        scan.rows = rows;
+        scan.note = '雜誌各期的條碼可以相同。請選出你手上的一期。';
+        scan.view = scanStep('view', 'several', scan.view);
+        return redrawScan();
+      }
+      if (!Shelf.remote() || !Shelf.signedIn() || (inIphoneApp() && !photoAllowed())) return showNew({ title: '', isbn: barcode }, []);
+      scan.busy = '目錄沒有這個條碼，正在辨認封面…';
+      redrawScan();
+      return askModel().catch(function () { return {}; }).then(function (answer) {
+        if (!current()) return;
+        var books = answer.books || [];
+        if (books.length !== 1) return showNew({ title: '', isbn: barcode }, []);
+        if (answer.kind === 'cover') Market.coverPhoto(scan.photo.canvas);
+        return showReads([Object.assign({}, books[0], { isbn: barcode })], false, current);
+      });
     });
   }
 
@@ -5335,6 +5371,7 @@
   /** Who a book is, from what was read off it: matchBook in scan-match.js. */
   function identify(read) {
     var isbn = window.Ean13.isbnFrom(read.isbn);
+    var issn = isbn ? null : window.Ean13.issnFrom(read.isbn);
     return ensureSource().then(function () {
       return isbn ? lookupIsbn(isbn) : null;
     }).then(function (row) {
@@ -5344,13 +5381,13 @@
       if (!Array.isArray(known)) return known;
       // Its own number found it: the catalogue has at best another edition.
       if (known.length) return { sure: false, rows: [], outside: known };
-      if (!read.title) return { sure: false, rows: [] };
+      if (!read.title) return issn ? lookupIssues(issn).then(function (rows) { return { sure: false, rows: rows }; }) : { sure: false, rows: [] };
       var found = source.lookup
         ? (function (expr) { return expr ? source.lookup(expr, 40) : []; })(window.bookExpression(read))
         : localScan(read.title, 40);
       return Promise.resolve(found).then(function (rows) {
         var match = window.matchBook(rows, read);
-        if (match.rows.length || isbn) return match;
+        if (match.rows.length || isbn || issn) return match;
         return lookOutside(read).then(function (books) { match.outside = books; return match; });
       });
     }).then(function (match) {
@@ -5387,6 +5424,12 @@
   function findTyped(text) {
     var isbn = window.Ean13.isbnFrom(text);
     if (isbn) return ensureSource().then(function () { return lookupIsbn(isbn); }).then(function (row) { return row ? [row] : []; });
+    var issn = window.Ean13.issnFrom(text);
+    if (issn) return lookupIssues(issn).then(function (rows) { return rows.length ? rows : findTitle(text); });
+    return findTitle(text);
+  }
+
+  function findTitle(text) {
     if (window.normalizeForRun(text).length < 2) return Promise.resolve([]);
     return scanLookup(text, 24).then(function (rows) { return window.rankCandidates(rows, text).slice(0, 8); });
   }

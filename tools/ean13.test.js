@@ -5,7 +5,7 @@
  */
 'use strict';
 
-const { readIsbnBarcodes, checkDigitOk, isbnFrom, isEnglish } = require('../site/ean13.js');
+const { readIsbnBarcodes, checkDigitOk, isbnFrom, issnFrom, numberFrom, isEnglish } = require('../site/ean13.js');
 
 let failures = 0;
 function check(name, ok, detail) {
@@ -70,6 +70,13 @@ check('check digits', checkDigitOk(CODE) && !checkDigitOk('9789620701239') && !c
 check('an ISBN as printed', isbnFrom('ISBN 978-962-07-0123-8') === CODE && isbnFrom('0-306-40615-2') === '9780306406157');
 check('a misread one is refused', isbnFrom('978-962-07-0123-9') === '' && isbnFrom('0-306-40615-3') === '' && isbnFrom('') === '');
 check('which ISBNs are English', isEnglish('9780143127741') && isEnglish('9781985680000') && isEnglish('9798215925676') && !isEnglish(CODE) && !isEnglish('9791032305690') && !isEnglish(''));
+const MAGAZINE = '9772415438297';
+check("a magazine's barcode has its ISSN", JSON.stringify(issnFrom('977-2415438-29-7')) === JSON.stringify({ issn: '2415-4385', barcode: MAGAZINE }), issnFrom(MAGAZINE));
+check('with the issue beside it', issnFrom('9772708994004 01').barcode === '977270899400401' && issnFrom('977270899400401').issn === '2708-9940');
+check('an ISSN as printed', issnFrom('ISSN 2415-4385').issn === '2415-4385' && issnFrom('2415-4385').barcode === '' && issnFrom('0000-006x').issn === '0000-006X');
+check('a misread one is refused', [ '2415-4386', '9772415438298', CODE, '', '97724154382971' ].every((s) => issnFrom(s) === null));
+check('neither is taken for the other', isbnFrom(MAGAZINE) === '' && numberFrom(MAGAZINE) === MAGAZINE && numberFrom(CODE) === CODE && numberFrom('4901234567894') === '');
+check("a magazine's barcode is read", seen({}, MAGAZINE) === MAGAZINE, seen({}, MAGAZINE));
 check('a level barcode', seen({}) === CODE, seen({}));
 check('upside down', seen({ angle: 180 }) === CODE);
 check('on its side', seen({ angle: 90 }) === CODE);

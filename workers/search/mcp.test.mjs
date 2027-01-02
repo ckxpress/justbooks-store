@@ -303,6 +303,12 @@ check('no more than so many a day', /limit for today/.test(t.error), t);
 db.exec("UPDATE mcp_grants SET day = '2020-01-01'");
 check('and again the next', (await tool('get_my_shelf', {})).total === 1);
 
+db.exec("INSERT INTO issns SELECT id, '2415-4385', '9772415438297' FROM books WHERE title = '酒徒' LIMIT 1");
+t = await tool('search_books', { query: '9772415438297' });
+check('a magazine is found by its barcode', t.books && t.books.length === 1 && t.books[0].title === '酒徒', t);
+t = await tool('find_copies_for_sale', { query: '2415-4385' });
+check('and its copies by its ISSN', !t.error && Array.isArray(t.copies), t);
+
 /* ------------------------------------------------ adding books */
 
 const count = (sql, ...p) => db.prepare('SELECT COUNT(*) AS n FROM ' + sql).get(...p).n;

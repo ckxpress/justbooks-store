@@ -7,6 +7,7 @@
  * `write` and `newId` are market.js's, passed in as to the other modules.
  */
 import BookUrl from '../../site/book-url.js';
+import Ean13 from '../../site/ean13.js';
 import Corrections from '../../tools/lib/corrections.js';
 import { docsOf, findBook, recordsNaming } from './book.js';
 import { orNone } from './chosen.js';
@@ -85,6 +86,10 @@ export function recordOf(input) {
   return rec;
 }
 
+/** A record's ISSN for the search, or '' over one it had. */
+const issnRow = (env, id, { issn, barcode }) =>
+  env.DB.prepare('INSERT OR REPLACE INTO issns (id, issn, code) VALUES (?, ?, ?)').bind(id, issn, barcode || '');
+
 /** Puts new records in the catalogue, live, and returns their rows of `books`.
  * They are `owner`'s, and what `also` makes of those rows is written with them.
  * @param {any} ctx @param {any} write @param {() => string} newId @param {any[]} recs @param {string} action
@@ -111,6 +116,7 @@ export async function save(ctx, write, newId, recs, action, target, after, { own
       env.DB.prepare('INSERT INTO community_docs (id, uid, doc, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
         .bind(row.id, owner.uid, JSON.stringify(recs[i]), start('record', 'live'), at, at),
       env.DB.prepare('INSERT OR IGNORE INTO book_numbers (id) VALUES (?)').bind(row.id),
+      ...(recs[i].issn ? [issnRow(env, row.id, recs[i])] : []),
     ]);
     try {
       await write(ctx, action, target(recs), null, after(recs), [
@@ -377,11 +383,13 @@ async function editable(ctx, id) {
   const found = await findBook(ctx.env, id);
   if (!found) throw new BookError(404, 'no such book');
   if (!(await runsPageOf(ctx, found.row))) throw new BookError(403, 'this book is not on a page you run');
-  return found;
+  const { issn, code } = await ctx.env.DB.prepare('SELECT issn, code FROM issns WHERE id = ?').bind(found.same[0].id).first() || {};
+  return { ...found, row: { ...found.row, issn: code || issn || '' } };
 }
 
 function answer({ row, path }) {
   const fields = Object.fromEntries(Corrections.COLUMNS.map((c) => [c, row[c] === null || row[c] === undefined ? '' : row[c]]));
+  if (!fields.isbn) fields.isbn = row.issn || '';
   return { id: row.id, path, fields, isbn_fixed: !!(row.isbn || row.show_isbn) };
 }
 
@@ -396,7 +404,9 @@ async function rewrite(env, held, fields) {
   const { rowid, ...before } = held;
   const after = Corrections.apply(before, fields);
   const columns = BOOK_COLUMNS.filter((c) => after[c] !== before[c]);
-  const statements = !columns.length ? [] : [
+  const issn = 'issn' in fields ? [issnRow(env, held.id, Ean13.issnFrom(fields.issn) || { issn: '', barcode: '' })] : [];
+  const statements = !columns.length ? issn : [
+    ...issn,
     env.DB.prepare('UPDATE books SET ' + columns.map((c) => c + ' = ?').join(', ') + ' WHERE rowid = ?').bind(...columns.map((c) => after[c]), rowid),
     env.DB.prepare('DELETE FROM books_fts WHERE rowid = ?').bind(rowid),
     env.DB.prepare('INSERT INTO books_fts (rowid, search) VALUES (?, ?)').bind(rowid, searchText(after)),
@@ -457,11 +467,11 @@ export async function correctBook(ctx, write, id, input) {
   const earlier = new Map((await all(env, 'SELECT id, fields, base FROM corrections WHERE id IN (' + holes(ids) + ')', ...ids)).map((r) => [r.id, r]));
   const statements = [];
   for (const one of held) {
-    statements.push(...await rewrite(env, one, fields), correction(env, one.id, lead.id, earlier.get(one.id), fields, one, user.uid));
+    statements.push(...await rewrite(env, one, fields), correction(env, one.id, lead.id, earlier.get(one.id), fields, { ...one, issn: row.issn }, user.uid));
   }
   const before = Object.fromEntries(Object.keys(fields).map((c) => [c, row[c]]));
   await write(ctx, 'book.correct', 'book:' + lead.id, before, { ...fields, of: BookUrl.titleOf(row) }, statements);
-  return answer(/** @type {{ row: any, path: string }} */ (await findBook(env, lead.id)));
+  return answer(await editable(ctx, lead.id));
 }
 
 /** For the shop's admins: puts back what the sources had, whoever changed it. */

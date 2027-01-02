@@ -39,7 +39,7 @@ export { asBooks, COLUMNS, findBook, isbnSearch, withPaths };
  * repository. Deploys now go through .github/workflows/worker.yml (wrangler
  * bundles market.js, auth.js and record.js with the shared site and tools
  * modules), so pasting this one file into the dashboard no longer works. */
-const VERSION = '2026-12-31a';
+const VERSION = '2027-01-02a';
 
 const PAGE_MAX = 60;
 
@@ -361,9 +361,13 @@ export default {
  *
  * `search` is the pre-tokenised bigram column; the caller has already turned
  * the query into an FTS5 MATCH expression with site/tokenize.js, which is why
- * the raw text is never interpolated here.
+ * the raw text is never interpolated here. Instead of an expression it can be
+ * { ids }, the records to choose from (isbnSearch() in book.js); `query` is
+ * whichever was given.
  */
-export function buildWhere(match, filters, skipKey) {
+export function buildWhere(query, filters, skipKey) {
+  const ids = (query && query.ids) || null;
+  const match = ids ? '' : query;
   const clauses = [];
   const params = [];
   let from = 'books b';
@@ -373,6 +377,12 @@ export function buildWhere(match, filters, skipKey) {
     from = 'books_fts f JOIN books b ON b.rowid = f.rowid';
     clauses.push('f.books_fts MATCH ?');
     params.push(match);
+  }
+
+  if (ids) {
+    clauses.push('b.id IN (' + ids.map(() => '?').join(',') + ')');
+    params.push(...ids);
+    filterCount++;
   }
 
   for (const key of Object.keys(filters)) {
@@ -387,6 +397,7 @@ export function buildWhere(match, filters, skipKey) {
     from,
     sql: clauses.length ? ' WHERE ' + clauses.join(' AND ') : '',
     params,
+    query,
     match,
     filterCount,
   };
@@ -606,19 +617,20 @@ async function sumFacet(env, scope, facet, values) {
  */
 export async function count(env, where, filters) {
   const keys = filters ? Object.keys(filters) : [];
+  const listed = !where.match && !(where.query && where.query.ids); // counted by the build
 
   // Nothing narrowing it at all: the whole catalogue. COUNT(*) on books is
   // 446,090 rows read for a number that never changes between imports, and
   // every dataset's count is already sitting in facet_counts — sixteen rows,
   // and they are complete, because every record belongs to exactly one.
-  if (!where.match && keys.length === 0) {
+  if (listed && keys.length === 0) {
     const all = await env.DB.prepare(
       "SELECT SUM(n) AS n FROM facet_counts WHERE scope = '' AND facet = 'dataset'"
     ).first();
     if (all && all.n) return { n: all.n, exact: true };
   }
 
-  if (!where.match && keys.length === 1) {
+  if (listed && keys.length === 1) {
     const hit = await sumFacet(env, '', keys[0], filters[keys[0]]);
     if (hit !== null) return { n: hit, exact: true };
   }
@@ -628,7 +640,7 @@ export async function count(env, where, filters) {
   // 85,102. So 語言=中文 + 出版年份=2024 is one read rather than the 85,102
   // the live count would have to look at before it could say the number.
   // Either facet can play the scope; it has to hold a single value to be one.
-  if (!where.match && keys.length === 2) {
+  if (listed && keys.length === 2) {
     for (const [scopeKey, listKey] of [[keys[0], keys[1]], [keys[1], keys[0]]]) {
       if (filters[scopeKey].length !== 1) continue;
       const hit = await sumFacet(
@@ -671,7 +683,7 @@ export async function facetCounts(env, where, filters) {
   const queries = keys.map((key) => {
     // A facet is never narrowed by a filter on itself, so a reader who has
     // picked one publisher can still see the others and switch.
-    const w = buildWhere(where.match, filters, key);
+    const w = buildWhere(where.query, filters, key);
 
     // Dropping that clause can leave nothing narrowing the query at all —
     // which is exactly what happens for the publisher facet on a

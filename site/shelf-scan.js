@@ -332,7 +332,7 @@
     },
 
     /**
-     * ISBNs visible in the photograph, as strings; none is an empty list.
+     * ISBNs, and the barcodes of magazines, visible in the photograph, as strings; none is an empty list.
      *
      * The browser's detector goes first because it is faster and copes with
      * worse photos. It can also be there and not work (Chrome on a desktop
@@ -349,8 +349,8 @@
         .then(function (codes) {
           var seen = {};
           codes.forEach(function (code) {
-            // 978/979 is Bookland. Any other EAN-13 is a tin of something.
-            var isbn = window.Ean13.isbnFrom(code.rawValue);
+            // 978/979 is Bookland, 977 a magazine. Any other EAN-13 is a tin of something.
+            var isbn = window.Ean13.numberFrom(code.rawValue);
             if (isbn) seen[isbn] = true;
           });
           var isbns = Object.keys(seen);

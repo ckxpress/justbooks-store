@@ -2995,6 +2995,56 @@ env.OPEN_SIGNUP = '';
   env.OPEN_SIGNUP = '';
 }
 
+/* ---- magazines: a barcode names an ISSN, and perhaps one issue */
+{
+  const M = await token('issn-m', 'issn-m@example.com');
+  await call('POST', '/api/me', M, { name: '期刊讀者' });
+  const add = (tok, more) => call('POST', '/api/books', tok, { publisher: '時間社', ...more });
+  const find = async (q) => (await call('GET', '/api/search?q=' + encodeURIComponent(Tokenize.matchExpression(q)))).json;
+  const titles = async (q) => (await find(q)).rows.map((x) => x.title).sort().join();
+  const one = (await add(K, { title: '時間誌 29', isbn: '977-2415438-29-7' })).json.book;
+  await add(K, { title: '時間誌 30', isbn: '9772415438303' });
+  await add(K, { title: '紙誌 1', isbn: '977270899400401' });
+  await add(K, { title: '紙誌 2', issn: '9772708994004' });
+  const full = (await call('GET', '/api/record?key=' + encodeURIComponent(one.id))).json.full;
+  check('a magazine\'s number is kept as its ISSN, not as an ISBN', one.isbn === '' && full.issn === '2415-4385' && full.barcode === '9772415438297', full);
+  check('its barcode finds that issue', await titles('9772415438297') === '時間誌 29', await titles('9772415438297'));
+  check('the ISSN finds them all', await titles('2415-4385') === '時間誌 29,時間誌 30' && await titles('ISSN 2415-4385') === '時間誌 29,時間誌 30', await titles('2415-4385'));
+  check('so does a barcode of another issue', await titles('9772415438006') === '時間誌 29,時間誌 30', await titles('9772415438006'));
+  check('issues with one barcode are told apart by the digits beside it', await titles('9772708994004') === '紙誌 1,紙誌 2' && await titles('977270899400401') === '紙誌 1');
+  const all = await find('2415-4385');
+  check('with a total, and counts of these alone', all.total === 2 && all.facets.publisher.length === 1 && all.facets.publisher[0].n === 2, all.facets);
+  check('the scanner gets the same', (await call('GET', '/api/search?facets=0&held=off&q=' + encodeURIComponent('"9772415438297"'))).json.rows.length === 1);
+  check('a number nobody has finds nothing', (await find('3006-1415')).total === 0);
+  check('the barcode of one issue is an address of it', (await call('GET', '/api/record?key=9772415438297')).json.row.id === one.id && (await call('GET', '/api/record?key=9772708994004')).json.row === null);
+  check('a wrong one is refused', (await add(K, { title: '錯', issn: '2415-4386' })).status === 400 && (await add(K, { title: '錯', isbn: '9772415438298' })).status === 400);
+
+  const old = (await add(K, { title: '舊誌 5' })).json.book.id;
+  const fix = (id, change) => call('PATCH', '/api/books/' + encodeURIComponent(id), K, change);
+  let d = await fix(old, { isbn: '9772957400004' });
+  check('one without can be given it', d.status === 200 && d.json.fields.isbn === '9772957400004' && !d.json.isbn_fixed && await titles('2957-4005') === '舊誌 5', d);
+  check('which its record shows', (await call('GET', '/api/record?key=' + encodeURIComponent(old))).json.full.issn === '2957-4005');
+  d = await fix(old, { isbn: '' });
+  check('and have it taken away', d.status === 200 && (await find('2957-4005')).total === 0, d);
+  db.exec("INSERT INTO books (rowid, id, dataset, title, title_display, isbn, publisher) VALUES (7700, 'hkpl-2019:m', 'hkpl-2019', '登記誌', '登記誌', '', '時間社')");
+  db.exec("INSERT INTO issns VALUES ('hkpl-2019:m', '2617-1007', '')");
+  check('an imported one is found by its ISSN', await titles('9772617100008') === '登記誌');
+  await fix('hkpl-2019:m', { isbn: '2519-6111' });
+  d = (await call('GET', '/api/record?key=hkpl-2019%3Am')).json;
+  check('and corrected', d.issn.issn === '2519-6111' && !d.corrected.includes('issn') && await titles('2519-6111') === '登記誌' && (await find('2617-1007')).total === 0, d);
+  const told = (await call('GET', '/api/corrections?after=')).json.corrections.find(([id]) => id === 'hkpl-2019:m');
+  check('which is not a column for the builder', told && !('issn' in told[1]), told);
+  await call('POST', '/api/admin/uncorrect', K, { id: 'hkpl-2019:m' });
+  check('undoing it puts back the source\'s', await titles('2617-1007') === '登記誌' && (await find('2519-6111')).total === 0);
+
+  const before = (await add(K, { title: 'SAMPLE 樣本 29' })).json.book.id;
+  db.prepare('DELETE FROM book_numbers WHERE id = ?').run(before);
+  db.prepare('INSERT INTO book_numbers (n, id) VALUES (146372, ?)').run(before);
+  for (let i = 0; i < 2; i++) db.exec(fs.readFileSync(path.join(root, 'tools', 'd1', 'known-issns.sql'), 'utf8'));
+  check('a magazine listed before this has its number', /SAMPLE/.test(await titles('9772415438297')) &&
+    (await call('GET', '/api/record?key=na00146372')).json.full.barcode === '9772415438297');
+}
+
 const revs = db.prepare('SELECT COUNT(*) AS n FROM revisions').get().n;
 check('every write left a revision', revs >= 12, revs);
 

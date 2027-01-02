@@ -3,6 +3,7 @@
  * site/book-url.js; this is the part that needs the database.
  */
 import BookUrl from '../../site/book-url.js';
+import Ean13 from '../../site/ean13.js';
 import Outside from '../../tools/d1/outside.js';
 import BookFormat from '../../tools/lib/format.js';
 import Card from '../../tools/lib/card.js';
@@ -256,13 +257,40 @@ export async function sameBookIds(env, ids) {
 }
 
 /**
+ * The records of a magazine's number, for when someone searches for one or scans
+ * its barcode: those with that very barcode, or else every issue under the ISSN.
+ * Some sources give the barcode as an ISBN. Empty when it is no such number.
+ */
+export async function issuesOf(env, text) {
+  const wanted = Ean13.issnFrom(text);
+  if (!wanted) return [];
+  const start = '977' + wanted.issn.replace('-', '').slice(0, 7);
+  let rows;
+  try {
+    rows = await all(env, 'SELECT id, code FROM (SELECT b.id, i.code, b.year FROM issns i JOIN books b ON b.id = i.id WHERE i.issn = ?' +
+      ' UNION SELECT b.id, b.isbn, b.year FROM books b WHERE b.isbn >= ? AND b.isbn < ?) ORDER BY year DESC, id LIMIT 1000', [wanted.issn, start, start + ':']);
+  } catch (err) {
+    if (missingTable(err)) return [];
+    throw err;
+  }
+  // The digits beside the barcode are often left out, here or there.
+  const { barcode } = wanted;
+  const exact = [barcode, barcode.slice(0, 13)].map((code) => (code ? rows.filter((r) => r.code.startsWith(code)) : [])).find((some) => some.length);
+  return [...new Set((exact || rows).map((r) => r.id))].slice(0, 90);
+}
+
+/**
  * The ISBNs to search for when someone searches for one. A record may name
  * more ISBNs than the one it is indexed by, and people type hyphens and the
- * older ten digits. Null when the search is not for an ISBN.
+ * older ten digits. For a magazine's number { ids }, its issues: see buildWhere()
+ * in index.js. Null when the search is not for either.
  */
 export async function isbnSearch(env, match) {
   const typed = match.replace(/ AND |["*]/g, '');
-  if (!/^(97[89]\d{10}|\d{9}[\dx])$/i.test(typed)) return null;
+  if (!/^(97[89]\d{10}|\d{9}[\dx])$/i.test(typed)) {
+    const ids = await issuesOf(env, typed);
+    return ids.length ? { ids } : null;
+  }
   const { isbn } = BookUrl.parse(typed);
   if (!isbn) return null;
   const more = await recordsNaming(env, isbn);
@@ -287,6 +315,7 @@ export async function recordsNaming(env, isbn) {
  *   doc      its deflated details as hex, or `full` for one a reader added
  *   corrected  the columns a page's admin corrected (books.js), over `doc`
  *   description  the one a publisher's list gave a book that had none
+ *   issn     { issn, barcode } a page's admin gave it, over those of `doc`
  *   path     its own key; differs from the key when the page has moved, or
  *            the key names another of its formats
  *   same     the records combined into it, itself first
@@ -308,6 +337,11 @@ export async function findBook(env, key) {
     const rows = await all(env, 'SELECT ' + COLUMNS + ' FROM books b WHERE b.isbn = ? LIMIT ' + SHARED_MAX, [want.isbn]);
     if (rows.length) row = BookUrl.books(rows)[0][0];
     else id = ((await recordsNaming(env, want.isbn))[0] || {}).id;
+    if (!row && !id) {
+      // Its page, if the barcode is that of one issue only.
+      const ids = await issuesOf(env, want.isbn);
+      if (ids.length === 1) id = ids[0];
+    }
   }
   if (!row && id) row = (await all(env, 'SELECT ' + COLUMNS + ' FROM books b WHERE b.id = ?', [id]))[0];
   if (!row) return null;
@@ -338,12 +372,12 @@ async function details(env, row) {
   }
   const corrected = await all(env, 'SELECT fields FROM corrections WHERE id = ?', [id])
     .catch((err) => { if (missingTable(err)) return []; throw err; });
-  const { description, notes, ...fields } = corrected.length ? JSON.parse(corrected[0].fields) : {};
+  const { description, notes, issn, ...fields } = corrected.length ? JSON.parse(corrected[0].fields) : {};
   if (row.dataset === Outside.DATASET) {
     const full = outsideRecord(row);
     return { doc: null, full: description ? { ...full, description: { text: description, source: 'given' } } : full };
   }
-  const over = { ...(corrected.length ? { corrected: Object.keys(fields) } : {}), ...(description ? { description } : {}) };
+  const over = { ...(corrected.length ? { corrected: Object.keys(fields) } : {}), ...(description ? { description } : {}), ...(issn === undefined ? {} : { issn: Ean13.issnFrom(issn) || { issn: '', barcode: '' } }) };
   try {
     const d = await all(env, 'SELECT hex(d.doc) AS doc FROM books b JOIN docs d ON d.rowid = b.rowid WHERE b.id = ?', [id]);
     return { doc: d.length ? d[0].doc : null, ...over };

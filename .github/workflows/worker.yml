@@ -36,6 +36,7 @@ on:
       - 'tools/d1/drop-wants.sql'
       - 'tools/d1/shelve-bought.sql'
       - 'tools/d1/unknown-publisher.sql'
+      - 'tools/d1/known-issns.sql'
       - 'tools/d1/book-numbers.sql'
       - 'tools/d1/outside.js'
       - 'tools/d1/editions.js'
@@ -232,6 +233,15 @@ jobs:
         run: |
           [ -n "$CLOUDFLARE_API_TOKEN" ] || exit 0
           npx -y wrangler@4 d1 execute jimbocho-search --remote --yes --file=tools/d1/unknown-publisher.sql
+
+      - name: Give two magazines already listed their ISSN
+        if: github.event_name != 'pull_request'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || exit 0
+          npx -y wrangler@4 d1 execute jimbocho-search --remote --yes --file=tools/d1/known-issns.sql
 
       # After the deploy, which does not wait for it: a name not in the table
       # yet still has its page.
