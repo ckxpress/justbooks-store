@@ -173,8 +173,16 @@
     return sourcePrepared;
   }
 
+  /** A file index.html has already asked for (window.early), or a new request. */
+  function early(url, options) {
+    var asked = window.early && window.early[url];
+    if (!asked) return fetch(url, options);
+    delete window.early[url]; // an answer can be read only once
+    return asked.catch(function () { return fetch(url, options); });
+  }
+
   function load() {
-    fetch(DATA + 'manifest.json', { cache: 'no-cache' })
+    early(DATA + 'manifest.json', { cache: 'no-cache' })
       .then(function (res) {
         if (!res.ok) throw new Error('manifest.json not found');
         return res.json();
@@ -196,7 +204,7 @@
         // small asset and it decides whether first paint needs the backend at
         // all; if it is missing or stale, the backend answers as it always did.
         if (!manifest.firstPage || source === JsonSource) return ensureSource();
-        return fetch(DATA + manifest.firstPage.file)
+        return early(DATA + manifest.firstPage.file)
           .then(function (res) { return res.ok ? res.json() : null; })
           .then(function (data) { firstPage = data; })
           .catch(function () { firstPage = null; })

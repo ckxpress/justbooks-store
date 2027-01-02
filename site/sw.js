@@ -6,6 +6,9 @@
  * would break the page in a way that is very hard for a visitor to clear. So:
  * always try the network, fall back to the cache when it is slow or gone.
  * The cache is here for the aeroplane and the MTR tunnel, not for speed.
+ *
+ * Two exceptions, for a quicker start: the loading screen (splashFirst) and
+ * the scripts of the very build this worker belongs to (sameBuild).
  */
 'use strict';
 
@@ -18,6 +21,7 @@
    出版者 filter went on hanging for them alone — and stamping it from the
    database hash alone then failed the first time only the code changed. */
 var CACHE = 'jimbocho-dev';
+var BUILD = CACHE.replace('jimbocho-', ''); // the ?v= that publish-dir.sh puts on that build's scripts
 var NET_TIMEOUT = 4000;
 
 /* Two files that must never be served stale while the network is reachable.
@@ -44,6 +48,12 @@ var SHELL = [
   'index.html',
   'styles.css',
   'tokenize.js',
+  'scope-path.js',
+  'spine-split.js',
+  'ean13.js',
+  'scan-match.js',
+  'shelf-scan.js',
+  'analytics.js',
   'derive.js',
   'doc-codec.js',
   'entities.js',
@@ -78,6 +88,8 @@ self.addEventListener('install', function (event) {
       // One bad URL must not fail the whole install, so request them singly.
       return Promise.all(
         SHELL.map(function (url) {
+          // By the address the page uses, which sameBuild() looks for.
+          if (BUILD !== 'dev' && /\.(js|css)$/.test(url)) url += '?v=' + BUILD;
           return cache.add(new Request(url, { cache: 'reload' })).catch(function () {});
         })
       );
@@ -133,8 +145,32 @@ self.addEventListener('fetch', function (event) {
     return;
   }
 
+  if (url.searchParams.get('v') === BUILD) {
+    event.respondWith(sameBuild(event));
+    return;
+  }
+
   event.respondWith(networkFirst(req, mustBeFresh(url)));
 });
+
+/**
+ * A script or stylesheet whose address names this worker's own build. The
+ * page that asks was published together with the cached copy, so the copy can
+ * be used at once: two dozen scripts otherwise each wait for the network
+ * before the page can start. After a deploy the page names another build and
+ * this does not apply.
+ *
+ * The network is still asked, for the next time: just after a deploy a CDN
+ * can answer the new address with the old file, and that must not stick.
+ */
+function sameBuild(event) {
+  var latest = networkFirst(event.request);
+  event.waitUntil(latest.catch(function () {}));
+  return caches.open(CACHE)
+    .then(function (cache) { return cache.match(event.request); })
+    .catch(function () {})
+    .then(function (hit) { return hit || latest; });
+}
 
 function cachedHome() {
   return caches.match('./', { ignoreSearch: true }).then(function (hit) {
