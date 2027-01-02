@@ -3001,6 +3001,14 @@ env.OPEN_SIGNUP = '';
   env.EMAIL = { send: async (m) => { box.push(m); return { messageId: 'x' }; } };
   const eight = Date.parse('2027-01-05T00:00:00Z');
   const run = (at) => worker.scheduled({ scheduledTime: at }, env).then(() => '', (err) => err.message);
+  const outside = env.__fetch;
+  const totals = [];
+  let posthog = 200;
+  env.__fetch = async (url, init) => {
+    if (!String(url).startsWith('https://us.i.posthog.com/')) return outside(url, init);
+    if (posthog === 200) totals.push(JSON.parse(init.body).batch);
+    return new Response('{}', { status: posthog });
+  };
   const to = (who) => box.filter((m) => m.to === who + '@example.com');
   check('the daily email goes out', await run(eight) === '' && box.length === 3, box);
   const [sold] = to('mail-seller');
@@ -3008,11 +3016,29 @@ env.OPEN_SIGNUP = '';
   check('to a buyer with a book to confirm', /m-stale/.test(to('mail-buyer')[0].text) && /已收到/.test(to('mail-buyer')[0].html) && !/m-paid/.test(to('mail-buyer')[0].text), to('mail-buyer'));
   check('to the admin, with what waits', /舉報：1 項/.test(to('k')[0].text) && /待轉賬／退款：3 項/.test(to('k')[0].text) && to('k')[0].subject === '你有 5 項待辦事項', to('k'));
   check('from the shop\'s own address', box.every((m) => m.from.email === 'staff@justbooks.store'));
+  {
+    const [days] = totals;
+    const last = days[days.length - 1];
+    const p = last.properties;
+    const one = (sql) => Object.values(db.prepare(sql).get())[0];
+    check('so do the totals of every day that ended', totals.length === 1 && p.day === '2027-01-04' && last.timestamp === '2027-01-04T04:00:00.000Z' && new Set(days.map((d) => d.uuid)).size === days.length, last);
+    check('which are those of the database', p.members === one("SELECT COUNT(*) FROM users WHERE status = 'active'") && p.books === one('SELECT COUNT(*) FROM books') &&
+      p.for_sale === one("SELECT COUNT(*) FROM copies WHERE status = 'available'") && p.shelf_books === one('SELECT COUNT(*) FROM shelves') && p.members > 0, p);
+    const sum = (key) => days.reduce((n, d) => n + d.properties[key], 0);
+    check('each order counts on one day', sum('orders') === one("SELECT COUNT(*) FROM requests WHERE created_at LIKE '202_-%'") && sum('members_new') === p.members, [sum('orders'), sum('members_new')]);
+    check('sales are what sellers are owed or were paid', sum('sales_hkd') === one("SELECT SUM(amount) FROM payments WHERE status IN ('payout_due', 'paid_out') AND released_at <> ''"), sum('sales_hkd'));
+    check('only the last day has what has no history', days.every((d) => ('books' in d.properties) === (d === last)));
+    check('and nothing but numbers leaves', days.every((d) => Object.entries(d.properties).every(([k, v]) => k === 'day' || k[0] === '$' || typeof v === 'number')));
+  }
   await run(eight + 60000);
-  check('once a day', box.length === 3, box.length);
+  check('once a day', box.length === 3 && totals.length === 1, box.length);
   db.exec("UPDATE requests SET status = 'cancelled' WHERE id IN ('m-free', 'm-paid')");
   db.exec("UPDATE users SET status = 'suspended' WHERE uid = 'mail-buyer'");
+  posthog = 500;
+  check('a day PostHog did not take fails the run', /PostHog said 500/.test(await run(eight + 86400000)) && totals.length === 1);
+  posthog = 200;
   await run(eight + 86400000);
+  check('and goes with the next run', totals.length === 2 && totals[1].map((d) => d.properties.day).join() === '2027-01-05', totals[1]);
   check('and not once there is nothing to do, or to a suspended member', box.length === 4 && to('k').length === 2, box.length);
 
   env.EMAIL.send = async () => { throw Object.assign(new Error('no'), { code: 'E_SENDER_DOMAIN_NOT_AVAILABLE' }); };
@@ -3022,6 +3048,7 @@ env.OPEN_SIGNUP = '';
   await run(eight + 2 * 86400000);
   check('and can be tried again that day', box.length === 5, box.length);
   delete env.EMAIL;
+  env.__fetch = outside;
   env.OPEN_SIGNUP = '';
 }
 

@@ -132,6 +132,16 @@ included) and one step by hand: Cloudflare → Compute → Email Service → Ema
 Sending → **Onboard Domain** → justbooks.store. Until then nothing is sent and the
 cron run shows as failed in the Worker's logs.
 
+## The daily totals
+
+The same run sends PostHog one `daily_totals` event for the day that just ended
+in Hong Kong (`workers/search/totals.js`): members, books on shelves, books and
+covers, sellers, orders and sales, each as one number for the whole site. The
+KPI dashboard there draws them, beside the visits that `site/analytics.js`
+counts. `totals_sent` keeps the days that were sent, so a missed one is sent the
+next morning. The first run sends every day since the first member, without the
+four numbers the database has no history of (`NOW` in that file).
+
 ## How it fits together
 
 ```

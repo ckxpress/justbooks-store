@@ -41,7 +41,7 @@ region = "aws:ap-southeast-1"
 [ai]
 binding = "AI"
 
-# The daily email (daily-mail.js): 00:00 UTC is 8 in the morning in Hong Kong.
+# The daily email (daily-mail.js) and totals (totals.js): 00:00 UTC is 8 in the morning in Hong Kong.
 [triggers]
 crons = ["0 0 * * *"]
 

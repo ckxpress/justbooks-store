@@ -420,6 +420,11 @@ CREATE TABLE IF NOT EXISTS daily_mail (
   day TEXT NOT NULL
 );
 
+-- The days, in Hong Kong, whose totals PostHog has (workers/search/totals.js).
+CREATE TABLE IF NOT EXISTS totals_sent (
+  day TEXT PRIMARY KEY       -- 2027-01-02
+);
+
 -- What a member wants done with a book on their own shelf once it is sold
 -- (workers/search/sold.js). No row = not chosen yet, so the next sale asks.
 CREATE TABLE IF NOT EXISTS after_sale (
