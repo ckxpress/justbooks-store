@@ -72,6 +72,7 @@ function digest(rec) {
     edition: editionKey(rec.edition),
     authors: (rec.authors || []).map((a) => fold(a.display || a.name)).filter((a) => a.length > 1),
     pages: (rec.physical && Number(rec.physical.pages)) || 0,
+    issn: rec.issn || '',
     isbns: (rec.isbns || []).map((e) => e.isbn13).filter(Boolean),
   };
 }

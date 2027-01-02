@@ -17,9 +17,10 @@ const CJK = /[㐀-䶿一-鿿豈-﫿぀-ヿ가-힯]/;
 /** The columns that can be corrected. */
 const COLUMNS = ['title', 'subtitle', 'parallel_title', 'authors', 'publisher', 'year', 'isbn', 'series', 'language'];
 
-/** What a publisher's list filled in that is not a column of `books`. Only the
+/** What a correction can hold that is not a column of `books`: what a publisher's
+ * list filled in, and a magazine's ISSN or barcode, which is in `issns`. Only the
  * book's page reads these; the builder and sync.js have no use for them. */
-const DETAILS = ['description', 'notes'];
+const DETAILS = ['description', 'notes', 'issn'];
 
 /** The Chinese title where a record has one: what the site shows and sorts by. */
 function displayTitle(title, parallel) {

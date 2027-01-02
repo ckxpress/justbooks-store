@@ -32,6 +32,7 @@ const big5 = Uint8Array.from([0xae, 0xd1, 0xa6, 0x57]);
 check('Big5, as Excel saves it', BookList.decode(big5.buffer) === '書名', BookList.decode(big5.buffer));
 check('UTF-8 and UTF-16', BookList.decode(new TextEncoder().encode('書名').buffer) === '書名' &&
   BookList.decode(Uint8Array.from([0xff, 0xfe, 0xf8, 0x66, 0x0d, 0x54]).buffer) === '書名');
+check('an ISSN column beside it', JSON.stringify(BookList.parse('ISSN,ISBN,書名\n2415-4385,1,甲').books[0]) === JSON.stringify({ line: 2, issn: '2415-4385', isbn: '1', title: '甲' }));
 check('an ISBN the spreadsheet cut short', BookList.isbnLost('9.78988E+12') && !BookList.isbnLost('9789881000101'));
 
 r = BookList.parse('義守書單\n\n編號,書名,ISBN,備註,狀態\n1,潮汐表,N.A.,缺封底，向阿明借,\n,,,,待查\n2,無,,,\n');

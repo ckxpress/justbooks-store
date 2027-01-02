@@ -11,6 +11,7 @@
  */
 import N from '../../tools/lib/normalize.js';
 import tokenize from '../../site/tokenize.js';
+import Ean13 from '../../site/ean13.js';
 import AuthorNames from '../../site/author-names.js';
 import Corrections from '../../tools/lib/corrections.js';
 
@@ -66,7 +67,10 @@ export function buildCommunityRecord(input) {
       return display === name ? { name } : { name, display };
     });
 
-  const isbns = isbnsOf(input.isbn);
+  // A magazine's number is as often given as its ISBN, which it is not.
+  const issn = Ean13.issnFrom(input.issn) || Ean13.issnFrom(input.isbn);
+  if (input.issn && !issn) throw new InputError('that is not an ISSN');
+  const isbns = Ean13.issnFrom(input.isbn) ? [] : isbnsOf(input.isbn);
   const year = yearOf(input.year);
   const language = languageOf(input.language, title);
   const seriesTitle = text(input.series, LIMITS.series);
@@ -86,6 +90,7 @@ export function buildCommunityRecord(input) {
     notes: text(input.notes, LIMITS.notes),
     isbn: isbns.length ? isbns[0].isbn13 || isbns[0].isbn10 : '',
     isbns,
+    ...(issn || {}),
     language,
   };
   const blurb = text(input.description, LIMITS.description);
@@ -173,9 +178,16 @@ export function correctedFields(input, row) {
   const out = {};
   for (const column of Corrections.COLUMNS) {
     if (!(column in input) || same(input[column], row[column])) continue;
+    // `row.issn` is the magazine's number, which the form has in the same box.
+    const issn = column === 'isbn' && Ean13.issnFrom(input.isbn);
+    if (issn) {
+      if (!same(issn.barcode || issn.issn, row.issn || '')) out.issn = issn.barcode || issn.issn;
+      continue;
+    }
     const value = CORRECTED[column](input[column], input.title || row.title);
     if (!same(value, row[column])) out[column] = value;
   }
+  if ('isbn' in input && !input.isbn && !row.isbn && row.issn) out.issn = '';
   if ('title' in out && !out.title) throw new InputError('a title is required');
   return out;
 }
@@ -188,6 +200,7 @@ export function correctedRecord(rec, fields) {
     else if (column === 'series') out.series = value ? { title: value } : null;
     else if (column === 'authors') out.authors = AuthorNames.split(value).map((name) => ({ name }));
     else if (column === 'description') out.description = value ? { text: value, source: GIVEN } : null;
+    else if (column === 'issn') Object.assign(out, Ean13.issnFrom(value) || { issn: '', barcode: '' });
     else if (column === 'isbn') Object.assign(out, { isbn: value, isbns: isbnsOf(value) });
     else out[column] = value;
   }

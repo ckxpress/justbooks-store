@@ -64,6 +64,7 @@ const LINE = {
     publisher: words(200),
     year: { type: 'integer', minimum: 1400, maximum: 2100, description: 'Of this edition.' },
     isbn: words(40, '10 or 13 digits. Leave it out if the source gives none.'),
+    issn: words(40, 'For a magazine: its ISSN, or better all the digits of its barcode, which starts 977.'),
     series: words(200),
     volume: words(40, 'Its number in the series.'),
     language: words(8, 'Such as zh, en or ja. Guessed from the title if left out.'),
@@ -79,7 +80,7 @@ const reads = { readOnlyHint: true, destructiveHint: false, openWorldHint: false
 const TOOLS = [{
   name: 'search_books',
   title: '搜尋書目',
-  description: 'Search the whole catalogue by title, author, publisher, series or ISBN. All the words must match, so start with few. Most books found are not for sale: use find_copies_for_sale for those that are.',
+  description: 'Search the whole catalogue by title, author, publisher, series, ISBN or ISSN. All the words must match, so start with few. Most books found are not for sale: use find_copies_for_sale for those that are.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -241,7 +242,7 @@ const copyOf = (c) => ({
 
 const next = (offset, limit, got) => (got === limit ? { next_offset: offset + limit } : {});
 
-/** The search index's own words for what was typed, or an ISBN's. */
+/** The search index's own words for what was typed, or what isbnSearch() finds for a number. */
 async function matching(env, query) {
   const match = Tokenize.matchExpression(query);
   if (!match) throw new ToolError('there is nothing in that query to search for');
@@ -296,14 +297,16 @@ async function getBook({ env, uid }, { book }) {
 }
 
 async function copiesForSale({ env }, { query, limit, offset }) {
-  const match = query ? await matching(env, query) : '';
+  const found = query ? await matching(env, query) : '';
+  const ids = found && found.ids;
+  const match = ids ? '' : found;
   const rows = await all(env,
     'SELECT ' + COLUMNS + ', c.price AS asked, c.condition, c.note, u.name AS owner_name, u.username AS owner_username' +
     ' FROM copies c JOIN books b ON b.id = c.book_id JOIN people u ON u.uid = c.uid' +
     (match ? ' JOIN books_fts f ON f.rowid = b.rowid' : '') +
-    " WHERE c.status = 'available' AND u.status = 'active'" + (match ? ' AND f.books_fts MATCH ?' : '') +
+    " WHERE c.status = 'available' AND u.status = 'active'" + (match ? ' AND f.books_fts MATCH ?' : '') + (ids ? ' AND b.id IN (' + holes(ids) + ')' : '') +
     ' ORDER BY c.created_at DESC, c.id LIMIT ? OFFSET ?',
-    ...(match ? [match] : []), limit, offset);
+    ...(match ? [match] : []), ...(ids || []), limit, offset);
   const books = await withPaths(env, rows);
   return {
     copies: rows.map((r, i) => ({

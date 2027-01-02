@@ -4,7 +4,8 @@
 /**
  * Brings the `editions` and `other_isbns` tables (editions.sql) up to date
  * with the catalogue in git: which ISBNs are formats of one book
- * (tools/lib/editions.js). Only what changed is written.
+ * (tools/lib/editions.js). Only what changed is written. Magazines new to the
+ * catalogue get their row in `issns` (marketplace.sql) too.
  *
  *   node tools/d1/editions.js <database-name>
  *   node tools/d1/editions.js <database-name> --dry               plan only
@@ -20,6 +21,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { makeReader } = require('./remote.js');
 const { lit, batch, apply } = require('./statements.js');
+const Ean13 = require('../../site/ean13.js');
 const { editions, readCatalogue } = require('../lib/editions.js');
 
 const MANIFEST = path.join(__dirname, '..', '..', 'site', 'data', 'manifest.json');
@@ -60,6 +62,9 @@ function statements(held, want) {
   };
 }
 
+/** [id, ISSN] of each record with a valid one. */
+const issnsIn = (catalogue) => catalogue.map((r) => [r.id, (Ean13.issnFrom(r.issn) || {}).issn]).filter(([, issn]) => issn);
+
 function main(args) {
   const dbName = args[0];
   const at = args.indexOf('--against');
@@ -70,12 +75,17 @@ function main(args) {
   }
   const reader = makeReader({ dbName, against });
   const held = { editions: readAll(reader, 'editions', 'id', 'lead'), other: readAll(reader, 'other_isbns', 'isbn', 'id') };
-  const want = editions(readCatalogue(JSON.parse(fs.readFileSync(MANIFEST, 'utf8'))));
+  const catalogue = readCatalogue(JSON.parse(fs.readFileSync(MANIFEST, 'utf8')));
+  const want = editions(catalogue);
   // A catalogue cut short must not take most books apart again.
   if (want.leads.size < held.editions.length / 2) {
     throw new Error('found ' + want.leads.size + ' formats to join where there were ' + held.editions.length + ': not writing');
   }
   const plan = statements(held, want);
+  // One that is there may have been corrected, so it stays as it is.
+  if (reader.query("SELECT name FROM sqlite_master WHERE name = 'issns'").rows.length) {
+    plan.sql.push(...batch(issnsIn(catalogue).map(([id, issn]) => '(' + lit(id) + ',' + lit(issn) + ",'')"), 'INSERT OR IGNORE INTO issns (id, issn, code) VALUES ', ';'));
+  }
   console.log(new Set(want.leads.values()).size.toLocaleString('en-US') + ' books in several formats, ' +
     want.leads.size.toLocaleString('en-US') + ' formats; ' +
     plan.sets.toLocaleString('en-US') + ' rows to write, ' + plan.dels.toLocaleString('en-US') + ' to remove');
@@ -89,4 +99,4 @@ function main(args) {
 
 if (require.main === module) main(process.argv.slice(2));
 
-module.exports = { statements };
+module.exports = { statements, issnsIn };

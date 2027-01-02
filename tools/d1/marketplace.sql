@@ -300,6 +300,17 @@ CREATE TABLE IF NOT EXISTS signin_codes (
 );
 CREATE INDEX IF NOT EXISTS signin_codes_email ON signin_codes (email, created_at);
 
+-- The ISSN of a magazine, and the barcode of that issue where it is known. Many
+-- issues share an ISSN, and often a barcode too, so unlike an ISBN neither names
+-- a record. `issn` is '' where a correction took it away. From members' books
+-- (workers/search/books.js), and the catalogue in git (editions.js).
+CREATE TABLE IF NOT EXISTS issns (
+  id TEXT PRIMARY KEY,       -- books.id
+  issn TEXT NOT NULL,        -- 2415-4385
+  code TEXT NOT NULL         -- the barcode's 13, 15 or 18 digits, or ''
+);
+CREATE INDEX IF NOT EXISTS idx_issns ON issns (issn);
+
 -- The number in /isbn/na<n>, for a book its ISBN cannot name. Handed out by
 -- book-numbers.sql and by addBook(), once, and never reused: people share and
 -- bookmark these addresses, and the rowids in `books` change on a re-import.

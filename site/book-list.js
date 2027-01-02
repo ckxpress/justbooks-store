@@ -17,6 +17,7 @@
     publisher: ['出版社', '出版者', '出版商', '出版', '出版單位', '出版機構', 'publisher'],
     year: ['出版年份', '年份', '出版年', '出版年月', '出版日期', '出版日', '出版時間', 'year', 'yearpublished', 'date', 'datepublished', 'publicationdate', 'pubdate'],
     isbn: ['isbn', 'isbn13', '國際書號', '書號', '國際標準書號'],
+    issn: ['issn', '國際標準期刊號', '期刊號'],
     series: ['叢書', '系列', '叢書名', 'series'],
     language: ['語言', '語文', 'language'],
     // Shown on the book's page. Not 備註 or notes: in people's own lists those

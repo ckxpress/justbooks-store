@@ -586,8 +586,9 @@
   function bookError(msg) {
     if (/title is required/.test(msg)) return '請填寫書名。';
     if (/author or a publisher is required/.test(msg)) return '作者和出版社至少要填一項。';
-    if (/not 10 or 13 digits/.test(msg)) return 'ISBN 應該是 10 或 13 位數字。';
-    if (/wrong check digit/.test(msg)) return 'ISBN 不正確，請對照書上的號碼。';
+    if (/not 10 or 13 digits/.test(msg)) return 'ISBN 應該是 10 或 13 位數字，ISSN 是 8 位，或者 977 開頭的整個條碼。';
+    if (/wrong check digit/.test(msg)) return '號碼不正確，請對照書上的號碼。';
+    if (/not an ISSN/.test(msg)) return 'ISSN 不正確，請對照刊物上的號碼，或輸入 977 開頭的整個條碼。';
     if (/year should be/.test(msg)) return '出版年份不正確。';
     if (/unknown language/.test(msg)) return '語言不正確，請填寫中文、英文、日文或韓文等。';
     if (/^too long/.test(msg)) return '內容太長：' + msg.replace(/^too long: /, '');
@@ -1920,7 +1921,7 @@
   function addList(host, kind, p, done) {
     listEntry(host, {
       intro: '<h2>上載書單</h2>' + LIST_HOW +
-        '<p class="mk-faint">必須有「書名」，其他可選：副題、作者、譯者／編者、出版年份、ISBN、叢書、語言、簡介。多位作者以逗號分隔。所有書都會加到「' + esc(p.publisher) + '」。</p>' +
+        '<p class="mk-faint">必須有「書名」，其他可選：副題、作者、譯者／編者、出版年份、ISBN、ISSN、叢書、語言、簡介。多位作者以逗號分隔。所有書都會加到「' + esc(p.publisher) + '」。</p>' +
         '<p class="mk-faint">目錄已有的書不會重複加入，但會補上所欠的簡介、譯者和編者。已有的資料不會改動。</p>',
       columns: ['書名', '作者', '出版年份', 'ISBN'],
       send: function (books, save, list) { return call('POST', '/api/publisher/books', { publisher: p.publisher, list: list, save: save, books: books }); },
@@ -2114,7 +2115,7 @@
       // Written in by the API when the line has only one of the two.
       var made = to.own && r.state === 'new';
       return '<li><strong>' + esc(b.title || '（沒有書名）') + '</strong>' + (b.subtitle ? ' ' + esc(b.subtitle) : '') +
-        ' <span class="mk-faint">第 ' + b.line + ' 行' + [b.authors || (made && '佚名'), b.contributors, to.own && (b.publisher || (made && '不詳')), b.year, b.isbn].filter(Boolean).map(function (x) { return ' · ' + esc(x); }).join('') + '</span>' + (more || '') + '</li>';
+        ' <span class="mk-faint">第 ' + b.line + ' 行' + [b.authors || (made && '佚名'), b.contributors, to.own && (b.publisher || (made && '不詳')), b.year, b.isbn, b.issn].filter(Boolean).map(function (x) { return ' · ' + esc(x); }).join('') + '</span>' + (more || '') + '</li>';
     }
     function section(title, some, more, open) {
       return some.length ? '<details' + (open ? ' open' : '') + '><summary>' + title + '（' + some.length + '）</summary><ul class="mk-list">' + some.map(function (r) { return line(r, more && more(r)); }).join('') + '</ul></details>' : '';
@@ -2235,7 +2236,7 @@
     box.innerHTML = window.BackLink('#/shelf', '返回我的書架') + '<h1>批量新增</h1><div></div><div id="mk-lists"></div>';
     listEntry(box.querySelector('h1 + div'), {
       intro: LIST_HOW +
-        '<p class="mk-faint">每本書都要有書名，以及作者或出版社。沒有作者的會寫上「佚名」，沒有出版社的會寫上「不詳」。其他可選：副題、譯者／編者、出版年份、ISBN、叢書、語言、簡介。多位作者以頓號或逗號分隔。每天最多 ' + LIST_MOST.toLocaleString('en-US') + ' 本。</p>' +
+        '<p class="mk-faint">每本書都要有書名，以及作者或出版社。沒有作者的會寫上「佚名」，沒有出版社的會寫上「不詳」。其他可選：副題、譯者／編者、出版年份、ISBN、ISSN、叢書、語言、簡介。多位作者以頓號或逗號分隔。每天最多 ' + LIST_MOST.toLocaleString('en-US') + ' 本。</p>' +
         '<p class="mk-faint">目錄已有的書不會重複加入。你的第一份書單要由義守書店批核，管理員會看到你的登入電郵；批准後，之後的書單會即時加入。</p>' +
         '<p class="mk-faint">用 BookBuddy 的話，直接選擇它匯出的 CSV 檔案就可以。願望清單和已經不在你手上的書不會放上書架，你的備註、購買日期和價錢也不會上載。你在 BookBuddy 拍的封面可以補上沒有封面的書。</p>' +
         '<p class="mk-faint">「匯出書架」存下的 JSON 檔案也可以在這裏選擇。</p>',
@@ -2405,7 +2406,7 @@
     });
   }
 
-  var COLUMN = { title: '書名', subtitle: '副題', parallel_title: '並列書名', authors: '作者', publisher: '出版社', year: '年份', isbn: 'ISBN', series: '叢書', language: '語言' };
+  var COLUMN = { title: '書名', subtitle: '副題', parallel_title: '並列書名', authors: '作者', publisher: '出版社', year: '年份', isbn: 'ISBN', issn: 'ISSN', series: '叢書', language: '語言' };
 
   function renderAdmin(host) {
     call('GET', '/api/admin/recent').then(function (d) {
@@ -3152,8 +3153,9 @@
     var given = {};
     new URLSearchParams(location.hash.split('?')[1] || '').forEach(function (value, key) { given[key] = value; });
     var host = box.lastChild;
-    // From a barcode read before signing in: only its ISBN.
-    if (!given.isbn || given.title) return addForm(host, given);
+    // From a barcode read before signing in: only its ISBN. Open Library has no
+    // magazines.
+    if (!given.isbn || given.title || Ean13.issnFrom(given.isbn)) return addForm(host, given);
     host.textContent = '載入中…';
     lookup({ isbn: given.isbn }).then(function (books) { addForm(host, books[0] || given); });
   }
@@ -3228,7 +3230,7 @@
       field('authors', '作者', 'maxlength="600" placeholder="多位作者以逗號分隔"') +
       field('publisher', '出版社', 'maxlength="200"') +
       field('year', '出版年份', 'type="number" min="1400" max="2100" inputmode="numeric"') +
-      field('isbn', 'ISBN', 'inputmode="numeric" maxlength="20"') +
+      field('isbn', 'ISBN 或 ISSN', 'maxlength="24" placeholder="雜誌請輸入 977 開頭的整個條碼"') +
       field('series', '叢書', 'maxlength="200"') +
       '<label><span>語言</span><select name="language"><option value="">自動判斷</option>' + languages.map(function (l) {
         return '<option value="' + esc(l) + '"' + (l === given.language ? ' selected' : '') + '>' + esc(LANGUAGE[l] || l) + '</option>';
