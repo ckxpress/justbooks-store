@@ -4249,6 +4249,13 @@
     return OCR_DEFAULT;
   }
 
+  /* Books read off their spines: off until it is good enough (k, 2027-01-02),
+     and readers are asked for covers, which the catalogue can use. True brings
+     back the shelf read by the AI and the strips answered by hand; what the
+     page says about photos has to mention spines again then. */
+  var SPINES = false;
+  var COVER_HELPS = '目錄裡還沒有封面的書，可以用上你拍的封面。';
+
   var scan = {
     view: 'intro', // intro | busy | books | which | lost | strips
     job: 0,        // counts photos, so a late answer to an old one is ignored
@@ -4314,11 +4321,11 @@
     return (
       '<div class="scan">' +
       '<h1 class="scan-h">拍照找書</h1>' +
-      '<p class="scan-lead">書脊、封面、封底都可以，會自動分辨。一本書會直接打開它的頁面，一排書可以一次過加入我的書架。</p>' +
+      '<p class="scan-lead">拍下一本書的封面，就會打開它的頁面。' + COVER_HELPS + '</p>' +
       photoButtons('拍照', '選擇照片') +
       '<ul class="scan-how">' +
-      '<li>封底的條碼（ISBN）最快最準。雜誌的條碼（ISSN）也可以。</li>' +
-      '<li>拍書脊時正面對着書架，一次拍一排，字要看得清楚。</li>' +
+      '<li>一次拍一本，正面對着封面，四邊都要拍到。</li>' +
+      '<li>封底的條碼（ISBN）也可以，雜誌的條碼（ISSN）也認得。</li>' +
       '<li>' + PHOTO_PRIVACY + '</li>' +
       '</ul>' +
       '</div>'
@@ -4353,7 +4360,7 @@
       '<label class="scan-field" for="scan-title">' +
       (scan.view === 'which' ? '或者輸入書名、ISBN 或 ISSN 再找' : canAdd ? '照片讀錯了？輸入書名、ISBN 或 ISSN 再找' : '輸入書名、ISBN 或 ISSN') +
       '<input id="scan-title" type="search" autocomplete="off" spellcheck="false"></label>' +
-      (scan.photo ? '<button class="linkish" id="scan-by-hand" type="button">拍的是一排書？逐條書脊對照</button>' : '') +
+      (SPINES && scan.photo ? '<button class="linkish" id="scan-by-hand" type="button">拍的是一排書？逐條書脊對照</button>' : '') +
       '</div>';
   }
 
@@ -4493,7 +4500,7 @@
         ? '<button class="btn primary" id="scan-add" type="button"' + (chosen.length && !scan.saving ? '' : ' disabled') + '>' +
           (scan.saving ? '加入中…' : waiting ? '對照目錄中…' : '加入我的書架（' + fmt(chosen.length) + '）') + '</button>'
         : '') +
-      '<button class="btn" id="scan-missed" type="button">有書漏了？逐條書脊對照</button>' +
+      (SPINES ? '<button class="btn" id="scan-missed" type="button">有書漏了？逐條書脊對照</button>' : '') +
       '</div>';
     fillSells(host, typing);
 
@@ -5242,7 +5249,7 @@
     if (!Shelf.remote()) return showLost('照片裡找不到條碼。');
     if (!Shelf.signedIn()) {
       scan.signIn = true;
-      return showLost('照片裡找不到條碼。把條碼拍得大一點、清楚一點，或者登入後再拍，由 AI 辨認書脊和封面。');
+      return showLost('照片裡找不到條碼。把條碼拍得大一點、清楚一點，或者登入後再拍，由 AI 辨認封面。');
     }
     if (inIphoneApp() && !photoAllowed()) {
       return askPhoto('這張照片找不到條碼。你同意的話，照片會送到義守書店的伺服器，由 Cloudflare 的 AI 辨認書上的文字。我們不會保存照片。').then(function (answer) {
@@ -5287,11 +5294,12 @@
   };
 
   function sendPhoto(current) {
-    scan.busy = '正在辨認照片，整排書約需半分鐘…';
+    scan.busy = SPINES ? '正在辨認照片，整排書約需半分鐘…' : '正在辨認照片…';
     redrawScan();
     return askModel().then(function (answer) {
       if (!current()) return;
       var books = answer.books || [];
+      if (!SPINES && answer.kind === 'spine') return showLost('暫時未能從書脊認書，請逐本拍封面。' + COVER_HELPS);
       if (!books.length) return showLost('認不出是哪本書。試試拍得近一點、光線均勻一點。');
       var many = answer.kind === 'spine' || books.length > 1;
       // For the book it turns out to be, if that has no cover.
@@ -5692,7 +5700,7 @@
   function mockShelf() {
     // The hue of each, and its height against the tallest.
     var books = [[168, 100], [18, 94], [214, 98], [42, 90], [338, 96], [262, 92], [120, 98]];
-    return '<p class="mock-note">書架還是空的。由手邊的一本書開始，或者拍下整排書脊，逐本辨認。<br>也可以在任何書刊上按「＋」' +
+    return '<p class="mock-note">書架還是空的。由手邊的一本書開始，拍下它的封面。' + COVER_HELPS + '<br>也可以在任何書刊上按「＋」' +
       (Shelf.remote() ? '，或者<a href="#/list">上載書單</a>' : '') + '。</p>' +
       '<div class="mock-shelf">' + books.map(function (b, i) {
         var look = ' style="--hue:' + b[0] + ';--tall:' + b[1] + '%"';
