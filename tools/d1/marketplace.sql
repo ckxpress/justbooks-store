@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS community_docs (
 );
 CREATE INDEX IF NOT EXISTS idx_community_docs_uid ON community_docs(uid, created_at);
 
--- What the admins of publishers' and authors' pages corrected in the catalogue
+-- What members corrected in the catalogue: books they added, or on their pages
 -- (workers/search/books.js). `books` holds the corrected values already; this
 -- is what tools/build-sqlite.js and tools/d1/sync.js lay over the sources at
 -- every rebuild, and what undoing one puts back. One row for each record that

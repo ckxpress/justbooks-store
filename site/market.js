@@ -593,7 +593,7 @@
     if (/unknown language/.test(msg)) return '語言不正確，請填寫中文、英文、日文或韓文等。';
     if (/^too long/.test(msg)) return '內容太長：' + msg.replace(/^too long: /, '');
     if (/offensive words/.test(msg)) return '內容含有冒犯字眼，請修改後再試。';
-    if (/not on a page you run/.test(msg)) return '這本書不在你管理的頁面。';
+    if (/not on a page you run/.test(msg)) return '這本書不是你新增的，也不在你管理的頁面。';
     if (/must stay on a page you run/.test(msg)) return '這樣更改後，這本書便不再屬於你管理的頁面。請保留你管理的出版社或作者名稱。';
     if (/another book has that ISBN/.test(msg)) return '目錄已有另一本書使用這個 ISBN。';
     if (/no such book/.test(msg)) return '目錄沒有這本書。';
@@ -3307,7 +3307,7 @@
     host.innerHTML = '<h2 class="section-title">書友手上的這本書</h2><p class="mk-faint">載入中…</p>';
     head.after(host);
     coverLinks(book, head, photo);
-    knowMe().then(function () { if (me && me.corrects) offerToCorrect(book.id, root, head); });
+    knowMe().then(function () { if (me && (me.corrects || (book.contributor || {}).uid === me.uid)) offerToCorrect(book.id, root, head); });
 
     var id = book.id;
     knowMe().then(function () { return call('GET', '/api/book?id=' + encodeURIComponent(id), null, false); }).then(function (d) {
@@ -4001,7 +4001,8 @@
     }
   }
 
-  /* For the admin of the page of its publisher or author, and the shop's. */
+  /* For the member who added it, the admin of the page of its publisher or
+     author, and the shop's. */
   function offerToCorrect(id, root, head) {
     var url = '/api/books/' + encodeURIComponent(id);
     call('GET', url).then(function (d) {

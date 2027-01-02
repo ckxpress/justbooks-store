@@ -126,13 +126,17 @@ again by a spreadsheet. `site/book-list.js` knows it by its headings:
 
 ## Corrections
 
-更正書目資料, on a book's page, shows for the admin of its publisher's or one of
-its authors' pages, and for the shop's admins. It covers imported records and
-those members added.
+更正書目資料, on a book's page, shows for the member who added the book, one at
+a time or in a list, for the admin of its publisher's or one of its authors'
+pages, and for the shop's admins. The admins' covers imported records and those
+members added.
 
 - Every record the page combines for that ISBN is corrected, not only the first.
-- The book must still be on a page the member runs afterwards, so nobody can
-  move books to another's page.
+- A member can correct a book they added only while every record combined for
+  that ISBN is theirs. Once an import or another member has one too, it is for
+  the admins. They can change its publisher and authors to any, as when adding it.
+- For an admin of a page, the book must still be on a page they run afterwards,
+  so nobody can move others' books to another's page.
 - An ISBN can be added where there is none. It cannot be changed: it is the
   book's address, and joins its records. An ISSN can be added, changed and
   taken away.

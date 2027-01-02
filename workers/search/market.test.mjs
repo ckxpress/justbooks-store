@@ -2728,6 +2728,16 @@ env.OPEN_SIGNUP = '';
   r = await fix(E, theirs, { title: '會員加的書（修訂）', authors: '周行' });
   const doc = JSON.parse(db.prepare('SELECT doc FROM community_docs WHERE id = ?').get(theirs).doc);
   check('so is a book a member added', r.status === 200 && doc.title === '會員加的書（修訂）' && doc.authors[0].name === '周行', doc);
+  check('others cannot correct it', (await fix(await token('reader-h', 'h@example.com'), theirs, { title: '某' })).status === 403);
+  r = await fix(M, theirs, { title: '會員加的書（再版）', publisher: '遠岸書屋', isbn: '9789881000118' });
+  check('who added it can, and name any publisher', r.status === 200 && row(theirs).title === '會員加的書（再版）' && row(theirs).publisher === '遠岸書屋' &&
+    r.json.path === '9789881000118' && finds('會員加的書（再版）') === theirs, r);
+  check('but not change its ISBN', (await fix(M, theirs, { isbn: '9789881000125' })).status === 400);
+  db.prepare("INSERT INTO books (rowid, id, dataset, title, title_display, zh_first, authors, publisher, year, isbn, language) VALUES (9800, 'ncl-2025:w9', 'ncl-2025', '會員加的書（再版）', '會員加的書（再版）', 0, '', '遠岸書屋', 2020, '9789881000118', 'zh')").run();
+  check('nor correct it once a source has it too', (await fix(M, theirs, { title: '某' })).status === 403);
+  db.prepare("DELETE FROM books WHERE id = 'ncl-2025:w9'").run();
+  r = await call('POST', '/api/admin/uncorrect', K, { id: theirs });
+  check('the shop puts back what they first typed', r.status === 200 && row(theirs).title === '會員加的書' && row(theirs).publisher === '海角出版社' && !row(theirs).isbn, [r, row(theirs)]);
   await fix(E, '9789881000019', { title: '山中來信全集' });
   r = await call('GET', '/api/admin/recent', K);
   check('the shop sees what it was and is', r.json.recent.some((x) => x.action === 'book.correct' && x.target === 'book:hkpl-2025:w1'), r.json.recent.slice(0, 3));
