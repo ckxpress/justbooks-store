@@ -194,7 +194,7 @@ function page(shell, scope, name, siblings) {
     : shown < scope.total ? '<a class="btn" href="' + all + '">顯示全部 ' + scope.total.toLocaleString('en-US') + ' 筆</a>' : '';
 
   const contacts = Contacts.links(about.contacts).map((c) =>
-    '<a href="' + esc(c.href) + '" title="' + c.label + '" aria-label="' + c.label + '"' + (/^https:/.test(c.href) ? ' target="_blank" rel="noopener nofollow"' : '') +
+    '<a href="' + esc(c.href) + '" title="' + c.label + '" aria-label="' + c.label + '"' + (/^https?:/.test(c.href) ? ' target="_blank" rel="noopener nofollow"' : '') +
     '><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="' + c.icon + '"/></svg></a>').join('');
   const admin = about.main
     ? '<div id="page-admin" data-' + scope.facet + '="' + esc(about.main) + '"' + (about.claimed ? ' data-claimed' : '') + '></div>'

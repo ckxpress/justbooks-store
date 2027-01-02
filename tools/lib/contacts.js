@@ -4,7 +4,7 @@
  * The ways to reach a publisher or an author that the page's admin can put on it: what each
  * may hold, where its icon leads, and the icon.
  *
- * The icons other than the envelope are from Simple Icons (CC0).
+ * The icons other than the globe and the envelope are from Simple Icons (CC0).
  *
  * Bundled into the Worker, so nothing here may use Node.
  */
@@ -39,9 +39,28 @@ function account(text, hosts) {
   return /^[a-z0-9._]{1,30}$/i.test(name) && !NOT_NAMES.test(name) ? name : '';
 }
 
+/** Any web address in full, https:// when it was typed without, or ''. */
+function website(text) {
+  if (/\s/.test(text)) return '';
+  try {
+    const url = new URL(/^https?:\/\//i.test(text) ? text : 'https://' + text);
+    // A name and not a number; and nothing before an @, which can pass for the site's name.
+    const named = /^([a-z0-9_-]+\.)+[a-z][a-z0-9-]*[a-z0-9]$/i.test(url.hostname);
+    return named && !url.username && !url.password && url.href.length <= 1000 ? url.href : '';
+  } catch (err) {
+    return '';
+  }
+}
+
 /* `read` makes what is kept of what was typed, or '' if it cannot be right.
  * `href` is where that leads. */
 const KINDS = {
+  website: {
+    label: '網站',
+    read: website,
+    href: (value) => value,
+    icon: 'M12 0A12 12 0 0 1 12 24A12 12 0 0 1 12 0ZM2.05 11H6.02A6 12 0 0 1 8.17 2.76A10 10 0 0 0 2.05 11ZM8.02 11H15.98A4 10 0 0 0 8.02 11ZM17.98 11H21.95A10 10 0 0 0 15.83 2.76A6 12 0 0 1 17.98 11ZM2.05 13A10 10 0 0 0 8.17 21.24A6 12 0 0 1 6.02 13ZM8.02 13A4 10 0 0 0 15.98 13ZM17.98 13A6 12 0 0 1 15.83 21.24A10 10 0 0 0 21.95 13Z',
+  },
   email: {
     label: '電郵',
     read: (text) => {

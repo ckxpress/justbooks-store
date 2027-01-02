@@ -182,6 +182,15 @@ check('goes from the table', !db.prepare("SELECT 1 FROM publishers WHERE name = 
 
 // What each contact may hold, and where it leads. null is refused.
 for (const [kind, typed, href] of [
+  ['website', 'Example.com', 'https://example.com/'],
+  ['website', 'http://www.example.com/a?b=1#c', 'http://www.example.com/a?b=1#c'],
+  ['website', 'https://書店.香港/關於', 'https://xn--hxt89p.xn--j6w193g/%E9%97%9C%E6%96%BC'],
+  ['website', 'example', null],
+  ['website', 'my site.com', null],
+  ['website', 'someone@example.com', null],
+  ['website', 'https://192.0.2.1/', null],
+  ['website', 'javascript:alert(1)', null],
+  ['website', 'ftp://example.com/', null],
   ['email', ' Info@Example.com ', 'mailto:Info@Example.com'],
   ['email', 'mailto:a+b@example.com.hk', 'mailto:a%2Bb@example.com.hk'],
   ['email', 'a@b', null],

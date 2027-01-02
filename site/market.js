@@ -1769,6 +1769,7 @@
 
   /* How to reach a publisher or an author: what tools/lib/contacts.js reads. */
   var CONTACTS = {
+    website: { label: '網站', mode: 'url', hint: 'https://example.com', wrong: '網站應該是完整的網址，例如 https://example.com。' },
     email: { label: '電郵', mode: 'email', hint: 'info@example.com', wrong: '這不是有效的電郵地址。' },
     whatsapp: { label: 'WhatsApp', hint: '+852 電話號碼', wrong: 'WhatsApp 應該是電話號碼（香港以外請加區號，例如 +886），或 wa.me 連結。' },
     signal: { label: 'Signal', hint: '+852 電話號碼或 signal.me 連結', wrong: 'Signal 應該是電話號碼（香港以外請加區號，例如 +886），或在 Signal 複製的 signal.me 連結。只有用戶名稱不能連結。' },
@@ -1856,7 +1857,7 @@
       Object.keys(CONTACTS).map(function (k) {
         var c = CONTACTS[k];
         // Not type=email or tel: a link is fine too, and the answer says what is wrong.
-        return '<label><span>' + c.label + '</span><input name="contact_' + k + '" maxlength="300" autocomplete="off" autocapitalize="off" spellcheck="false"' +
+        return '<label><span>' + c.label + '</span><input name="contact_' + k + '" maxlength="1000" autocomplete="off" autocapitalize="off" spellcheck="false"' +
           (c.mode ? ' inputmode="' + c.mode + '"' : '') + ' placeholder="' + c.hint + '" value="' + esc((p.contacts || {})[k] || '') + '"></label>';
       }).join('') + '</fieldset>' +
       '<div class="mk-actions"><button class="btn primary" type="submit">儲存</button>' +

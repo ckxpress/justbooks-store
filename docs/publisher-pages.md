@@ -61,8 +61,8 @@ A publisher's admin sets:
   whatever its capitals. If
   books later arrive under a name that would give the same address, the
   publisher that chose it keeps it.
-- **How to reach it**: email, WhatsApp, Signal, Instagram, Threads and Facebook,
-  each optional. Those filled in are icons under the description. What each may
+- **How to reach it**: website, email, WhatsApp, Signal, Instagram, Threads and
+  Facebook, each optional. Those filled in are icons under the description. What each may
   hold, and where it leads, is in `tools/lib/contacts.js`. They are public.
 - **A logo**, shrunk in the browser to a JPEG of at most 400 px on white.
 - **A description** of up to 1,000 characters, which is also what search engines
