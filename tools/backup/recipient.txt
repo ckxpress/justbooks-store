@@ -1,0 +1,3 @@
+# The public half of the key that backups are encrypted to. The other half is
+# with the shop's owner and nowhere else: see docs/recovery.md.
+age1mfhvzkqcwdzdd9g8cz62al95y7eajkrqzgt0ugk563k0sj4dqqksn5gjsl

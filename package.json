@@ -33,6 +33,7 @@
     "test:ncl": "node tools/ncl-months.test.js",
     "test:manifest": "node tools/manifest.test.js",
     "test:strip": "node tools/strip-comments.test.js",
+    "test:backup": "node --no-warnings tools/backup/backup.test.mjs",
     "test:covers": "node tools/resolve-covers.test.js",
     "typecheck": "npm exec --yes --package=typescript@5.9.3 -- tsc -p types && npm exec --yes --package=typescript@5.9.3 -- tsc -p types/callers.json",
     "scan:accuracy": "node tools/scan-accuracy.js",

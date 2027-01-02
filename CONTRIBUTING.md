@@ -67,6 +67,7 @@ Run `git sparse-checkout disable` to fetch them later. `npm run build:db` and
 | Cover lookup | `npm run test:covers` |
 | The published manifest | `npm run test:manifest` |
 | `app.js`, `market.js`, `shelf-scan.js`, `book-list.js`, or how the site is published | `npm run test:strip` |
+| Backups, or a table in the live database | `npm run test:backup` |
 | The phone app | see [app/README.md](app/README.md) |
 | Dataset years and Taiwan's monthly files | `npm run test:years`, `npm run test:ncl` |
 
