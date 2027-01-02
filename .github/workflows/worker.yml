@@ -76,6 +76,7 @@ on:
       - 'workers/**'
       - 'tools/d1/**'
       - 'tools/open-library/**'
+      - 'tools/backup/**'
       - 'site/schema.js'
       - 'site/data/sf-points.json'
       - 'site/sf-points.js'
@@ -135,6 +136,7 @@ jobs:
           npm run test:list
           npm run test:cover
           npm run test:english
+          npm run test:backup
 
       - name: Apply marketplace tables and deploy
         if: github.event_name != 'pull_request'

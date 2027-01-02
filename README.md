@@ -59,6 +59,7 @@ browser ─┬─► GitHub Pages            the site, and precomputed browse vi
 | `tools/adapters/` | One module for each source format |
 | `tools/open-library/` | Picks the most read English books from Open Library's dumps and loads them into D1 |
 | `tools/d1/` | The D1 tables, and the scripts that keep them in step with the catalogue |
+| `tools/backup/` | The nightly backup of what only the live database has, and the way back ([docs/recovery.md](docs/recovery.md)) |
 | `sources/` | Source files that are kept in the repository |
 | `datasets.json` | Which sources to import, and how |
 
