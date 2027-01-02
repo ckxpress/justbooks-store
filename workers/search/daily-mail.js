@@ -19,7 +19,7 @@ const TO_DO = {
   accepted: '請寄出，然後按「已寄出」',
   posted: '收到書後，請按「已收到」',
 };
-const ADMIN = { reports: '舉報', lists: '書友的書單', claims: '出版社及作者申請', payouts: '待轉賬／退款' };
+const ADMIN = { photos: '書友用完照片次數', reports: '舉報', lists: '書友的書單', claims: '出版社及作者申請', payouts: '待轉賬／退款' };
 
 /* Refused for a reason every other email would meet too. */
 const HOPELESS = /^E_(SENDER_|DAILY_LIMIT|RATE_LIMIT)/;

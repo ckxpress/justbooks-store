@@ -1,6 +1,7 @@
 /**
  * Notifications to the iPhone app, sent straight to Apple (APNs): an order,
- * its progress, and a message in it. Only to phones whose owner turned them on.
+ * its progress, and a message in it; and to the shop's admins, a member who has
+ * used up the day's photos. Only to phones whose owner turned them on.
  *
  * Off until the Worker has these secrets:
  *   APNS_KEY      the text of the .p8 file of a key for Apple Push Notifications
@@ -114,22 +115,30 @@ const SAYS = {
 };
 
 /**
- * Tells a member about one of their orders. Never fails the request that
- * caused it, and does not hold it up.
+ * Sends a notice to a member's phones. `make` returns { id, title, body, path },
+ * and is only called if they have any. Never fails the request that caused it,
+ * and does not hold it up.
  */
-export function tell(ctx, uid, kind, requestId) {
+export function notify(ctx, uid, make) {
   const { env } = ctx;
   if (!uid || !pushEnabled(env)) return;
   const work = (async () => {
     const found = await env.DB.prepare('SELECT token FROM devices WHERE uid = ?').bind(uid).all();
     const devices = (found.results || []).map((d) => d.token);
     if (!devices.length) return;
-    const r = await env.DB.prepare(
-      'SELECT b.title_display AS title FROM requests r LEFT JOIN books b ON b.id = r.book_id WHERE r.id = ?'
-    ).bind(requestId).first();
-    const [title, body] = SAYS[kind]('《' + String((r && r.title) || '書').slice(0, 80) + '》', ctx.user ? ctx.user.name : '');
-    const notice = { id: kind + ':' + requestId, title, body, path: '/#/request/' + encodeURIComponent(requestId) };
+    const notice = await make();
     await Promise.all(devices.map((d) => send(env, d, notice).catch((err) => console.error('push', String(err && err.message)))));
   })().catch((err) => console.error('push', String(err && err.message)));
   if (ctx.later) ctx.later(work);
+}
+
+/** Tells a member about one of their orders. */
+export function tell(ctx, uid, kind, requestId) {
+  notify(ctx, uid, async () => {
+    const r = await ctx.env.DB.prepare(
+      'SELECT b.title_display AS title FROM requests r LEFT JOIN books b ON b.id = r.book_id WHERE r.id = ?'
+    ).bind(requestId).first();
+    const [title, body] = SAYS[kind]('《' + String((r && r.title) || '書').slice(0, 80) + '》', ctx.user ? ctx.user.name : '');
+    return { id: kind + ':' + requestId, title, body, path: '/#/request/' + encodeURIComponent(requestId) };
+  });
 }

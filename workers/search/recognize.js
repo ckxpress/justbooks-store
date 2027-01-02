@@ -13,6 +13,7 @@
  */
 
 import { runsAny } from './page-admin.js';
+import { addedToday, capReached } from './photo-cap.js';
 
 /* Chosen for reading Chinese in pictures and for running on the account the
  * Worker already uses, so there is no key to keep. `AI_MODEL` replaces it
@@ -20,7 +21,8 @@ import { runsAny } from './page-admin.js';
  * with image_url parts. */
 export const MODEL = '@cf/qwen/qwen3.8-27b';
 
-/* Photos a member may have read in a day (UTC). Admins are exempt. */
+/* Photos a member may have read in a day (UTC). Admins are exempt, and can add
+ * as many again for a member who has used them up (photo-cap.js). */
 export const DAILY_PHOTOS = 60;
 
 /* Covers the admin of a page may have read in a day, counted apart from those:
@@ -86,7 +88,8 @@ const SCHEMA = {
 
 /** `covers` says the picture is one the admin of a page is adding.
  * @returns {{ kind: string, books: object[], left: number|null }} */
-export async function recognize({ env, user }, input) {
+export async function recognize(ctx, input) {
+  const { env, user } = ctx;
   if (user.status !== 'active') throw new RecognizeError(403, 'this account is suspended');
   const image = String(input.image || '');
   // Every JPEG starts with the bytes FF D8 FF.
@@ -95,7 +98,7 @@ export async function recognize({ env, user }, input) {
 
   if (input.covers && user.role !== 'admin' && !(await runsAny(env, user.uid))) throw new RecognizeError(403, 'you do not run a page');
 
-  const left = await spend(env, user, !!input.covers);
+  const left = await spend(ctx, !!input.covers);
 
   let answer;
   try {
@@ -126,15 +129,19 @@ export async function recognize({ env, user }, input) {
 }
 
 /** Counts this photo, and says how many are left today: null for no limit. */
-async function spend(env, user, covers) {
+async function spend(ctx, covers) {
+  const { env, user } = ctx;
   if (user.role === 'admin') return null;
   const day = new Date().toISOString().slice(0, 10);
-  await env.DB.prepare('DELETE FROM photo_reads WHERE day < ?').bind(day).run();
+  await env.DB.batch(['photo_reads', 'photo_caps'].map((table) => env.DB.prepare('DELETE FROM ' + table + ' WHERE day < ?').bind(day)));
+  const extra = covers ? 0 : await addedToday(env, user.uid);
+  const most = covers ? DAILY_COVERS : DAILY_PHOTOS + extra;
+  // One refused is not counted, or it would use up what an admin adds later.
   const n = await env.DB.prepare(
-    'INSERT INTO photo_reads (uid, day, n) VALUES (?, ?, 1) ON CONFLICT (uid, day) DO UPDATE SET n = n + 1 RETURNING n'
-  ).bind(user.uid, covers ? day + ' covers' : day).first('n');
-  const most = covers ? DAILY_COVERS : DAILY_PHOTOS;
-  if (n > most) throw new RecognizeError(429, 'no photos left today');
+    'INSERT INTO photo_reads (uid, day, n) VALUES (?, ?, 1) ON CONFLICT (uid, day) DO UPDATE SET n = n + 1 WHERE n < ? RETURNING n'
+  ).bind(user.uid, covers ? day + ' covers' : day, most).first('n');
+  if (!covers && (!n || n === most)) await capReached(ctx, extra);
+  if (!n) throw new RecognizeError(429, 'no photos left today');
   return most - n;
 }
 

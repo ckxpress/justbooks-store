@@ -5301,7 +5301,7 @@
   }
 
   function modelError(err) {
-    if (err && err.status === 429) return '今天的辨認次數已用完，明天再試。';
+    if (err && err.status === 429) return '今天的辨認次數已用完，已通知店員。你可以稍後再試，次數也會在早上 8 時重設。';
     if (err && (err.status === 401 || err.status === 403)) return '請重新登入後再試。';
     return 'AI 辨認暫時用不到。';
   }
