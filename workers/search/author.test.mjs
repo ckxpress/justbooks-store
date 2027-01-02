@@ -74,7 +74,7 @@ for (const made of [false, true]) {
   const when = made ? '' : ', before the table is made';
   if (made) makeTable();
   let r = await get('西西');
-  check('an author\'s page' + when, r.status === 200 && r.html.includes('<link rel="canonical" href="' + at('西西') + '"') && r.html.includes('<h1>西西 <small>作者'), r.status);
+  check('an author\'s page' + when, r.status === 200 && r.html.includes('<link rel="canonical" href="' + at('西西') + '"') && r.html.includes('<h1>西西</h1>'), r.status);
   check('has their books and those they wrote with others' + when, r.titles.slice().sort().join() === ['我城', '合著的書'].sort().join(), r.titles);
   check('and the grid / list switch' + when, /scope-view[^]*data-view="grid"[^]*data-view="list"[^]*<div class="grid">/.test(r.html));
   check('and links to the other author' + when, /scope-near[^]*也斯<\/a>/.test(r.html));
@@ -83,12 +83,12 @@ for (const made of [false, true]) {
   r = await get('randall-garrett');
   check('a name the source has the other way round' + when, r.titles.join() === 'Inverted', r);
   r = await get('蔡明亮');
-  check('the formats of a book are one' + when, r.status === 200 && r.titles.length === 1 && r.html.includes('<strong>1</strong> 筆書目'), r.titles);
+  check('the formats of a book are one' + when, r.status === 200 && r.titles.length === 1 && r.html.includes('<strong>1</strong>'), r.titles);
 }
 check('a second run has nothing to write', makeTable().sql.length === 0);
 
 let r = await get('j.-k.-rowling');
-check('counts every spelling', r.status === 200 && r.html.includes('<strong>66</strong> 筆書目，第 1 頁，共 2 頁') && r.titles.length === 50, [r.status, r.titles.length]);
+check('counts every spelling', r.status === 200 && r.html.includes('<strong>66</strong> · 第 1 頁，共 2 頁') && r.titles.length === 50, [r.status, r.titles.length]);
 check('and leads to the next page', r.html.includes('href="/author/j.-k.-rowling/2">下一頁') && !r.html.includes('上一頁'));
 const first = r.titles;
 r = await get('', { raw: 'j.-k.-rowling/2' });

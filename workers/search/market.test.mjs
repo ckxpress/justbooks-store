@@ -2228,7 +2228,7 @@ env.OPEN_SIGNUP = '';
   r = await edit(P, { name: ' 山火  文化 ', slug: '', description: '出版 <b>香港</b> 文學。\n始於 2001 年。', logo });
   check('name, description and logo', r.status === 200 && r.json.name === '山火 文化' && r.json.href === '/publisher/' + encodeURIComponent('山火-文化') + '/', r);
   let html = await page('山火-文化');
-  check('are on the page at its new address', html.status === 200 && html.cache === 'no-cache' && html.html.includes('<h1>山火 文化 ') &&
+  check('are on the page at its new address', html.status === 200 && html.cache === 'no-cache' && html.html.includes('<h1>山火 文化</h1>') &&
     html.html.includes('出版 &lt;b&gt;香港&lt;/b&gt; 文學。') && html.html.includes('likerland.workers.dev' + r.json.logo) &&
     html.html.includes('data-publisher="山火出版社" data-claimed') && html.html.includes('<strong>2</strong>'), html.html.slice(0, 200));
   check('the books keep their recorded names as the filter', html.html.includes('/#/?publisher=' + encodeURIComponent('山火出版社|山火出版')));
@@ -2245,7 +2245,7 @@ env.OPEN_SIGNUP = '';
     JSON.stringify([['山火 文化', 9, ['山火出版社', '山火出版'], '山火-文化']]));
 
   r = await edit(P, { name: '山火書房' });
-  check('a new name leaves the address as it is', r.json.name === '山火書房' && r.json.slug === '山火-文化' && (await page('山火-文化')).html.includes('<h1>山火書房 ') &&
+  check('a new name leaves the address as it is', r.json.name === '山火書房' && r.json.slug === '山火-文化' && (await page('山火-文化')).html.includes('<h1>山火書房</h1>') &&
     (await page('山火書房')).to === at('山火-文化'), r);
   r = await edit(P, { slug: '' });
   check('what is left out stays', r.json.description.startsWith('出版') && !!r.json.logo, r);
@@ -2260,7 +2260,7 @@ env.OPEN_SIGNUP = '';
   r = await edit(P, { slug: ' Shan  Fo ' });
   html = await page('shan-fo');
   check('an address of its own', r.json.slug === 'shan-fo' && r.json.href === '/publisher/shan-fo/' && r.json.name === '山火書房' && html.status === 200 &&
-    html.html.includes('<h1>山火書房 ') && html.html.includes('rel="canonical" href="' + at('shan-fo') + '"'), r);
+    html.html.includes('<h1>山火書房</h1>') && html.html.includes('rel="canonical" href="' + at('shan-fo') + '"'), r);
   for (const old of ['山火書房', '山火-文化', '山火出版社', '山火出版']) check(old + ' moves to it', (await page(old)).to === at('shan-fo'));
   check('others link to it', (await page('別家出版社')).html.includes('<a href="/publisher/shan-fo/">山火書房</a>'));
   check('so does the site build', (await call('GET', '/api/publishers?min=5')).json.publishers[0][3] === 'shan-fo');
@@ -2275,7 +2275,7 @@ env.OPEN_SIGNUP = '';
   db.exec("SAVEPOINT later");
   book('Shan-Fo');
   listed('Shan-Fo', 'Shan-Fo', 1);
-  check('a name that comes in later does not take it over', (await page('shan-fo')).html.includes('<h1>山火書房 '));
+  check('a name that comes in later does not take it over', (await page('shan-fo')).html.includes('<h1>山火書房</h1>'));
   db.exec("ROLLBACK TO later");
   db.exec("RELEASE later");
 
@@ -2379,8 +2379,8 @@ env.OPEN_SIGNUP = '';
   r = await edit(X, { name: 'Dung Kai-cheung', slug: '', description: '生於 <i>香港</i>。', logo: photo });
   check('name, photo and description', r.status === 200 && r.json.href === '/author/dung-kai-cheung/' && r.json.logo.startsWith('/api/author-photos/'), r);
   html = await page('dung-kai-cheung');
-  check('are on the page, with the same books', html.status === 200 && html.cache === 'no-cache' && html.html.includes('<h1>Dung Kai-cheung ') &&
-    html.html.includes('生於 &lt;i&gt;香港&lt;/i&gt;。') && html.html.includes('class="scope-logo scope-photo" src="https://') &&
+  check('are on the page, with the same books', html.status === 200 && html.cache === 'no-cache' && html.html.includes('<h1>Dung Kai-cheung</h1>') &&
+    html.html.includes('生於 &lt;i&gt;香港&lt;/i&gt;。') && html.html.includes('page-face-author has-picture"><img src="https://') &&
     html.html.includes('<strong>2</strong>') && html.html.includes('data-author="董啟璋" data-claimed'), html.status);
   check('its search is for the recorded name', html.html.includes('/#/?q=' + encodeURIComponent('董啟璋')));
   for (const old of ['董啟璋', '董啓璋']) check(old + ' moves there', (await page(old)).to === at('dung-kai-cheung'));
@@ -2394,7 +2394,7 @@ env.OPEN_SIGNUP = '';
   r = await edit(X, { name: '董啟章', slug: 'kai cheung', contacts: { email: 'kc@example.com', instagram: '@kai.cheung', signal: '' } });
   html = await page('kai-cheung');
   check('an author has an address of their own and contacts', r.status === 200 && r.json.slug === 'kai-cheung' && r.json.href === '/author/kai-cheung/' && r.json.contacts.instagram === 'kai.cheung' &&
-    html.status === 200 && html.html.includes('<h1>董啟章 ') && html.html.includes('rel="canonical" href="' + at('kai-cheung') + '"') &&
+    html.status === 200 && html.html.includes('<h1>董啟章</h1>') && html.html.includes('rel="canonical" href="' + at('kai-cheung') + '"') &&
     html.html.includes('href="mailto:kc@example.com"') && html.html.includes('href="https://www.instagram.com/kai.cheung/"') && !html.html.includes('title="Signal"'), r);
   for (const old of ['董啟璋', '董啓璋', '董啟章', 'dung-kai-cheung']) check(old + ' moves to it', (await page(old)).to === at('kai-cheung'));
   check('a co-author\'s page links to it', (await page('謝曉虹')).html.includes('<a href="/author/kai-cheung/">董啟章</a>'));
@@ -2407,7 +2407,7 @@ env.OPEN_SIGNUP = '';
   check('nor a wrong contact', (await edit(X, { contacts: { facebook: 'https://evil.example/a' } })).status === 400);
   db.exec('SAVEPOINT later');
   book('kai cheung');
-  check('an author who comes in later does not take it over', (await page('kai-cheung')).html.includes('<h1>Dung Kai-cheung '));
+  check('an author who comes in later does not take it over', (await page('kai-cheung')).html.includes('<h1>Dung Kai-cheung</h1>'));
   db.exec('ROLLBACK TO later');
   db.exec('RELEASE later');
 
@@ -2426,6 +2426,22 @@ env.OPEN_SIGNUP = '';
   r = await call('GET', '/api/me/authors', Y);
   check('it is on their account', r.json.authors.length === 1 && r.json.authors[0].name === 'Dorothy Tse' && r.json.authors[0].status === 'approved', r);
 
+  // Their own page and the author's, linked only if they say so.
+  const named = db.prepare("SELECT username FROM usernames WHERE uid = 'author-x' ORDER BY seq DESC").get().username;
+  const show = (tok, shown, author = '董啟璋') => call('PUT', '/api/me/authors', tok, { author, shown });
+  const linked = async () => [(await page('kai-cheung')).html.includes('href="/@' + named + '"'), (await call('GET', '/api/users/' + named)).json.authors];
+  let [back, authors] = await linked();
+  check('nobody is told whose page it is', !back && authors.length === 0 && (await call('GET', '/api/me/authors', X)).json.authors[0].shown === false, authors);
+  check('only the one who runs it can change that', (await show(Y, true)).status === 403 && (await show(K, true)).status === 403 && (await show(X, 'yes')).status === 400);
+  r = await show(X, true);
+  [back, authors] = await linked();
+  check('the two pages link to each other once they do', r.json.authors[0].shown === true && back && authors.length === 1 && authors[0].name === 'Dung Kai-cheung' && authors[0].href === '/author/kai-cheung/', authors);
+  check('no other author is linked', !(await page('dorothy-tse')).html.includes('page-tag-member'));
+  await show(X, false);
+  [back, authors] = await linked();
+  check('and no longer when they turn it off', !back && authors.length === 0, authors);
+  await show(X, true);
+
   // The shop corrects a word; it is still X's.
   await edit(K, { description: '生於香港的小說家。' });
   const signIns = env.__authOpts.fetch;
@@ -2433,9 +2449,10 @@ env.OPEN_SIGNUP = '';
   r = await call('DELETE', '/api/me', X);
   env.__authOpts.fetch = signIns;
   html = await page('董啟璋');
-  check('deleting the account takes what they set with it', r.status === 200 && html.status === 200 && !html.html.includes('小說家') && !html.html.includes('scope-photo') &&
+  check('deleting the account takes what they set with it', r.status === 200 && html.status === 200 && !html.html.includes('小說家') && !html.html.includes('has-picture') &&
     !html.html.includes('scope-contacts') &&
     (await page('dung-kai-cheung')).status === 404 && (await page('kai-cheung')).status === 404, [r, html.status]);
+  check('nor is the link left', db.prepare('SELECT COUNT(*) AS n FROM shown_authors').get().n === 0);
   const left = ['author_claims', 'author_pages', 'author_profiles', 'author_addresses', 'revisions'].filter((t) => /kai.cheung|kc@example|董啟章|Kai-cheung|小說家|生於/.test(JSON.stringify(db.prepare('SELECT * FROM ' + t).all())));
   check('from every table', left.length === 0, left);
   check('and leaves other pages alone', (await page('dorothy-tse')).status === 200);

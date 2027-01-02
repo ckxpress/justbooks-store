@@ -102,7 +102,7 @@ export async function deleteAccount(ctx, expireUnpaid) {
     run('DELETE FROM copies WHERE uid = ?1 AND id NOT IN (SELECT copy_id FROM requests WHERE seller_uid = ?1)', uid),
     run(always('copy', 'gone', ["note = ''", 'district = NULL', 'updated_at = ?2'], 'uid = ?1'), uid, at),
     run("UPDATE messages SET body = '（訊息已刪除）' WHERE sender_uid = ?", uid),
-    ...['shelves', 'private_shelves', 'payout_accounts', 'sf_points', 'avatars', 'photo_reads', 'photo_caps', 'outside_lookups', 'blocks', 'accepted_terms', 'devices', 'order_news', 'admin_seen', 'daily_mail', 'after_sale', 'sold_books', 'publisher_claims', 'author_claims', 'claim_news', 'mcp_grants']
+    ...['shelves', 'private_shelves', 'payout_accounts', 'sf_points', 'avatars', 'photo_reads', 'photo_caps', 'outside_lookups', 'blocks', 'accepted_terms', 'devices', 'order_news', 'admin_seen', 'daily_mail', 'after_sale', 'sold_books', 'publisher_claims', 'author_claims', 'shown_authors', 'claim_news', 'mcp_grants']
       .map((table) => run('DELETE FROM ' + table + ' WHERE uid = ?', uid)),
     ...(user.email ? [run('DELETE FROM signin_codes WHERE email = ?', user.email.toLowerCase())] : []),
     // Books of theirs still waiting to be added are not. Those added stay.

@@ -11,7 +11,9 @@
 
 const BookUrl = require('../../site/book-url.js');
 const { SCOPE_DIR } = require('../../site/scope-path.js');
+const UserUrl = require('../../site/user-url.js');
 const Contacts = require('./contacts.js');
+const PageHead = require('../../site/page-head.js');
 
 const ORIGIN = 'https://justbooks.store';
 
@@ -191,7 +193,6 @@ function page(shell, scope, name, siblings) {
     ? [turn(scope.page - 1, '上一頁'), turn(scope.page + 1, '下一頁')].filter(Boolean).join(' ')
     : shown < scope.total ? '<a class="btn" href="' + all + '">顯示全部 ' + scope.total.toLocaleString('en-US') + ' 筆</a>' : '';
 
-  const logo = about.logo ? '<img class="scope-logo' + (scope.facet === 'author' ? ' scope-photo' : '') + '" src="' + esc(about.logo) + '" alt="">' : '';
   const contacts = Contacts.links(about.contacts).map((c) =>
     '<a href="' + esc(c.href) + '" title="' + c.label + '" aria-label="' + c.label + '"' + (/^https:/.test(c.href) ? ' target="_blank" rel="noopener nofollow"' : '') +
     '><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="' + c.icon + '"/></svg></a>').join('');
@@ -199,20 +200,28 @@ function page(shell, scope, name, siblings) {
     ? '<div id="page-admin" data-' + scope.facet + '="' + esc(about.main) + '"' + (about.claimed ? ' data-claimed' : '') + '></div>'
     : '';
 
-  const body = '<div id="scope-view">\n' +
-    '<div class="browse-head"><a class="tab to-filters" href="' + all + '">書目</a>' +
+  // A publisher's and an author's page look like a member's (site/page-head.js).
+  const named = scope.facet === 'publisher' || scope.facet === 'author';
+  const top = named
+    ? PageHead.html({
+      kind: scope.facet, name, picture: about.logo, about: about.description, contacts,
+      also: about.member ? [{ kind: 'member', name: '@' + about.member, href: UserUrl.href({ username: about.member }) }] : [],
+    }) + '\n<div class="mk-shelf-head"><h2 class="page-count">書目 <small><strong>' + scope.total.toLocaleString('en-US') + '</strong>' +
+      (numbered ? ' · 第 ' + scope.page + ' 頁，共 ' + scope.pages + ' 頁' : '') + '</small></h2>' +
+      '<a class="page-filter to-filters" href="' + all + '">篩選</a>' + VIEW_TOGGLE + '</div>\n'
+    : '<div class="browse-head"><a class="tab to-filters" href="' + all + '">書目</a>' +
     '<a class="tab on" href="/browse/">瀏覽</a>' +
     '<p class="count"><strong>' + scope.total.toLocaleString('en-US') + '</strong> 筆書目' + which + '</p></div>\n' +
-    '<div class="scope-title">' + logo + '<h1>' + esc(name) + ' <small>' + esc(scope.spec.label) + '</small></h1>' + VIEW_TOGGLE + '</div>\n' +
-    (about.description ? '<p class="scope-about">' + esc(about.description) + '</p>\n' : '') +
-    (contacts ? '<div class="scope-contacts">' + contacts + '</div>\n' : '') +
+    '<div class="scope-title"><h1>' + esc(name) + ' <small>' + esc(scope.spec.label) + '</small></h1>' + VIEW_TOGGLE + '</div>\n';
+
+  const body = '<div id="scope-view">\n' + top +
     '<div class="grid">\n' + scope.rows.map(bookItem).join('\n') + '\n</div>\n' +
     (more || admin ? '<div class="scope-more">' + (more || '<span class="count">共 ' + scope.total.toLocaleString('en-US') + ' 本</span>') + admin + '</div>\n' : '') +
     (siblings.length
       ? '<nav class="scope-near"><h2>其他' + esc(scope.spec.label) + '</h2>\n' +
         siblings.map((s) => '<a href="' + esc(href(s.dir)) + '">' + esc(s.name) + '</a>').join('\n') +
-        '\n</nav>\n'
-      : '') +
+        (named ? '\n<a href="/browse/">瀏覽全部 ›</a>' : '') + '\n</nav>\n'
+      : named ? '<nav class="scope-near"><a href="/browse/">瀏覽全部 ›</a></nav>\n' : '') +
     '<script type="application/json" id="scope-rows">' + inScript(JSON.stringify(scope.rows)) + '</script>\n</div>';
 
   return appPage(shell, {

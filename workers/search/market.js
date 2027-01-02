@@ -40,7 +40,7 @@ import {
   addReport, listReports, closeReport,
 } from './safety.js';
 import {
-  pageBooks, openPage, myPages, runsAny, addClaim, dropClaim, editPage, listClaims, decideClaim, seenClaim, LOGO_CHARS,
+  pageBooks, openPage, myPages, showAuthor, authorsOf, runsAny, addClaim, dropClaim, editPage, listClaims, decideClaim, seenClaim, LOGO_CHARS,
 } from './page-admin.js';
 import { paymentsEnabled, payoutsEnabled, createIntent, fpsQr, getIntent, verifyWebhook, createFpsTransfer, PayError, STATEMENT_NAME } from './pay.js';
 import { autoRefund, catchUpRefunds, refundOrders, refundsEnabled, syncRefund } from './refunds.js';
@@ -146,6 +146,7 @@ export async function handleMarket(request, env, respond, later) {
     else if (/^\/api\/(publisher|author)\/claim$/.test(path) && method === 'DELETE') out = await dropClaim(ctx, write, seg[0], await body(request));
     else if (path === '/api/me/publishers' && method === 'GET') out = await myPages(ctx, 'publisher');
     else if (path === '/api/me/authors' && method === 'GET') out = await myPages(ctx, 'author');
+    else if (path === '/api/me/authors' && method === 'PUT') out = await showAuthor(ctx, await body(request));
     else if (path === '/api/me/claims/seen' && method === 'POST') { await seenClaim(ctx, await body(request)); out = await countNews(ctx); }
     else if (path === '/api/me/username' && method === 'POST') out = await changeUsername(ctx, await body(request));
     else if (path === '/api/me/avatar' && method === 'PUT') out = await putAvatar(ctx, await body(request, AVATAR_BYTES * 2));
@@ -671,12 +672,16 @@ async function listedBooks(env, uid) {
 
 /** What a person's public page shows. */
 export async function publicPage(env, u) {
-  const copies = await env.DB.prepare(
-    "SELECT c.*, b.title_display AS title, b.authors, b.isbn FROM copies c LEFT JOIN books b ON b.id = c.book_id" +
-    " WHERE c.uid = ? AND c.status = 'available' ORDER BY c.created_at DESC LIMIT 200"
-  ).bind(u.uid).all();
+  const [copies, authors] = await Promise.all([
+    env.DB.prepare(
+      "SELECT c.*, b.title_display AS title, b.authors, b.isbn FROM copies c LEFT JOIN books b ON b.id = c.book_id" +
+      " WHERE c.uid = ? AND c.status = 'available' ORDER BY c.created_at DESC LIMIT 200"
+    ).bind(u.uid).all(),
+    authorsOf(env, u.uid),
+  ]);
   return {
     user: publicUser(u),
+    authors, // the pages of theirs as an author that they chose to show
     copies: (copies.results || []).map(publicCopy),
     // How many books, or null when the member keeps their shelf private.
     shelf: (await shelfPrivate(env, u.uid)) ? null : await shelfCount(env, u.uid),

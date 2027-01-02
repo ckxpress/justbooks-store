@@ -15,8 +15,10 @@
  */
 import BookUrl from '../../site/book-url.js';
 import UserUrl from '../../site/user-url.js';
+import PageHead from '../../site/page-head.js';
 import { findBook } from './book.js';
 import { findPerson, publicPage } from './market.js';
+import { memberOf } from './page-admin.js';
 import { findPublisher, publisherBooks } from './publisher.js';
 import { authorBooks, findAuthor } from './author.js';
 import AuthorNames from '../../site/author-names.js';
@@ -90,7 +92,11 @@ function setByAdmin({ main, page }) {
 /** /author/<name>/, the same. */
 export function authorPage(request, env, shell = siteShell) {
   return namePage('author', request, shell, (key) => findAuthor(env, key),
-    async (found, n) => ({ ...(await authorBooks(env, found, n)), ...setByAdmin(found) }));
+    async (found, n) => {
+      const [books, member] = await Promise.all([authorBooks(env, found, n), found.page.claimed ? memberOf(env, found) : '']);
+      const set = setByAdmin(found);
+      return { ...books, ...set, about: { ...set.about, member } };
+    });
 }
 
 /**
@@ -190,7 +196,7 @@ export async function userPage(request, env, shell = siteShell) {
   });
 }
 
-function renderUser(html, { user, copies }) {
+function renderUser(html, { user, copies, authors }) {
   const title = user.name + ' (@' + user.username + ')';
   const desc = user.bio || user.name + ' 在義守書店的個人主頁' + (copies.length ? '，有 ' + copies.length + ' 本書可索取或購買。' : '。');
   const url = SITE + UserUrl.href(user);
@@ -210,7 +216,10 @@ function renderUser(html, { user, copies }) {
   // The app draws the page itself; until then, not the catalogue.
   html = put(html, '<div id="browse-view">', '<div id="browse-view" hidden>');
   return put(html, '<div id="market-view" hidden></div>',
-    '<div id="market-view"><div class="mk"><h1>' + esc(user.name) + '</h1></div></div>');
+    '<div id="market-view"><div class="mk page-wide">' + PageHead.html({
+      kind: 'member', name: user.name, picture: user.avatar && API + user.avatar, about: user.bio, line: '@' + esc(user.username),
+      also: authors.map((a) => ({ kind: 'author', ...a })),
+    }) + '</div></div>');
 }
 
 /* Permanent, but not for ever: an address can move again if a later import

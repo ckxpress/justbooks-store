@@ -130,10 +130,56 @@ export async function pageBooks(ctx, kind, name) {
 
 /** The pages this member runs or has asked to, for 我的帳戶. */
 export async function myPages(ctx, kind) {
-  const claims = rows(await ctx.env.DB.prepare(
-    `SELECT ${kind} AS recorded, status FROM ${kind}_claims WHERE uid = ? AND status IN ('open', 'approved') ORDER BY created_at LIMIT 50`
-  ).bind(ctx.user.uid).all());
-  return { [kind + 's']: await Promise.all(claims.map(async (c) => ({ status: c.status, ...(await shown(ctx.env, kind, c.recorded)) }))) };
+  const [claims, linked] = await Promise.all([
+    all(ctx.env, `SELECT id, ${kind} AS recorded, status FROM ${kind}_claims WHERE uid = ? AND status IN ('open', 'approved') ORDER BY created_at LIMIT 50`, ctx.user.uid),
+    kind === 'author' ? all(ctx.env, 'SELECT claim FROM shown_authors WHERE uid = ?', ctx.user.uid).catch(orNone) : [],
+  ]);
+  return {
+    [kind + 's']: await Promise.all(claims.map(async (c) => ({
+      status: c.status,
+      ...(await shown(ctx.env, kind, c.recorded)),
+      // Whether it and the member's own page link to each other (showAuthor).
+      ...(kind === 'author' && c.status === 'approved' ? { shown: linked.some((l) => l.claim === c.id) } : {}),
+    }))),
+  };
+}
+
+/* A member who runs an author's page can have it and their own page link to
+ * each other. Off until they turn it on: that a page's admin is not named is
+ * what /privacy promises, and some run a page for someone else. */
+
+/** PUT /api/me/authors: turns that on or off. */
+export async function showAuthor(ctx, input) {
+  const { env, user } = ctx;
+  if (typeof input.shown !== 'boolean') throw new ClaimError(400, 'shown is true or false');
+  const found = await find(ctx, 'author', input.author);
+  const admin = await adminOf(env, 'author', found);
+  if (!admin || admin.uid !== user.uid) throw new ClaimError(403, 'not an admin of this author');
+  await (input.shown
+    ? env.DB.prepare('INSERT OR IGNORE INTO shown_authors (claim, uid) VALUES (?, ?)').bind(admin.id, user.uid)
+    : env.DB.prepare('DELETE FROM shown_authors WHERE claim = ?').bind(admin.id)).run();
+  return myPages(ctx, 'author');
+}
+
+/** The username of the member an author's page links to, or ''. */
+export async function memberOf(env, { names }) {
+  const [admin] = await all(env,
+    'SELECT u.username, s.claim FROM author_claims c JOIN people u ON u.uid = c.uid LEFT JOIN shown_authors s ON s.claim = c.id' +
+    ` WHERE c.status = 'approved' AND u.status = 'active' AND c.author IN (${holes(names)}) ORDER BY c.decided_at, c.id LIMIT 1`, ...names).catch(orNone);
+  return (admin && admin.claim && admin.username) || '';
+}
+
+/** The authors' pages a member's own page links to, as { name, href }. */
+export async function authorsOf(env, uid) {
+  const claims = await all(env,
+    "SELECT c.id, c.author FROM shown_authors s JOIN author_claims c ON c.id = s.claim WHERE s.uid = ? AND c.status = 'approved' ORDER BY c.decided_at, c.id LIMIT 10",
+    uid).catch(orNone);
+  const pages = await Promise.all(claims.map(async (c) => {
+    const found = await authorNamed(env, c.author);
+    const admin = found && await adminOf(env, 'author', found);
+    return admin && admin.id === c.id ? { name: found.name, href: ScopePath.slugHref('author', found.slug) } : null;
+  }));
+  return pages.filter(Boolean);
 }
 
 /** How a recorded name is shown and where. One with no books left has no page. */

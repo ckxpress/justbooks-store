@@ -64,6 +64,14 @@ the name, another reason to look at them before approving.
 The tables are `author_claims`, `author_pages`, `author_profiles` (the address
 and contacts) and `author_addresses` in `tools/d1/marketplace.sql`.
 
+### The author's own member page
+
+Who runs a page is not shown, as `/privacy` says. The member can choose to show
+it, with the switch under 我管理的作者頁面 in 我的帳戶. Their own page then has a
+作者 tag that leads to the author's, which has a 書友 tag that leads back. It is
+off until they turn it on, as some run a page for someone else, and it ends with
+the role. `shown_authors` holds who did. Publishers have no such link.
+
 ## How it works
 
 There is no column to look an author up by. The Worker

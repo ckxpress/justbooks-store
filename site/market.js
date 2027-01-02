@@ -2360,8 +2360,19 @@
       host.innerHTML = !pages.length ? '' : '<h2 class="section-title">' + PAGES[kind].mine + '</h2><ul class="mk-list">' + pages.map(function (p) {
         return '<li>' + pageLink(p) + (p.status === 'open' ? ' <span class="mk-tag">等待批核</span>' : '') +
           '<div><button class="linkish" type="button" data-leave="' + esc(p[kind]) + '" data-open="' + (p.status === 'open' ? 1 : '') + '">' +
-          (p.status === 'open' ? '撤回申請' : '不再管理') + '</button></div></li>';
+          (p.status === 'open' ? '撤回申請' : '不再管理') + '</button></div>' +
+          (typeof p.shown === 'boolean' && p.href ? '<label class="mk-switch"><input type="checkbox" role="switch" data-shown="' + esc(p[kind]) + '"' + (p.shown ? ' checked' : '') + '>' +
+            ' 公開我是這位作者（個人主頁和作者頁面會互相連結）</label>' : '') + '</li>';
       }).join('') + '</ul>';
+      host.querySelectorAll('[data-shown]').forEach(function (b) {
+        b.addEventListener('change', function () {
+          b.disabled = true;
+          call('PUT', '/api/me/authors', { author: b.dataset.shown, shown: b.checked }).catch(function (err) {
+            b.checked = !b.checked;
+            handle(err, host);
+          }).then(function () { b.disabled = false; });
+        });
+      });
       host.querySelectorAll('[data-leave]').forEach(function (b) {
         b.addEventListener('click', function () {
           if (!confirm(b.dataset.open ? '撤回申請？' : '不再管理' + PAGES[kind].this + '的頁面？頁面內容會保留。想再管理須重新申請。')) return;
@@ -3053,11 +3064,16 @@
       var both = books.length && rest;
       var only = both && (/[?&]show=(sale|shelf)\b/.exec(location.search) || [])[1] || '';
       if (u.username) Nav.rename(UserUrl.href(u) + (only && '?show=' + only));
-      box.innerHTML = '<div class="mk-profile-head">' + face(u, true) + '<div><h1>' + esc(u.name) + '</h1>' +
-        (u.username ? '<div class="mk-username">@' + esc(u.username) + '</div>' : '') + '</div></div>' +
-        '<p class="mk-faint">' + '自 ' + esc(when(u.since)) + ' 加入</p>' +
-        (u.bio && !blocked(u.uid) ? '<p>' + esc(u.bio) + '</p>' : '') +
-        (me && me.uid === u.uid ? '' : '<p>' + reportLink('user', u.uid) + ' · ' + blockLink(u.uid) + '</p>') +
+      box.classList.add('page-wide');
+      box.innerHTML = window.PageHead.html({
+        kind: 'member',
+        name: u.name,
+        picture: u.avatar && api + u.avatar,
+        also: (d.authors || []).map(function (a) { return { kind: 'author', name: a.name, href: a.href }; }),
+        line: [u.username && '@' + esc(u.username), '自 ' + esc(when(u.since)) + ' 加入',
+          me && me.uid === u.uid ? '' : reportLink('user', u.uid) + ' · ' + blockLink(u.uid)].filter(Boolean).join(' · '),
+        about: blocked(u.uid) ? '' : u.bio
+      }) +
         (blocked(u.uid) ? '<p class="mk-faint">你已封鎖這位書友。</p>' : books.length + rest
           ? '<div class="mk-shelf-head">' +
             // A private shelf is not mentioned, only what is for sale.
@@ -3065,7 +3081,7 @@
                 [['', '全部', books.length + rest], ['sale', '放售', books.length], ['shelf', '收藏', rest]].map(function (t) {
                   return '<button type="button" class="tab" data-show="' + t[0] + '">' + t[1] + ' <small>' + t[2] + '</small></button>';
                 }).join('') + '</div>'
-              : '<h2 class="section-title">' + (rest ? '書架（' + rest + '）' : '放售中的書（' + books.length + '）') + '</h2>') +
+              : '<h2 class="page-count">' + (rest ? '書架 <small>' + rest : '放售中的書 <small>' + books.length) + '</small></h2>') +
             '<div class="viewtoggle" role="group" aria-label="版面"><button type="button" data-view="grid" title="格狀">▦</button>' +
             '<button type="button" data-view="list" title="列表">☰</button></div></div><div id="mk-shelf"></div>' +
             '<div class="mk-actions"><button class="btn" type="button" id="mk-shelf-more" hidden>顯示更多</button></div>'
