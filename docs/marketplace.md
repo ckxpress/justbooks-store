@@ -104,7 +104,9 @@ and never confirmed does, from its 14th day.
 拍照找書 reads 60 photos a day for each member (`DAILY_PHOTOS` in
 `workers/search/recognize.js`). The day ends at 8 in the morning in Hong Kong.
 With the 60th, every admin is told at once: by email, on their iPhone if they
-turned notifications on, and by the dot. 管理 then lists the member on top, and
+turned notifications on, and by the dot. The email and 管理 give the member's
+username and email; the iPhone notice only the display name, as it passes
+through Apple. 管理 lists the member on top, and
 one press on 再加 60 張 gives them 60 more for that day. If they use those too,
 the admins are told again. Nobody has to answer: what waits is gone at the
 reset. `workers/search/photo-cap.js` does this, in `photo_caps`. The covers that

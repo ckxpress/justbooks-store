@@ -1691,8 +1691,9 @@
       return;
     }
     host.innerHTML = !data.members.length ? '' : '<h2 class="section-title">今天用完照片次數（' + data.members.length + '）</h2><ul class="mk-list">' + data.members.map(function (m) {
-      return '<li><div>' + userLink({ uid: m.uid, username: m.username, name: m.name }) + (m.status === 'suspended' ? '（已停用）' : '') +
-        ' <span class="mk-faint">已辨認 ' + m.used + ' 張 · ' + esc(new Date(m.reached_at).toLocaleTimeString('zh-HK', { hour: 'numeric', minute: '2-digit' })) + ' 用完</span></div>' +
+      return '<li><div>' + userLink({ uid: m.uid, username: m.username, name: m.name }) + (m.username ? ' <span class="mk-faint">@' + esc(m.username) + '</span>' : '') +
+        ' · ' + esc(m.email) + (m.status === 'suspended' ? '（已停用）' : '') +
+        '<br><span class="mk-faint">已辨認 ' + m.used + ' 張 · ' + esc(new Date(m.reached_at).toLocaleTimeString('zh-HK', { hour: 'numeric', minute: '2-digit' })) + ' 用完</span></div>' +
         '<div class="mk-actions"><button class="btn primary" type="button" data-more="' + esc(m.uid) + '">再加 ' + data.more + ' 張</button></div></li>';
     }).join('') + '</ul><p class="mk-faint">只限今天。次數會在早上 8 時自動重設。</p>';
     host.querySelectorAll('[data-more]').forEach(function (b) {
