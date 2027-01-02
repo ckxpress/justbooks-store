@@ -2040,7 +2040,7 @@
         var row = todo[at++];
         if (!row || trouble) return Promise.resolve();
         return call('POST', '/api/lists/picture', { url: row.book.picture }).then(function (d) { return photoCover(d.image); }).then(function (jpegs) {
-          return call('PUT', coverTo(row), Object.assign({ list: true }, jpegs));
+          return putCover(coverTo(row), Object.assign({ list: true }, jpegs), true);
         }).then(function () { row.coverDone = true; covered++; }, function (err) {
           if ([400, 404, 409, 413].indexOf(err.status) !== -1) row.coverDone = true;
           else trouble = err.status === 429 || err.status === 403 ? bookError(err.message) : '有些封面未能加入，請檢查網絡再試。';
@@ -3236,7 +3236,7 @@
     host.className = 'mk mk-book';
     host.innerHTML = '<h2 class="section-title">書友手上的這本書</h2><p class="mk-faint">載入中…</p>';
     head.after(host);
-    coverLinks(book, ids, head, photo);
+    coverLinks(book, head, photo);
     knowMe().then(function () { if (me && me.corrects) offerToCorrect(book.id, root, head); });
 
     var id = book.id;
@@ -3389,12 +3389,23 @@
 
   /** Done if somebody else removed it first. */
   function removeCover(id) {
-    return call('DELETE', '/api/covers/' + encodeURIComponent(id)).catch(function (err) { if (err.status !== 404) throw err; });
+    return call('DELETE', '/api/covers/' + encodeURIComponent(id)).catch(function (err) { if (err.status !== 404) throw err; })
+      .then(function (answer) { window.BookCover.removed(api + '/api/covers/' + id + '.jpg'); return answer; });
+  }
+
+  /** Saves a cover at `path`, and has it shown at once wherever the book is.
+   * Of many at once the pictures are not fetched ahead. */
+  function putCover(path, jpegs, many) {
+    return call('PUT', path, jpegs).then(function (saved) {
+      // One for a book that waits for approval has no address yet.
+      if (saved.cover && saved.ids) window.BookCover.added(saved.ids, saved.cover, !many);
+      return saved;
+    });
   }
 
   /* Under the cover on a book's page: 影封面 where there is none, and what this
      member may do with one somebody added. */
-  function coverLinks(book, ids, head, photo) {
+  function coverLinks(book, head, photo) {
     var cover = head.querySelector('.cover');
     if (!cover) return;
     var url = (book.cover && book.cover.url) || '';
@@ -3437,7 +3448,7 @@
     function saved(now) {
       url = now.cover;
       added = (ADDED.exec(url) || [])[1];
-      var fresh = window.BookCover.added(book, ids, url);
+      var fresh = window.BookCover.large(book, url);
       cover.replaceWith(fresh);
       cover = fresh;
       // The browser may keep the page and its record from before, for minutes.
@@ -3449,7 +3460,7 @@
     function say(text) {
       links.insertAdjacentHTML('afterbegin', '<p class="mk-faint" role="status">' + text + '</p>');
     }
-    function put(jpegs) { return call('PUT', '/api/books/' + encodeURIComponent(book.id) + '/cover', jpegs); }
+    function put(jpegs) { return putCover('/api/books/' + encodeURIComponent(book.id) + '/cover', jpegs); }
     links.innerHTML = '';
     say('正在用你的照片做封面…');
     // After the page is on screen: the edges take a moment to find.
@@ -3497,7 +3508,7 @@
         throw new Error('打不開這張圖片，請選擇 JPEG 或 PNG 檔案。');
       }).then(function (photo) {
         return cropSheet(pixelsOf(photo.canvas), camera, function (jpegs) {
-          return call('PUT', '/api/books/' + encodeURIComponent(id) + '/cover', jpegs);
+          return putCover('/api/books/' + encodeURIComponent(id) + '/cover', jpegs);
         });
       }).then(function (saved) { if (saved) return done(saved); }).catch(function (err) { handle(new Error(bookError(err.message))); });
     });
@@ -3893,7 +3904,7 @@
           }).catch(function (err) {
             throw Object.assign(new Error(/too small/.test(err.message) ? '圖片太小。' : '打不開這張圖片，請用 JPEG 或 PNG 檔案。'), { status: 400 });
           }).then(function (jpegs) {
-            return call('PUT', '/api/books/' + encodeURIComponent(row.book ? row.book.id : row.isbn) + '/cover', Object.assign({ page: true }, jpegs));
+            return putCover('/api/books/' + encodeURIComponent(row.book ? row.book.id : row.isbn) + '/cover', Object.assign({ page: true }, jpegs), true);
           }).then(function () { row.state = 'saved'; }, function (err) {
             if ([400, 403, 404, 409, 413].indexOf(err.status) !== -1 && !/suspended|terms/.test(err.message)) {
               row.state = 'wrong';
@@ -4234,8 +4245,8 @@
         return ids;
       });
     },
-    /** Opens the camera, and hands `done` the address of the cover once saved. */
-    photographCover: function (id, done) { addCover(id, true, function (saved) { done(saved.cover); }); },
+    /** Opens the camera, for the cover of a book on the shelf. */
+    photographCover: function (id) { addCover(id, true, function () { /* shown by putCover() */ }); },
     COMMUNITY_DATASET: {
       id: 'community',
       title: '書友新增',
