@@ -310,8 +310,9 @@ export default {
         ? await page(metered, listed, sort, limit, offset)
         : await heldFirstPage(metered, listed, sort, limit, offset);
       const [placed, total, facets] = await Promise.all([
-        // The shelf scanner looks for the very copy in the photo.
-        heldParam === 'off' ? withPaths(metered, rows) : asBooks(metered, rows),
+        // The shelf scanner looks for the very copy in the photo, which only its
+        // ISBN can tell: a title is every format's, and the paperback leads.
+        heldParam === 'off' && isbn ? withPaths(metered, rows) : asBooks(metered, rows),
         count(metered, where, filters),
         wantFacets ? facetCounts(metered, where, filters) : {},
       ]);

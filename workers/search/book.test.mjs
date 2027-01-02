@@ -163,6 +163,10 @@ check('a search lists the book once, as the paperback', d.rows.length === 1 && d
   d.rows[0].show_isbn === '9786269836222' && d.rows[0].format === '紙本', d.rows);
 check('with every record of it, and the cover another format has', d.rows[0].ids.length === 4 && d.rows[0].cover === 'https://c/epub.jpg', d.rows[0]);
 check('one book is counted, and four records passed', d.total === 1 && d.taken === 4, d);
+d = await api('/api/search?facets=0&held=off&q=' + encodeURIComponent('"不" OR "明"'));
+check('a title read off a photo finds the book once, as the paperback', d.rows.length === 1 && d.rows[0].id === 'ncl-2024:9786269836222' && d.rows[0].format === '紙本', d.rows);
+d = await api('/api/search?facets=0&held=off&q=' + encodeURIComponent('"9786269836239"'));
+check('an ISBN in a photo finds that very copy', d.rows.length === 2 && d.rows.every((x) => x.isbn === '9786269836239' && x.format === 'EPUB'), d.rows);
 d = await api('/api/search?facets=0&limit=1&q=' + encodeURIComponent('"不"'));
 check('a page moves on by records', d.rows.length === 1 && d.taken === 1 && d.total === 4, d);
 for (const q of ['"9786269836222"*', '"9786269836239"*', '"9786269836246"*', '"978" AND "626" AND "98362" AND "39"*']) {
