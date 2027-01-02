@@ -769,6 +769,7 @@
 
   function route() {
     if (!manifest) return;
+    Shelf.follow();
     var hash = location.hash.replace(/^#/, '');
     var path = hash.split('?')[0];
     var key = bookKey();
@@ -1029,13 +1030,18 @@
     _items: {}, // id -> { p, at: when added }
     loaded: false,
     loadError: '', // why the last load failed; '' when it did not
+    _whose: undefined, // the account it was last asked for; null is signed out
 
     remote: function () {
       return !!(window.Market && Market.enabled && Market.enabled());
     },
 
+    account: function () {
+      return (window.Market && Market.account && Market.account()) || null;
+    },
+
     signedIn: function () {
-      return !!(window.Market && Market.account && Market.account());
+      return !!Shelf.account();
     },
 
     /* A shelf kept in this browser: legacy, carried over, or sign-in off. */
@@ -1185,12 +1191,14 @@
 
     /**
      * Reads the shelf from the account, once per page load after sign-in has
-     * been settled, and again after a failure (see reload). A shelf still
-     * waiting in this browser is merged in first and then removed from the
-     * browser.
+     * been settled, again after a failure (see reload), and again when someone
+     * signs in or out (see follow). A shelf still waiting in this browser is
+     * merged in first and then removed from the browser.
      */
     load: function () {
+      var whose = Shelf._whose = Shelf.account();
       var done = function (items) {
+        if (whose !== Shelf._whose) return; // someone else has signed in since
         // What is here before the shelf arrives was added meanwhile.
         Shelf._items = Object.assign({}, items, Shelf._items);
         Shelf.loaded = true;
@@ -1208,9 +1216,20 @@
         }
         done(items);
       }).catch(function (err) {
+        if (whose !== Shelf._whose) return;
         Shelf.loadError = (err && err.message) || String(err);
         done({});
       });
+    },
+
+    /* Signing in with a code does not load the page afresh, so the shelf read
+       before it, empty or another account's, is dropped and read again. */
+    follow: function () {
+      if (Shelf._whose === undefined || Shelf._whose === Shelf.account()) return;
+      Shelf._items = {};
+      Shelf.loadError = '';
+      Shelf.loaded = false;
+      Shelf.load();
     },
 
     /* Asks again if the last load failed: on 再試一次, when the shelf is opened,
