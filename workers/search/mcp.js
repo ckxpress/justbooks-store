@@ -33,6 +33,10 @@ const INSTRUCTIONS =
 
 /* Requests one connection may make in a day (UTC). */
 export const DAILY_REQUESTS = 3000;
+/* How long an app may go on with the list of tools it has. Short, and not
+ * shared between connections, so that new tools show soon after a deploy and
+ * at once to somebody who connects again. */
+const KEPT_MS = 5 * 60000;
 const BODY_CHARS = LIST_BODY;
 const BOOKS_MAX = 20;
 const all = (env, sql, ...params) => env.DB.prepare(sql).bind(...params).all().then((r) => r.results || []);
@@ -507,7 +511,7 @@ function isModern(request, message) {
 }
 
 async function answer(ctx, { method, params = {} }, modern) {
-  const kept = modern ? { ttlMs: 3600000, cacheScope: 'public' } : {};
+  const kept = modern ? { ttlMs: KEPT_MS, cacheScope: 'private' } : {};
   if (method === 'tools/list') return { tools: LISTED, ...kept };
   if (method === 'tools/call') return callTool(ctx, params);
   if (modern && method === 'server/discover') {

@@ -234,6 +234,8 @@ const meta = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.mode
 const modern = (method, params, headers) => rpc(method, { ...params, _meta: meta }, access, { 'mcp-protocol-version': '2026-07-28', 'mcp-method': method, ...headers });
 r = await modern('server/discover');
 check('2026-07-28: discover', r.json.result.resultType === 'complete' && r.json.result.supportedVersions.includes('2026-07-28'), r.json);
+r = await modern('tools/list');
+check('2026-07-28: the list of tools is not kept long, nor for others', r.json.result.ttlMs === 300000 && r.json.result.cacheScope === 'private', r.json);
 r = await modern('tools/call', { name: 'get_my_shelf', arguments: {} }, { 'mcp-name': 'get_my_shelf' });
 check('2026-07-28: a tool, without initialize', r.json.result.isError === false && r.json.result.resultType === 'complete', r.json);
 r = await modern('tools/call', { name: 'get_my_shelf', arguments: {} }, { 'mcp-name': 'search_books' });
