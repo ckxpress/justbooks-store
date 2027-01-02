@@ -12,6 +12,7 @@ export const staleAt = () => new Date(Date.now() - 14 * 86400000).toISOString();
 
 /* Each lists when its items began to wait, as `at`. */
 const WAITING = {
+  photos: "SELECT reached_at AS at FROM photo_caps WHERE reached_at <> '' AND day = date('now')",
   reports: "SELECT created_at AS at FROM reports WHERE status = 'open'",
   lists: "SELECT created_at AS at FROM member_lists WHERE status = 'open'",
   claims: "SELECT created_at AS at FROM publisher_claims WHERE status = 'open'" +
@@ -25,7 +26,7 @@ const PAYOUTS = "SELECT CASE WHEN p.status = 'paid' THEN strftime('%Y-%m-%dT%H:%
   " LEFT JOIN refund_attempts a ON a.payment_id = p.id AND p.status = 'refund_due'" +
   ' WHERE ' + OWED + " AND COALESCE(a.status, '') NOT IN ('RECEIVED', 'ACCEPTED', 'SETTLED')";
 
-/** { reports, lists, claims, payouts }, each { open, fresh }. */
+/** { photos, reports, lists, claims, payouts }, each { open, fresh }. */
 export async function adminItems(env, uid) {
   const since = await env.DB.prepare('SELECT at FROM admin_seen WHERE uid = ?').bind(uid || '').first('at') || '';
   const count = (sql, ...params) => env.DB.prepare('SELECT COUNT(*) AS open, COALESCE(SUM(at > ?), 0) AS fresh FROM (' + sql + ')').bind(since, ...params);

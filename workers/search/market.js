@@ -26,6 +26,7 @@ import SF from '../../site/sf-points.js';
 import UserUrl from '../../site/user-url.js';
 import { recognize, PHOTO_CHARS } from './recognize.js';
 import { coverRights, coversOf, dropCover, photoOf, putCover, putListCover, COVER_BODY, LIST_COVER, PAGE_COVER } from './covers.js';
+import { raiseCap, waitingCaps } from './photo-cap.js';
 import { lookup } from './lookup.js';
 import { deleteAccount } from './delete-account.js';
 import { addDevice, dropDevice, tell } from './push.js';
@@ -184,6 +185,8 @@ export async function handleMarket(request, env, respond, later) {
     else if (path === '/api/admin/recent' && method === 'GET') out = await adminRecent(ctx);
     else if (path === '/api/admin/reports' && method === 'GET') { adminOnly(ctx); out = await listReports(ctx); }
     else if (seg[0] === 'admin' && seg[1] === 'reports' && seg[2] && method === 'POST') { adminOnly(ctx); out = await closeReport(ctx, write, seg[2]); }
+    else if (path === '/api/admin/photos' && method === 'GET') { adminOnly(ctx); out = await waitingCaps(ctx); }
+    else if (seg[0] === 'admin' && seg[1] === 'photos' && seg[2] && method === 'POST') { adminOnly(ctx); out = await raiseCap(ctx, write, decodeURIComponent(seg[2])); }
     else if (path === '/api/admin/claims' && method === 'GET') { adminOnly(ctx); out = await listClaims(ctx); }
     else if (seg[0] === 'admin' && seg[1] === 'claims' && seg[2] && method === 'POST') { adminOnly(ctx); out = await decideClaim(ctx, write, seg[2], await body(request)); }
     else if (path === '/api/admin/lists' && method === 'GET') { adminOnly(ctx); out = await waitingLists(ctx); }

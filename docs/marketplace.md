@@ -92,12 +92,23 @@ to pages ([publisher-pages.md](publisher-pages.md#telling-the-member)).
 ## 管理: the admins' dot, and what waits
 
 For an admin the number on the picture also counts what came to 管理 since they
-last looked there: reports, members' lists, claims to publishers' and authors'
+last looked there: members who used up the day's photos, reports, members' lists, claims to publishers' and authors'
 pages, and payouts or refunds to make by hand. The 管理 tab shows the same number
 in mint. Opening the tab clears it (`admin_seen`, one row an admin), and the tab
 then shows in grey how many still wait. `workers/search/admin-items.js` counts
 them. A refund Airwallex is working on does not count; a book posted 14 days ago
 and never confirmed does, from its 14th day.
+
+### A member who used up the day's photos
+
+拍照找書 reads 60 photos a day for each member (`DAILY_PHOTOS` in
+`workers/search/recognize.js`). The day ends at 8 in the morning in Hong Kong.
+With the 60th, every admin is told at once: by email, on their iPhone if they
+turned notifications on, and by the dot. 管理 then lists the member on top, and
+one press on 再加 60 張 gives them 60 more for that day. If they use those too,
+the admins are told again. Nobody has to answer: what waits is gone at the
+reset. `workers/search/photo-cap.js` does this, in `photo_caps`. The covers that
+a page's admin has read count apart and are not part of it.
 
 ## The daily email
 

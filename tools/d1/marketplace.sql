@@ -257,6 +257,17 @@ CREATE TABLE IF NOT EXISTS photo_reads (
   PRIMARY KEY (uid, day)
 );
 
+-- Members who used up today's photos (workers/search/photo-cap.js): how many an
+-- admin has added for the day, and since when they wait for more, '' if they do
+-- not. Past days are deleted on use.
+CREATE TABLE IF NOT EXISTS photo_caps (
+  uid TEXT NOT NULL,
+  day TEXT NOT NULL,
+  extra INTEGER NOT NULL DEFAULT 0,
+  reached_at TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (uid, day)
+);
+
 -- What Open Library said about a book the catalogue lacks (/api/lookup), kept
 -- for a month so that it is asked once. '[]' is a book it lacks too. A copy:
 -- a member's checked version goes into `books` like any other they add.

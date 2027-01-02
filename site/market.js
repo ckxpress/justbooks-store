@@ -658,6 +658,7 @@
     else if (/no such author/.test(msg)) msg = '找不到這位作者。';
     else if (/too many claims waiting/.test(msg)) msg = '你有太多申請等待批核，請稍後再試。';
     else if (/claim was already dealt with/.test(msg)) msg = '這項申請已經處理過，請重新載入網頁。';
+    else if (/cap was already dealt with/.test(msg)) msg = '這位書友的次數已經處理過或已重設，請重新載入網頁。';
     else if (/list was refused/.test(msg)) msg = '這份書單未獲批准，不能再加入書。';
     else if (/list was already dealt with/.test(msg)) msg = '這份書單已經處理過，請重新載入網頁。';
     else if (/daily limit/.test(msg)) msg = '今天的操作次數已達上限，請明天再試。';
@@ -1639,12 +1640,13 @@
       function part(title, id) {
         return '<h2 class="section-title">' + title + '</h2><div id="' + id + '"><p class="mk-faint">載入中…</p></div>';
       }
-      box.innerHTML = '<h1 class="sr-only">管理</h1>' +
+      box.innerHTML = '<h1 class="sr-only">管理</h1><div id="mk-photos"></div>' +
         part('舉報（' + (u.reports || 0) + '）', 'mk-reports') +
         part('書友的書單（' + (u.lists || 0) + '）', 'mk-admin-lists') +
         part('出版社及作者申請（' + (u.claims || 0) + '）', 'mk-claims') +
         (payOn ? part('待轉賬／退款', 'mk-payouts') : '') +
         part('最近新增', 'mk-admin');
+      renderCaps(box.querySelector('#mk-photos'));
       renderReports(box.querySelector('#mk-reports'));
       renderLists(box.querySelector('#mk-admin-lists'));
       renderClaims(box.querySelector('#mk-claims'));
@@ -1652,6 +1654,28 @@
       renderAdmin(box.querySelector('#mk-admin'));
       sawAdmin(u.until);
     }).catch(function (err) { handle(err, box); });
+  }
+
+  /* Members who used up today's photos, on top as they may be waiting with the
+     books in hand; nothing at all when there are none. One press adds more. */
+  function renderCaps(host, data) {
+    if (!data) {
+      call('GET', '/api/admin/photos').then(function (d) { renderCaps(host, d); }, function (err) { handle(err, host); });
+      return;
+    }
+    host.innerHTML = !data.members.length ? '' : '<h2 class="section-title">今天用完照片次數（' + data.members.length + '）</h2><ul class="mk-list">' + data.members.map(function (m) {
+      return '<li><div>' + userLink({ uid: m.uid, username: m.username, name: m.name }) + (m.status === 'suspended' ? '（已停用）' : '') +
+        ' <span class="mk-faint">已辨認 ' + m.used + ' 張 · ' + esc(new Date(m.reached_at).toLocaleTimeString('zh-HK', { hour: 'numeric', minute: '2-digit' })) + ' 用完</span></div>' +
+        '<div class="mk-actions"><button class="btn primary" type="button" data-more="' + esc(m.uid) + '">再加 ' + data.more + ' 張</button></div></li>';
+    }).join('') + '</ul><p class="mk-faint">只限今天。次數會在早上 8 時自動重設。</p>';
+    host.querySelectorAll('[data-more]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        busy(b, call('POST', '/api/admin/photos/' + encodeURIComponent(b.dataset.more))).then(function (d) {
+          renderCaps(host, d);
+          checkNews(true);
+        }, function (err) { handle(err, host); });
+      });
+    });
   }
 
   function renderReports(host) {

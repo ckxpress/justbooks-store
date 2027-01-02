@@ -1593,6 +1593,46 @@ env.OPEN_SIGNUP = '';
   db.prepare('UPDATE photo_reads SET n = ? WHERE uid = ?').run(DAILY_PHOTOS, 'u-photo');
   env.AI.run = async () => { throw new Error('should not be reached'); };
   check('the day has a limit', (await read(member)).status === 429);
+
+  /* An admin is told, and adds more with one press. */
+  const box = [];
+  const later = [];
+  env.EMAIL = { send: async (m) => { box.push(m); } };
+  const readTold = async () => {
+    const res = await worker.fetch(new Request('https://api.test/api/recognize', { method: 'POST', headers: { authorization: 'Bearer ' + member, 'content-type': 'application/json' }, body: JSON.stringify({ image }) }),
+      env, { waitUntil: (p) => later.push(p) });
+    await Promise.all(later.splice(0));
+    return { status: res.status, json: await res.json() };
+  };
+  const used = () => db.prepare("SELECT n FROM photo_reads WHERE uid = 'u-photo'").get().n;
+  const waits = async () => (await call('GET', '/api/admin/photos', K)).json.members;
+  const raise = (tok = K) => call('POST', '/api/admin/photos/u-photo', tok);
+  await call('GET', '/api/me', K);
+  db.exec('DELETE FROM photo_caps');
+  db.prepare('UPDATE photo_reads SET n = ? WHERE uid = ?').run(DAILY_PHOTOS - 2, 'u-photo');
+  env.AI.run = async () => seen('cover');
+  const before = (await call('GET', '/api/me/news', K)).json.admin.open;
+  r = await readTold();
+  check('nobody is told with one photo left', r.json.left === 1 && box.length === 0 && (await waits()).length === 0, r);
+  check('nor can a cap be raised before it is reached', (await raise()).status === 409);
+  r = await readTold();
+  const name = db.prepare("SELECT name FROM users WHERE uid = 'u-photo'").get().name;
+  check('the last photo is read, and the admin emailed', r.status === 200 && r.json.left === 0 && box.length === 1 && box[0].to === 'k@example.com' &&
+    box[0].subject === name + ' 今天已用完 60 張照片的辨認次數' && box[0].text.includes('https://justbooks.store/#/admin'), box);
+  check('it is on 管理, and in the dot', (await waits())[0].used === DAILY_PHOTOS && (await call('GET', '/api/me/news', K)).json.admin.open === before + 1);
+  check('trying again tells nobody twice, and is not counted', (await readTold()).status === 429 && (await readTold()).status === 429 && box.length === 1 && used() === DAILY_PHOTOS);
+  check('a member cannot see or raise it', (await raise(member)).status === 403 && (await call('GET', '/api/admin/photos', member)).status === 403);
+  r = await raise();
+  check('one press, and nobody waits', r.status === 200 && r.json.members.length === 0 && (await call('GET', '/api/me/news', K)).json.admin.open === before, r);
+  check('a second press adds no more', (await raise()).status === 409);
+  r = await readTold();
+  check('the member goes on, with as many again', r.status === 200 && r.json.left === DAILY_PHOTOS - 1, r);
+  db.prepare('UPDATE photo_reads SET n = ? WHERE uid = ?').run(2 * DAILY_PHOTOS - 1, 'u-photo');
+  await readTold();
+  check('used up again, the admin is told again', box.length === 2 && box[1].subject.includes('120 張') && (await waits())[0].used === 2 * DAILY_PHOTOS && (await readTold()).status === 429, box[1]);
+  db.exec("UPDATE photo_caps SET day = '2020-01-01'");
+  check('the next day nothing waits', (await waits()).length === 0 && (await call('GET', '/api/me/news', K)).json.admin.open === before);
+  delete env.EMAIL;
   env.AI.run = async () => says('{"books": []}');
   db.prepare("INSERT INTO photo_reads VALUES ('admin-k', date('now'), 9999)").run();
   r = await read(await token('admin-k', 'k@example.com'));
